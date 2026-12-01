@@ -27,5 +27,6 @@ Suggestion = optional improvement. Evidence is not proof beyond the cited slice.
 | AA-ED-002 | Levels/tutorial progression, result/unlock, reset/retry remain unchanged | Preserve learning sequence | sector_completion_navigation, tutorial_text, run_result_render_order | Integration, manual smoke test | Major |
 | AA-DT-001 | Tests use deterministic input/clock advancement, no arbitrary sleeps | Detect genuine regressions reproducibly | Existing animation tests advance explicit phase; no blanket stability guarantee | Unit, headless UI | Major |
 
-Stages must name the IDs they preserve, add failing-before/fixed-after coverage
-where feasible, and record unresolved uncertainty rather than declaring compliance.
+Changes must name the invariant IDs they preserve, add failing-before/fixed-after
+coverage where feasible, and record unresolved uncertainty rather than declaring
+compliance.

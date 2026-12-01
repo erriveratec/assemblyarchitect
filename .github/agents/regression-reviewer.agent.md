@@ -6,8 +6,8 @@ tools: [read, search]
 
 Read `.github/copilot-instructions.md`, `docs/architecture/README.md`,
 `docs/architecture/current-code-window.md`, `docs/architecture/target-code-window.md`,
-`docs/architecture/invariants.md`, `docs/refactor/master-plan.md`,
-`docs/refactor/migration-state.md`, and `docs/governance/quality-gates.md`.
+`docs/architecture/invariants.md`, `docs/architecture/adr/README.md`, and
+`docs/governance/quality-gates.md`.
 
 Review surrounding implementations, headers, callers and tests, not only changed
 lines. Verify approved acceptance criteria and invariant IDs. Trace ownership,

@@ -11,7 +11,7 @@ approval when real owners are configured, dismissal of stale approvals, resoluti
 of conversations, and branches current with the default branch before merging.
 Block force pushes and branch deletion. Restrict bypass to an audited human
 emergency process; agents have no bypass or merge authority. Prefer squash merging
-for one bounded migration stage, retaining the issue/evidence in the PR description.
+for one bounded change, retaining the issue and evidence in the PR description.
 
 Workflow jobs use stable literal names. After the first successful GitHub runs,
 select the emitted check contexts in the ruleset rather than typing a guessed

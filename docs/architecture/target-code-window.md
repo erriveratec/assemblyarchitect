@@ -1,8 +1,8 @@
 # Proposed Code-Window Architecture
 
-Status: target architecture; partial modules now exist in the working tree.
-See migration-state.md for evidence and uncompleted boundaries. Use ASCII to avoid
-introducing a diagram-renderer dependency.
+Status: proposal only; partial modules exist as described in
+[current-code-window.md](current-code-window.md). This is not an approved change
+plan. Use ASCII to avoid introducing a diagram-renderer dependency.
 
 ```text
 SDL events -> code_interaction_ci -> code_edit_ce -> code_program_cp
@@ -23,20 +23,18 @@ code_window_cw coordinates the above and temporarily adapts old callers
 
 Model APIs should accept explicit contexts, return structured statuses, and
 document borrowed views versus transferred values. These are API shapes, not
-final symbol names. Do not prescribe a speculative framework before stage tests.
+final symbol names. Do not prescribe a speculative framework before representative
+integration tests.
 The model, control flow, and edit commands must run without SDL video or renderer.
 Keep pure geometry independent of renderer handles even if adapters use SDL_Rect.
 
-Keep existing `cw_*` callers working through wrappers naming Stage 10/11 removal.
-Characterize before moving responsibilities. First preserve v1 positional save
-translation at the storage boundary; do not serialize raw addresses or introduce
-an unapproved disk schema. Run old and new representations against the same tests
-during migration, with one authoritative owner at a time. Never duplicate helpers
-to simulate separation, move every caller at once, or combine extraction with a
-semantic fix. Compatibility rollback must restore a stage without losing saves.
+Preserve existing `cw_*` callers when changing responsibilities, and characterize
+behavior before changing ownership. Keep v1 positional save translation at the
+storage boundary; do not serialize raw addresses or introduce an unapproved disk
+schema. Do not duplicate helpers, move every caller at once, or combine an
+ownership change with a semantic fix. Compatibility rollback must not lose saves.
 
-Current working-tree progress: `code_layout_cly` owns selected pure geometry and
-Current working-tree progress: `code_layout_cly` owns selected pure geometry and
+Implemented portions: `code_layout_cly` owns selected pure geometry and
 hit calculations, including instruction-window spacing callers; `code_program_cp` owns ordered lines and lifetime with no raw
 List view exposed; `control_flow_cf` owns identity assignment, v1 translation,
 target repair, resolution, validation and jump execution-state intervals;

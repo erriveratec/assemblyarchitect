@@ -197,16 +197,17 @@ findings and exits nonzero until bounded triage is completed. Its workflow job
 runs only through dispatch; this is not a passing gate or authorization for
 unrelated repairs.
 
-`make clean` now delegates to an exact-path artifact list. Inspect `make -n clean`
+`make clean` delegates to an exact-path artifact list. Inspect `make -n clean`
 and `make clean-preview` before authorizing it. It preserves editor files, unrelated
 debug bundles, asset symlinks, legacy root tests, and the app bundle (which can hold
-player progress). It was not executed during bootstrap.
+player progress). Cleanup is not part of routine verification.
 
 See [architecture](docs/architecture/README.md),
 [quality gates](docs/governance/quality-gates.md), and
-[bootstrap evidence](docs/refactor/bootstrap-report.md) for verified platform facts,
-workflow limitations, manual GitHub settings, and migration boundaries. Hosted CI
-uses the native macOS build; Linux/GCC production support is not claimed. Copilot's
+[GitHub administration guidance](docs/governance/branch-protection.md) for current
+architecture, verification limits, and un-applied repository settings. Framework
+versions and checksums are maintained in `scripts/ci_frameworks.sh`. Hosted CI uses
+the native macOS build; Linux/GCC production support is not claimed. Copilot's
 Ubuntu setup validates infrastructure only, not production build or gameplay.
 
 See [ENGINEERING_BASELINE.md](ENGINEERING_BASELINE.md) for the diagnostic inventory,

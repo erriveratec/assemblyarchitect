@@ -52,63 +52,44 @@ unlocked = true
 code_begin
 MOV rax, [ib]
 MOV rbx, [ib]
-ADD rax, rbx
-MOV [ob], rax
+ADD rbx, rax
+MOV [ob], rbx
 code_end
 
 [level 06]
 unlocked = true
 code_begin
-MOV rax, [ib]
-ADD rax, rax
-MOV [ob], rax
 code_end
 
 [level 07]
-unlocked = true
+unlocked = false
 code_begin
-MOV rax, [ib]
-ADD rax, rax
-ADD rax, rax
-MOV [ob], rax
 code_end
 
 [level 08]
-unlocked = true
+unlocked = false
 code_begin
-line 01
 MOV rax, [ib]
 MOV [ob], rax
-JMP 00
 code_end
 
 [level 09]
-unlocked = true
+unlocked = false
 code_begin
-line 01
-MOV rax, [ib]
-ADD rax, [ib]
-MOV [ob], rax
-JMP 00
 code_end
 
 [level 10]
-unlocked = true
+unlocked = false
 code_begin
-line 01
-MOV rax, [ib]
-ADD rax, IMMUP5
-MOV [ob], rax
-JMP 00
 code_end
 
 [level 11]
-unlocked = true
+unlocked = false
 code_begin
 code_end
 
 [level 12]
-unlocked = true
+unlocked = false
 code_begin
 code_end
 

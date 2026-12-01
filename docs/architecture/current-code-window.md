@@ -1,8 +1,7 @@
 # Current Code Window
 
-Inventory began at bootstrap revision `18b5d18`; the local migration changes are
-listed below. This describes observed behavior, not a claim that every invariant
-is proven.
+This inventory describes observed behavior in the current implementation, not a
+claim that every invariant is proven.
 
 ## Files and State
 
@@ -126,9 +125,9 @@ and establishes label identity before calling the edit module. A missing operand
 target identity is filled from the label on successful replacement; a conflicting
 identity is rejected without replacing the operand.
 
-`cw_create_automatic_jump_label` is the temporary Stage 10/11 stage/controller
-adapter for new jumps. It inserts one candidate label, keeps the existing held-line
-positioning behavior, then uses a private result-returning assignment helper.
+`cw_create_automatic_jump_label` is the stage/controller adapter for new jumps. It
+inserts one candidate label and preserves held-line positioning, then uses a
+private result-returning assignment helper.
 The helper transfers the operand only on success; failure retains caller ownership.
 The transaction removes and destroys its candidate label and destroys any unassigned
 candidate operand on failure. On success the jump is COMPLETE and its edit session
@@ -175,14 +174,9 @@ mouse state. Drawing shares animation, escape-menu, and typography state. Tutori
 consume pending/execution/highlight state; stages coordinate frame order and results.
 
 All original tests remain registered. Standalone tests cover layout, program,
-control flow, edit, interaction and renderer non-mutation. The code-window
-implementation is currently 2,361 lines versus 3,127 at baseline, with 39 public
-`cw_*` functions. Raw-list
-compatibility and model pass-throughs have been removed; challenge/code-box
-presentation and pending-state queries moved to owning modules. It remains above
-the requested 1,800-line maximum, with edit orchestration and substantial layout,
-interaction and control-flow presentation adaptation still in cw. Most relevant
-tests are operand_change_selection, operand_highlights,
+control flow, edit, interaction and renderer non-mutation. `code_window_cw` still
+owns edit orchestration and substantial layout, interaction and control-flow
+presentation adaptation. Most relevant tests are operand_change_selection, operand_highlights,
 tutorial_text (challenge lifecycle),
 highlight_animation_sync, modal_pointer_capture, run_result_render_order,
 execution_arrow_geometry, tutorial_arrow_animation, text_box_layout, and

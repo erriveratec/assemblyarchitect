@@ -16,8 +16,8 @@ dumps as repository documentation or commit them.
 
 For work that changes an active ownership or compatibility boundary, consult
 `docs/architecture/current-code-window.md`, the relevant proposal, and applicable
-ADRs. Update migration records only when the task changes or completes a tracked
-migration boundary. Unrelated maintenance does not require migration-state work.
+ADRs. Update current-state documentation when verified ownership or compatibility
+behavior changes. Do not assume a separate status tracker exists.
 
 Path-specific guidance under `.github/instructions` supplements this file.
 Player-facing text and presentation for matching paths are governed by
@@ -109,6 +109,6 @@ locally.
 
 Add focused coverage for behavior changes and identify characterization coverage
 for preserved behavior. Document public API/ownership changes and update
-architecture or migration records only when the change affects those boundaries.
+architecture documentation only when the change affects those boundaries.
 Report exact checks, checks not run and why, relevant risks, rollback, and required
 manual gameplay checks. Only a human maintainer performs final approval and merge.

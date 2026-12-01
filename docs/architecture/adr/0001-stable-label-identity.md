@@ -2,9 +2,8 @@
 
 ## Status
 
-Accepted by maintainer task authorization for this local migration. The
-implementation remains partial; no disk identity field or save-format change is
-implemented.
+Accepted by maintainer task authorization. The implementation is partial; no disk
+identity field or save-format change is implemented.
 
 ## Context
 
@@ -40,16 +39,12 @@ separate approved migration and old-save fixture evidence.
 Requires a program owner, resolver, explicit invalid-target status, transactional
 edit behavior, and translation tests. Risks include off-by-one positions, forward
 references, accidental target reuse, allocation-failure partial edits, and changes
-to label deletion/tutorial behavior. A model extraction must precede implementation.
+to label deletion/tutorial behavior. Current implementation and remaining evidence
+gaps are summarized below.
 
 ## Validation
 
-Stage 1 first characterizes reorder/delete, forward/backward saves, `_` operands,
-and reloads. Stage 5 compares logical targets before/after moves and v1 round trips.
-Run the complete suite, sanitizer checks, isolated fixture tests, and manual smoke
-acceptance. These new semantic checks do not exist yet.
-
-The current working-tree tests establish legacy behavior for shared-label
+Tests establish legacy behavior for shared-label
 deletion, reorder target preservation, forward/backward v1 positional round trips,
 and `_` operands. They also verify identity retention through reorder and identity
 reconstruction after v1 round trips. The standalone control-flow test covers
@@ -61,6 +56,6 @@ integration coverage remains open.
 
 ## Rollback or Supersession
 
-Keep v1 serialization and temporary cw_* adapters throughout migration. Revert the
-bounded implementation patch before removing adapters; never rewrite user saves
-as rollback. A human-accepted replacement ADR supersedes this record explicitly.
+Keep v1 serialization and existing cw_* compatibility adapters. Any future
+replacement must preserve user saves; never rewrite them as rollback. A
+human-accepted replacement ADR supersedes this record explicitly.

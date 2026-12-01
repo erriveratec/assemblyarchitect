@@ -1,9 +1,9 @@
 # Agent Operating Model
 
 1. Refactor planner reads implementations/headers/callers/tests/storage/build,
-   inventories ownership/invariants, and writes one bounded issue specification.
+   inventories ownership/invariants, and drafts one bounded change proposal.
 2. A human maintainer or explicitly authorized automation approves scope.
-3. Architecture implementer makes one reversible stage patch and prepares a PR;
+3. Architecture implementer makes one reversible scoped patch and prepares a PR;
    branch/commit/push/PR operations require explicit authorization.
 4. Test engineer independently evaluates or adds deterministic regression coverage.
 5. CI runs real local Make entry points.
@@ -35,7 +35,7 @@ No profile receives GitHub approval/merge tools or unrestricted tool wildcards.
 These are supported local aliases; GitHub service interpretation and organization
 tool availability must be checked when enabling the cloud coding agent.
 
-The local customization syntax reference used during bootstrap is the installed
+The local customization syntax reference is the installed
 VS Code agent-customization skill's `references/agents.md`. Frontmatter is limited
 to name, description, tools; no imaginary per-path ACL, model, or merge field.
 

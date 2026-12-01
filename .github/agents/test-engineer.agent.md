@@ -6,7 +6,6 @@ tools: [read, search, edit, execute]
 
 Read `.github/copilot-instructions.md`, `docs/architecture/README.md`,
 `docs/architecture/current-code-window.md`, `docs/architecture/invariants.md`,
-`docs/refactor/master-plan.md`, `docs/refactor/migration-state.md`,
 `docs/governance/quality-gates.md`, and `docs/governance/visual-baseline-policy.md`.
 
 Do not assume implementation correctness. Independently inspect surrounding code,

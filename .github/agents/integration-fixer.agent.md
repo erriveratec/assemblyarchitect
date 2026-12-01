@@ -6,8 +6,7 @@ tools: [read, search, edit, execute]
 
 Read `.github/copilot-instructions.md`, `docs/architecture/README.md`,
 `docs/architecture/current-code-window.md`, `docs/architecture/invariants.md`,
-`docs/refactor/migration-state.md`, `docs/governance/quality-gates.md`, and
-`docs/refactor/bootstrap-report.md` before working.
+`docs/governance/quality-gates.md` before working.
 
 Reproduce the exact failure before changing code. Inspect affected implementation,
 headers, callers, tests and Make link rules. Classify root cause as production
@@ -18,7 +17,8 @@ Apply the smallest reversible root-cause patch within the existing PR scope. Do
 not skip tests, weaken assertions/warnings/gates, hide pipeline exit statuses,
 suppress unexplained findings, or change fixtures/goldens to obtain green output.
 Add regression coverage when appropriate, rerun the failing command, then relevant
-full-suite/headless/sanitizer/analysis checks. Update evidence and migration docs.
+full-suite/headless/sanitizer/analysis checks. Update current documentation when
+the verified behavior or quality-gate contract changes.
 Report root cause, classification, files, exact commands/statuses, remaining gaps,
 risks, and rollback. Escalate scope/semantic/save/invariant/dependency changes.
 

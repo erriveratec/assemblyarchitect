@@ -2,7 +2,7 @@
 
 Create sequential `NNNN-short-title.md` records. A proposed record is not approval
 or an implementation claim. Human scope approval is required before changing
-semantics, saves, invariants, dependencies, or the migration sequence.
+semantics, saves, invariants, or dependencies.
 
 ## Template
 
@@ -17,7 +17,7 @@ Bounded choice, API/lifetime impact, compatibility strategy, approval evidence.
 ## Alternatives Considered
 Tradeoffs grounded in actual code and tests.
 ## Consequences
-Benefits, costs, risks, migration dependencies, unresolved questions.
+Benefits, costs, risks, dependencies, unresolved questions.
 ## Validation
 Exact commands, regression tests, manual acceptance, outcomes not yet verified.
 ## Rollback or Supersession

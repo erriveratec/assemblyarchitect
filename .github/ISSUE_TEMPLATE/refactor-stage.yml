@@ -1,15 +1,15 @@
-name: Bounded Refactor Stage
-description: Propose one code-window migration stage for human scope approval.
-title: '[Refactor Stage N] '
+name: Bounded Architecture Change
+description: Propose one bounded architecture or subsystem change for human scope approval.
+title: '[Architecture Change] '
 body:
   - type: markdown
     attributes:
-      value: Read docs/refactor/master-plan.md and the invariant catalog before proposing work. This form does not authorize implementation or merge.
+      value: Read the current architecture index, relevant implementation notes, and invariant catalog before proposing work. This form does not authorize implementation or merge.
   - type: textarea
     id: purpose
     attributes:
-      label: Purpose and migration stage
-      description: Explain one bounded goal and its stage number.
+      label: Purpose
+      description: Explain one bounded goal and the problem it addresses.
     validations:
       required: true
   - type: textarea
@@ -54,7 +54,7 @@ body:
     id: api
     attributes:
       label: Public API and ownership impact
-      description: Include pointer lifetimes, compatibility wrappers and removal stage, or explain no impact.
+      description: Include pointer lifetimes and compatibility impact, or explain why there is none.
     validations:
       required: true
   - type: textarea
@@ -81,7 +81,7 @@ body:
         - [ ] New tests detect the intended regression.
         - [ ] Relevant sanitizer checks pass.
         - [ ] Static analysis findings are reported and triaged; no Critical/Major findings remain.
-        - [ ] Architecture and migration documentation are updated.
+        - [ ] Current architecture documentation is updated when ownership or contracts change.
         - [ ] Save compatibility is assessed with appropriate evidence.
         - [ ] No unresolved Critical or Major review findings remain.
     validations:
@@ -96,7 +96,7 @@ body:
     id: rollback
     attributes:
       label: Rollback strategy
-      description: Restore the prior stage without rewriting user saves.
+      description: Restore prior behavior without rewriting user saves.
     validations:
       required: true
   - type: textarea

@@ -7,6 +7,9 @@ Dir.chdir(File.expand_path('..', __dir__))
 def require_check(condition, message)
   abort message unless condition
 end
+def retired_document_references(content, tokens)
+  tokens.select { |token| content.include?(token) }
+end
 
 permanent_context_files = [
   '.github/copilot-instructions.md',
@@ -78,6 +81,23 @@ retired_migration_records = %w[
   docs/refactor/migration-state.md
   docs/prompts/copilot-refactor-bootstrap.txt
 ].map { |path| File.expand_path(path) }
+retired_reference_tokens = retired_migration_records.flat_map do |path|
+  [path.delete_prefix("#{Dir.pwd}/"), File.basename(path)]
+end.uniq
+retired_migration_records.each do |path|
+  require_check(!File.exist?(path), "Retired migration record exists: #{path}")
+end
+repository_files, result = Open3.capture2('git', 'ls-files', '-co', '--exclude-standard', '-z')
+require_check(result.success?, 'Unable to inventory repository files for retired references')
+repository_files.split("\0").each do |path|
+  next if path == 'scripts/check_infrastructure.rb' || !File.file?(path)
+
+  contents = File.binread(path)
+  next if contents.include?("\0")
+
+  references = retired_document_references(contents, retired_reference_tokens)
+  require_check(references.empty?, "Retired migration record reference in #{path}: #{references.join(', ')}")
+end
 
 framework_script = File.read('scripts/ci_frameworks.sh')
 framework_table = framework_script.match(/done <<'FRAMEWORKS'\n(.*?)^FRAMEWORKS$/m)
@@ -207,7 +227,7 @@ Dir.mktmpdir('assemblyarchitect-checksum-contract-') do |temporary|
     end
   end
 end
-puts 'Bootstrap correction contracts passed: four digests, offline mount guards, portable links and relocation'
+puts 'Infrastructure contracts passed: four digests, offline mount guards, portable links and relocation'
 
 agents = Dir['.github/agents/*.agent.md']
 require_check(agents.length == 5, 'Expected five agents')
@@ -223,8 +243,6 @@ agents.each do |path|
     require_check(tools.sort == %w[read search], "Read-only violation: #{path}")
   end
   content.scan(/`((?:docs\/|\.github\/)[^`]+\.md)`/).flatten.each do |reference|
-    next if retired_migration_records.include?(File.expand_path(reference))
-
     require_check(File.file?(reference), "Missing agent path #{reference}")
   end
 end
@@ -232,8 +250,6 @@ end
 Dir['docs/{architecture,governance,refactor}/**/*.md'].each do |path|
   File.read(path).scan(/\]\(([^)#]+)(?:#[^)]*)?\)/).flatten.each do |link|
     target = File.expand_path(link, File.dirname(path))
-    next if retired_migration_records.include?(target)
-
     require_check(File.exist?(target), "Broken link #{path}: #{link}")
   end
 end

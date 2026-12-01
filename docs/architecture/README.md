@@ -8,9 +8,6 @@ machine-specific compilation database, is authoritative for build/link behavior.
 - [Target code window](target-code-window.md): proposed boundaries, not shipped code.
 - [Invariants](invariants.md): obligations, evidence, and missing tests.
 - [Architecture decisions](adr/README.md): proposal and approval records.
-- [Master plan](../refactor/master-plan.md): bounded migration issue specifications.
-- [Migration state](../refactor/migration-state.md): stage tracking.
-- [Bootstrap evidence](../refactor/bootstrap-report.md): baseline and validation.
 - [Quality gates](../governance/quality-gates.md): executable checks and limitations.
 
 Read current state before target state. A green build does not prove complete
