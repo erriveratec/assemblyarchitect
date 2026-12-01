@@ -34,6 +34,9 @@ static bool g_sdl_initialized;
 static bool g_ttf_initialized;
 
 TTF_Font *g_font = NULL;
+const char sdl_production_font_resource[] =
+	"fonts/PxPlus_IBM_VGA_8x16.ttf";
+const int sdl_production_font_point_size = 130;
 
 
 /* Function: init_sdl
@@ -687,13 +690,13 @@ int load_media(void)
 
 
 	//Open the font
-	ax_get_resource_path(path, sizeof(path), "fonts/DOSVGA437.ttf");
-	g_font = TTF_OpenFont(path, 130); //96 old value point size
-	if (NULL == g_font){
-		printf("Failed to load font! SDL_ttf Error: %s\n", 
-				TTF_GetError());
+	ax_get_resource_path(path, sizeof(path), sdl_production_font_resource);
+	g_font = TTF_OpenFont(path, sdl_production_font_point_size);
+	if (g_font == NULL) {
+		SDL_Log("Could not load production font resource '%s' at '%s': %s",
+		        sdl_production_font_resource, path, TTF_GetError());
 		return FAIL;
-	} 
+	}
 	
 	
 	return SUCCESS;

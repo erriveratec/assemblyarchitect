@@ -12,9 +12,11 @@
 
 #include "draw_dw.h"
 #include "aux.h"
+#include "localization_l10n.h"
 #include "media/audio_au.h"
 #include "sdl_config.h"
 #include "text_tx.h"
+#include "test_production_font.h"
 #include "utf8_u8.h"
 
 static texture_t *test_create_text_tex(const char *text, SDL_Color color);
@@ -126,7 +128,9 @@ static void test_production_render_and_measurement(void)
 {
 	static const char *samples[] = {
 		"Español", "Atrás", "Continuar", "áéíóú", "ÁÉÍÓÚ",
-		"üÜ", "ñÑ", "¿Listo?", "¡Continúa!", "MOV rax, [ib]"
+		"üÜ", "ñÑ", "¿LISTO?", "¡CONTINÚA!", "MENÚ DE PAUSA",
+		"INGLÉS", "ESPAÑOL", "ATRÁS", "MUEVE RAX DESDE [IB]",
+		"MOV rax, [ib]"
 	};
 	for (size_t index = 0; index < sizeof(samples) / sizeof(samples[0]); index++) {
 		texture_t *texture = dw_create_text_tex((char *)samples[index], C_WHITE);
@@ -154,6 +158,184 @@ static void test_production_render_and_measurement(void)
 
 	SDL_Rect content = {.x = 0, .y = 0, .w = 500, .h = 200};
 	assert(tx_create_styled_text(content, 35, malformed, NULL, NULL) == NULL);
+}
+
+typedef struct accent_pair_t {
+	Uint32 codepoint;
+	const char *base;
+	const char *accented;
+} accent_pair_t;
+
+static Uint32 surface_pixel(SDL_Surface *surface, int x, int y)
+{
+	Uint32 pixel = 0;
+	memcpy(&pixel,
+	       (const Uint8 *)surface->pixels + y * surface->pitch +
+		       x * surface->format->BytesPerPixel,
+	       (size_t)surface->format->BytesPerPixel);
+	return pixel;
+}
+
+static bool surface_pixel_is_ink(SDL_Surface *surface, int x, int y,
+	                             bool has_color_key, Uint32 color_key)
+{
+	Uint32 pixel = surface_pixel(surface, x, y);
+	if (has_color_key) {
+		return pixel != color_key;
+	}
+	Uint8 red, green, blue, alpha;
+	SDL_GetRGBA(pixel, surface->format, &red, &green, &blue, &alpha);
+	return alpha != 0;
+}
+
+static void test_accented_glyph_semantics(void)
+{
+	static const accent_pair_t pairs[] = {
+		{0x00c1, "A", "\xC3\x81"}, {0x00c9, "E", "\xC3\x89"},
+		{0x00cd, "I", "\xC3\x8D"}, {0x00d3, "O", "\xC3\x93"},
+		{0x00da, "U", "\xC3\x9A"}, {0x00dc, "U", "\xC3\x9C"},
+		{0x00d1, "N", "\xC3\x91"}, {0x00e1, "a", "\xC3\xA1"},
+		{0x00e9, "e", "\xC3\xA9"}, {0x00ed, "i", "\xC3\xAD"},
+		{0x00f3, "o", "\xC3\xB3"}, {0x00fa, "u", "\xC3\xBA"},
+		{0x00fc, "u", "\xC3\xBC"}, {0x00f1, "n", "\xC3\xB1"}
+	};
+
+	for (size_t index = 0; index < sizeof(pairs) / sizeof(pairs[0]); index++) {
+		assert(TTF_GlyphIsProvided32(g_font, pairs[index].codepoint) != 0);
+		SDL_Surface *base =
+			TTF_RenderUTF8_Solid(g_font, pairs[index].base, C_WHITE);
+		SDL_Surface *accented =
+			TTF_RenderUTF8_Solid(g_font, pairs[index].accented, C_WHITE);
+		assert(base != NULL && accented != NULL);
+		assert(SDL_LockSurface(base) == 0);
+		assert(SDL_LockSurface(accented) == 0);
+
+		Uint32 base_color_key = 0;
+		Uint32 accented_color_key = 0;
+		bool base_has_color_key = SDL_GetColorKey(base, &base_color_key) == 0;
+		bool accented_has_color_key =
+			SDL_GetColorKey(accented, &accented_color_key) == 0;
+		int width = base->w < accented->w ? base->w : accented->w;
+		int height = base->h < accented->h ? base->h : accented->h;
+		int lower_rows = height * 3 / 5;
+		int upper_rows = height * 2 / 5;
+		assert(width > 0 && lower_rows > 0 && upper_rows > 0);
+
+		size_t lower_differences = 0;
+		size_t lower_pixels = (size_t)width * (size_t)lower_rows;
+		for (int row = 0; row < lower_rows; row++) {
+			int base_y = base->h - 1 - row;
+			int accented_y = accented->h - 1 - row;
+			for (int x = 0; x < width; x++) {
+				bool base_ink = surface_pixel_is_ink(
+					base, x, base_y, base_has_color_key, base_color_key);
+				bool accented_ink = surface_pixel_is_ink(
+					accented, x, accented_y, accented_has_color_key,
+					accented_color_key);
+				lower_differences += base_ink != accented_ink;
+			}
+		}
+		/* Accents should not replace or corrupt the lower base glyph. */
+		assert((double)lower_differences / (double)lower_pixels <= 0.08);
+
+		size_t upper_differences = 0;
+		for (int y = 0; y < upper_rows; y++) {
+			for (int x = 0; x < width; x++) {
+				bool base_ink = surface_pixel_is_ink(
+					base, x, y, base_has_color_key, base_color_key);
+				bool accented_ink = surface_pixel_is_ink(
+					accented, x, y, accented_has_color_key,
+					accented_color_key);
+				upper_differences += base_ink != accented_ink;
+			}
+		}
+		assert(upper_differences > 0);
+
+		SDL_UnlockSurface(accented);
+		SDL_UnlockSurface(base);
+		SDL_FreeSurface(accented);
+		SDL_FreeSurface(base);
+	}
+}
+
+static int surface_ink_count(SDL_Surface *surface, int first_row, int row_count)
+{
+	Uint32 color_key = 0;
+	bool has_color_key = SDL_GetColorKey(surface, &color_key) == 0;
+	int count = 0;
+	assert(SDL_LockSurface(surface) == 0);
+	for (int y = first_row; y < first_row + row_count; y++) {
+		for (int x = 0; x < surface->w; x++) {
+			count += surface_pixel_is_ink(
+				surface, x, y, has_color_key, color_key);
+		}
+	}
+	SDL_UnlockSurface(surface);
+	return count;
+}
+
+static void test_inverted_punctuation_glyphs(void)
+{
+	static const struct {
+		Uint32 codepoint;
+		const char *normal;
+		const char *inverted;
+	} pairs[] = {
+		{0x00bf, "?", "\xC2\xBF"},
+		{0x00a1, "!", "\xC2\xA1"}
+	};
+
+	for (size_t index = 0; index < sizeof(pairs) / sizeof(pairs[0]); index++) {
+		assert(TTF_GlyphIsProvided32(g_font, pairs[index].codepoint) != 0);
+		SDL_Surface *normal =
+			TTF_RenderUTF8_Solid(g_font, pairs[index].normal, C_WHITE);
+		SDL_Surface *inverted =
+			TTF_RenderUTF8_Solid(g_font, pairs[index].inverted, C_WHITE);
+		assert(normal != NULL && inverted != NULL);
+		int height = normal->h < inverted->h ? normal->h : inverted->h;
+		int band_height = height * 2 / 5;
+		assert(band_height > 0);
+		int normal_top = surface_ink_count(normal, 0, band_height);
+		int inverted_top = surface_ink_count(inverted, 0, band_height);
+		int normal_bottom =
+			surface_ink_count(normal, normal->h - band_height, band_height);
+		int inverted_bottom =
+			surface_ink_count(inverted, inverted->h - band_height, band_height);
+		assert(inverted_top < normal_top);
+		assert(inverted_bottom > normal_bottom);
+		SDL_FreeSurface(inverted);
+		SDL_FreeSurface(normal);
+	}
+}
+
+static void test_catalog_utf8_bytes_reach_renderer(void)
+{
+	static const struct {
+		l10n_key_t key;
+		const char *expected;
+	} samples[] = {
+		{L10N_KEY_MENU_ESCAPE_HEADING, "MEN\xC3\x9A DE PAUSA"},
+		{L10N_KEY_LANGUAGE_ENGLISH, "INGL\xC3\x89S"},
+		{L10N_KEY_LANGUAGE_SPANISH, "ESPA\xC3\x91OL"},
+		{L10N_KEY_NAVIGATION_BACK, "ATR\xC3\x81S"}
+	};
+
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	for (size_t index = 0; index < sizeof(samples) / sizeof(samples[0]); index++) {
+		l10n_result_t translated = l10n_lookup_key(samples[index].key);
+		assert(translated.status == L10N_OK);
+		assert(strcmp(translated.text, samples[index].expected) == 0);
+
+		texture_t *texture = test_create_text_tex(translated.text, C_WHITE);
+		assert(texture != NULL);
+		size_t expected_length = strlen(samples[index].expected);
+		assert(last_render_length == expected_length);
+		assert(memcmp(last_render, samples[index].expected,
+		              expected_length + 1) == 0);
+		dw_free_texture(texture);
+	}
+	l10n_shutdown();
 }
 
 static void test_utf8_wrapping(void)
@@ -402,10 +584,13 @@ int main(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 
 	test_production_render_and_measurement();
+	test_accented_glyph_semantics();
+	test_inverted_punctuation_glyphs();
+	test_catalog_utf8_bytes_reach_renderer();
 	test_utf8_wrapping();
 	test_utf8_measurement_fallback();
 	test_typewriter_progression();

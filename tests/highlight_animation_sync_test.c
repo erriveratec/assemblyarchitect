@@ -20,6 +20,7 @@
 #include "registers_rg.h"
 #include "sdl_config.h"
 #include "stage_buttons_sb.h"
+#include "test_production_font.h"
 #include "tutorial_tr.h"
 #include "tutorial_tr_internal.h"
 #include "ui/ui_metrics_um.h"
@@ -98,7 +99,7 @@ static void initialize_test_graphics(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 	g_test_input_arrow_texture = (texture_t){
 		.w = 45,

@@ -7,6 +7,7 @@
 #include <SDL_ttf.h>
 
 #include "sdl_config.h"
+#include "test_production_font.h"
 #include "../source/ui/screens/select_level_sl.c"
 
 static const int SHIPPED_HOVER_MESSAGE_COUNT = 17;
@@ -142,7 +143,7 @@ int main(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 
 	assert(dm_get_logical_width() == DM_LOGICAL_CANVAS_WIDTH);

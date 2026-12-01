@@ -113,6 +113,7 @@ int main(int argc, char *args[])
 		SDL_Event event;
 	
 		bool key_pressed = false;
+		bool escape_menu_escape_handled = false;
 
 		while (SDL_PollEvent(&event)){
 			/* SDL logical sizing maps mouse button and motion coordinates to the canvas. */
@@ -164,9 +165,12 @@ int main(int argc, char *args[])
 						if (event.key.keysym.sym != SDLK_ESCAPE) {
 							key_pressed = true;
 						}
-						if (event.key.repeat == 0 && event.key.keysym.sym == SDLK_ESCAPE){
-						em_toggle_escape_menu();
-					}
+						if (!escape_menu_escape_handled &&
+						    event.key.repeat == 0 &&
+						    event.key.keysym.sym == SDLK_ESCAPE) {
+							escape_menu_escape_handled =
+								em_handle_escape_key();
+						}
 					break;
 				default:
 					break;
@@ -176,7 +180,8 @@ int main(int argc, char *args[])
 		bool escape_menu_owns_input = em_owns_frame_input(
 			escape_menu_was_active, escape_menu_active_after_events);
 		bool escape_menu_exit_requested = false;
-		if (escape_menu_active_after_events) {
+		if (escape_menu_active_after_events &&
+		    !escape_menu_escape_handled) {
 			escape_menu_exit_requested =
 				em_update_escape_menu(true) == ESC_MENU_EXIT;
 		}

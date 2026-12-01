@@ -17,6 +17,7 @@
 #include "tutorial_tr_internal.h"
 #include "code_window_cw.h"
 #include "code_window_cw_internal.h"
+#include "test_production_font.h"
 #include "registers_rg.h"
 #include "stage_buttons_sb.h"
 #include "gameplay/ui_highlight_source.h"
@@ -1344,7 +1345,7 @@ int main(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 	g_test_register_arrow = (texture_t){
 		.w = 45,

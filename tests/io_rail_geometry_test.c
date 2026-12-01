@@ -2,6 +2,7 @@
 #include <SDL_ttf.h>
 #include "sdl_config.h"
 #include "immediates_im.h"
+#include "test_production_font.h"
 
 static vb_value_box_t shifted_immediate_value_box(int id);
 static void capture_rectangle(SDL_Rect rect, SDL_Color inner, SDL_Color outer);
@@ -154,7 +155,7 @@ int main(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 	im_init_imm_assets();
 	assert(get_operand_x_dest(INVALID_OPERAND) == NO_VALUE);

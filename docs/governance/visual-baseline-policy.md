@@ -4,11 +4,18 @@ Existing tests assert deterministic software-rendered pixels/geometry; there is
 no approved screenshot-golden update pipeline. Do not create or regenerate golden
 files merely to make a test green.
 
-Capture with fixed source revision, level/player fixture, DOSVGA437 font, SDL/TTF
-versions, canonical 1920x1080 logical canvas, renderer backend, pixel format, and
-scale. Pin assets, record physical dimensions when relevant, control animation
-phase/clock and input state explicitly, and avoid arbitrary waits. Capture narrow
-regions which isolate the behavior; compare geometry separately from glyph output.
+Capture with fixed source revision, level/player fixture, the production PxPlus
+IBM VGA 8x16 font (v2.2, `fonts/PxPlus_IBM_VGA_8x16.ttf`), SDL/TTF versions,
+canonical 1920x1080 logical canvas, renderer backend, pixel format, and scale.
+Typography-sensitive tests and captures must use the shared production font
+resource and point size. Pin assets, record physical dimensions when relevant,
+control animation phase/clock and input state explicitly, and avoid arbitrary
+waits. Capture narrow regions which isolate the behavior; compare geometry
+separately from glyph output.
+
+Changing the production font file, version, or point size invalidates existing
+typography-sensitive baselines until a human reviews them. Review is not automatic
+approval to regenerate or replace a baseline.
 
 Each future baseline must document its numeric tolerances and their measured
 reason. Exact assertions remain exact unless a human approves a justified change.

@@ -14,6 +14,9 @@ extern SDL_Texture *g_screen_texture;
 
 extern TTF_Font *g_font;
 
+/* Relative resource name resolved with ax_get_resource_path before opening. */
+extern const char sdl_production_font_resource[];
+extern const int sdl_production_font_point_size;
 
 int load_media(void);
 void close_sdl(void);

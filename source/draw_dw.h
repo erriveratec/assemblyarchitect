@@ -71,6 +71,13 @@ void dw_draw_iface_box(SDL_Rect r, texture_t *header);
 void dw_draw_iface_box_with_status(SDL_Rect r, texture_t *header,
 								   bool success);
 SDL_Rect dw_get_iface_content_box(SDL_Rect b);
+/* Calculates frame height for a positive content height; leaves output
+ * unchanged on failure. */
+bool dw_get_iface_outer_height_for_content(int content_height,
+	                                      int *outer_height);
+/* Centers a positive-size interface box on the logical canvas. Odd leftover
+ * pixels remain on the right or bottom; invalid or oversized boxes fail. */
+bool dw_get_iface_centered_box(int width, int height, SDL_Rect *box);
 /* Header area used by dw_draw_iface_box for centered title placement. */
 SDL_Rect dw_get_iface_header_box(SDL_Rect b);
 

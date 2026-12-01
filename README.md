@@ -233,3 +233,5 @@ Contributions are welcome. Please open an issue or submit a pull request for bug
 ## 📜 License
 
 This project is licensed under the MIT License. See the LICENSE file for details.
+The production PxPlus IBM VGA 8x16 font is separately licensed under CC BY-SA
+4.0; see [its attribution and license notice](fonts/PxPlus_IBM_VGA_8x16_LICENSE.txt).

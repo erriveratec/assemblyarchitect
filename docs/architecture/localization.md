@@ -55,10 +55,23 @@ The shared SDL text-texture path validates UTF-8 before rendering, and text
 measurement uses SDL_ttf's UTF-8 APIs. Typewriter progression advances at UTF-8
 code-point boundaries. Escape-menu strings are borrowed only while constructing
 textures; the menu retains the resulting textures, not catalog pointers.
+SDL configuration owns the production font resource name and point size.
+Production loading and the shared test fixture resolve that resource with
+`ax_get_resource_path`, so development tests and the app bundle use the same
+PxPlus IBM VGA 8x16 Unicode font (v2.2). Its CC BY-SA 4.0 attribution and license
+notice are stored beside the asset and copied with the `fonts` resource folder.
+UTF-8 rendering tests verify accented-letter glyph structure as well as
+code-point coverage and exact catalog bytes.
 
 Cached localized text is refreshed explicitly by its owning UI module after a
-language change. The escape menu owns its heading and button assets;
-`em_refresh_escape_menu_text` rebuilds them transactionally from the current
-language and display mode without changing menu visibility or geometry.
-Interface buttons own their label textures. Other cached screens are not
-automatically refreshed.
+language change. The escape menu owns one active view at a time: its main view
+or language-selection view, including the heading and button assets.
+`em_refresh_escape_menu_text` transactionally rebuilds only the current view
+from the current language and display mode without changing menu visibility.
+View transitions stage the destination assets before replacing the current
+view. Language selection stages the localized language view before committing
+the new localization state; failure restores the previous language and assets.
+The main view is built transactionally when Back is selected, so it reflects
+the current fullscreen state without prebuilding hidden assets. Interface
+buttons own their label textures. Other cached screens are not automatically
+refreshed.

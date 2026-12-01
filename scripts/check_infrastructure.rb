@@ -1,6 +1,7 @@
 require 'yaml'
 require 'open3'
 require 'tmpdir'
+require 'digest'
 require_relative 'test_asset_links'
 
 Dir.chdir(File.expand_path('..', __dir__))
@@ -36,6 +37,62 @@ end
 context_generator = 'scripts/create_copilot_context_bundle.sh'
 require_check(File.executable?(context_generator),
               "Context generator is not executable: #{context_generator}")
+
+production_font = 'fonts/PxPlus_IBM_VGA_8x16.ttf'
+font_license = 'fonts/PxPlus_IBM_VGA_8x16_LICENSE.txt'
+legacy_font = 'fonts/DOSVGA437.ttf'
+require_check(File.file?(production_font) && File.file?(font_license),
+              'Production font or its license attribution is missing')
+require_check(
+  Digest::SHA256.file(production_font).hexdigest ==
+    'c99fb740581471c2bd239a200c9f7a6c12f60a7099b0f0af795e405281bc2c5f',
+  'Production font SHA-256 does not match the verified asset'
+)
+license_notice = File.read(font_license)
+require_check(license_notice.include?('VileR') &&
+              license_notice.include?('CC BY-SA 4.0') &&
+              license_notice.include?('https://int10h.org/oldschool-pc-fonts/') &&
+              license_notice.include?('https://creativecommons.org/licenses/by-sa/4.0/'),
+              'Production font license notice lacks attribution or license links')
+require_check(!File.exist?(legacy_font),
+              'Unused DOSVGA437 font remains in the packaged font directory')
+
+font_header = File.read('source/sdl_config.h')
+font_source = File.read('source/sdl_config.c')
+font_test_helper = File.read('tests/test_production_font.h')
+require_check(
+  font_header.include?('sdl_production_font_resource[]') &&
+    font_header.include?('sdl_production_font_point_size') &&
+    font_source.include?('const char sdl_production_font_resource[] =') &&
+    font_source.include?('const int sdl_production_font_point_size = 130;') &&
+    font_source.include?(
+      'ax_get_resource_path(path, sizeof(path), sdl_production_font_resource);'
+    ) &&
+    font_source.include?(
+      'TTF_OpenFont(path, sdl_production_font_point_size)'
+    ) &&
+    font_test_helper.include?(
+      'ax_get_resource_path(path, sizeof(path), sdl_production_font_resource);'
+    ) &&
+    font_test_helper.include?(
+      'TTF_OpenFont(path, sdl_production_font_point_size)'
+    ),
+  'Production and test font loaders must share the SDL resource and size'
+)
+stale_font_tests = Dir.glob('tests/**/*.c').select do |path|
+  File.read(path).include?('DOSVGA437.ttf')
+end
+require_check(stale_font_tests.empty?,
+              "Tests still reference the obsolete font: #{stale_font_tests.join(', ')}")
+
+makefile = File.read('Makefile')
+require_check(makefile.include?('DATA_DIRS = sound fonts data img') &&
+              makefile.include?('cp -R $$dir $(APP_RESOURCES)/'),
+              'App bundle must package the fonts resource directory')
+visual_baseline_policy = File.read('docs/governance/visual-baseline-policy.md')
+require_check(visual_baseline_policy.match?(/PxPlus\s+IBM VGA 8x16/) &&
+              !visual_baseline_policy.include?('DOSVGA437'),
+              'Visual baseline policy must identify the production font')
 
 context_inventory = File.read(context_generator).match(
   /^section "\$review_tmp" 'WORKTREE FILE INVENTORY'\n(.*?)^section "\$review_tmp" 'REVIEW CHECKLIST'\n/m

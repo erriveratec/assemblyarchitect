@@ -5,10 +5,13 @@
 #include <string.h>
 
 #include "localization_l10n.h"
+#include <SDL_ttf.h>
 #include "media/audio_au.h"
 #include "ui/button_bt.h"
 #include "ui/escape_menu_em.h"
+#include "test_production_font.h"
 #include "draw_dw.h"
+#include "dimensions_dm.h"
 #include "sdl_config.h"
 
 typedef struct test_texture_t {
@@ -17,9 +20,15 @@ typedef struct test_texture_t {
 	bool alive;
 } test_texture_t;
 
+typedef struct asset_snapshot_t {
+	texture_t *header;
+	iface_btn_t *buttons[4];
+} asset_snapshot_t;
+
 enum {
-	TEST_TEXTURE_CAPACITY = 256,
-	TEST_TEXT_CALL_CAPACITY = 16
+	TEST_TEXTURE_CAPACITY = 512,
+	TEST_TEXT_CALL_CAPACITY = 32,
+	TEST_MENU_BUTTON_COUNT = 4
 };
 
 static test_texture_t textures[TEST_TEXTURE_CAPACITY];
@@ -29,7 +38,6 @@ static size_t text_call_count;
 static int fail_text_at = -1;
 static size_t freed_texture_count;
 static size_t live_button_count;
-static size_t destroyed_button_count;
 static int fail_button_at = -1;
 static int button_call_count;
 static size_t draw_button_count;
@@ -40,7 +48,6 @@ static bool fail_fullscreen_toggle_changes_state;
 
 static texture_t *test_create_text_tex(const char *text, SDL_Color color);
 static void test_free_texture(texture_t *texture);
-static SDL_Rect test_iface_box(void);
 static void test_draw_iface_box(SDL_Rect rect, texture_t *texture);
 static int test_draw_iface_button(iface_btn_t *button, bool blocked,
 	                              Mix_Chunk *hover_sound);
@@ -50,17 +57,9 @@ static iface_btn_t *test_create_iface_button(SDL_Rect rect, texture_t *texture,
 static void test_destroy_iface_button(iface_btn_t *button);
 static int test_toggle_fullscreen(void);
 static bool test_is_fullscreen(void);
-static int test_play_channel(int channel, Mix_Chunk *chunk, int loops);
-
-static bool rect_equal(SDL_Rect left, SDL_Rect right)
-{
-	return left.x == right.x && left.y == right.y &&
-	       left.w == right.w && left.h == right.h;
-}
 
 #define dw_create_text_tex test_create_text_tex
 #define dw_free_texture test_free_texture
-#define dw_get_iface_big_center_box test_iface_box
 #define dw_draw_iface_box test_draw_iface_box
 #define bt_draw_iface_btn test_draw_iface_button
 #define bt_chk_rel_iface_btn test_button_released
@@ -68,9 +67,7 @@ static bool rect_equal(SDL_Rect left, SDL_Rect right)
 #define bt_destroy_iface_btn test_destroy_iface_button
 #define toggle_fullscreen test_toggle_fullscreen
 #define sdl_is_fullscreen test_is_fullscreen
-#define Mix_PlayChannel test_play_channel
 #include "../source/ui/escape_menu_em.c"
-#undef Mix_PlayChannel
 #undef sdl_is_fullscreen
 #undef toggle_fullscreen
 #undef bt_destroy_iface_btn
@@ -78,7 +75,6 @@ static bool rect_equal(SDL_Rect left, SDL_Rect right)
 #undef bt_chk_rel_iface_btn
 #undef bt_draw_iface_btn
 #undef dw_draw_iface_box
-#undef dw_get_iface_big_center_box
 #undef dw_free_texture
 #undef dw_create_text_tex
 
@@ -118,15 +114,16 @@ static void test_free_texture(texture_t *texture)
 	assert(false && "texture was not created by this test");
 }
 
-static SDL_Rect test_iface_box(void)
+static bool rect_equal(SDL_Rect first, SDL_Rect second)
 {
-	return (SDL_Rect){.x = 300, .y = 250, .w = 420, .h = 330};
+	return first.x == second.x && first.y == second.y &&
+	       first.w == second.w && first.h == second.h;
 }
 
 static void test_draw_iface_box(SDL_Rect rect, texture_t *texture)
 {
-	(void)rect;
 	assert(texture != NULL);
+	assert(rect_equal(rect, em_get_menu_rect()));
 }
 
 static int test_draw_iface_button(iface_btn_t *button, bool blocked,
@@ -146,7 +143,7 @@ static bool test_button_released(iface_btn_t *button, Mix_Chunk *sound)
 		return false;
 	}
 	clicked_button = NULL;
-	return true;
+	return button->enabled;
 }
 
 static iface_btn_t *test_create_iface_button(SDL_Rect rect, texture_t *texture,
@@ -174,7 +171,6 @@ static void test_destroy_iface_button(iface_btn_t *button)
 	test_free_texture(button->t);
 	assert(live_button_count > 0);
 	live_button_count--;
-	destroyed_button_count++;
 	free(button);
 }
 
@@ -193,14 +189,6 @@ static int test_toggle_fullscreen(void)
 static bool test_is_fullscreen(void)
 {
 	return fullscreen;
-}
-
-static int test_play_channel(int channel, Mix_Chunk *chunk, int loops)
-{
-	(void)channel;
-	(void)chunk;
-	(void)loops;
-	return 0;
 }
 
 static size_t count_live_textures(void)
@@ -232,108 +220,277 @@ static void reset_text_calls(void)
 	fail_text_at = -1;
 }
 
-static void assert_text_calls(const char *heading, const char *resume,
-	                          const char *fullscreen_text, const char *exit)
+static size_t current_button_count(void)
 {
-	assert(text_call_count >= 4);
-	size_t first_call = text_call_count - 4;
-	assert(strcmp(text_calls[first_call % TEST_TEXT_CALL_CAPACITY], heading) == 0);
-	assert(strcmp(text_calls[(first_call + 1) % TEST_TEXT_CALL_CAPACITY], resume) == 0);
-	assert(strcmp(text_calls[(first_call + 2) % TEST_TEXT_CALL_CAPACITY],
-	              fullscreen_text) == 0);
-	assert(strcmp(text_calls[(first_call + 3) % TEST_TEXT_CALL_CAPACITY], exit) == 0);
-	assert(strcmp(texture_text(g_escape_header_texture), heading) == 0);
-	assert(strcmp(texture_text(g_escape_b1_texture), resume) == 0);
-	assert(strcmp(texture_text(g_escape_b2_texture), fullscreen_text) == 0);
-	assert(strcmp(texture_text(g_escape_b3_texture), exit) == 0);
+	return g_escape_menu_state.view == ESC_MENU_VIEW_MAIN ? 4 : 3;
 }
 
-static void assert_no_menu_assets(void)
+static iface_btn_t *current_button(size_t index)
 {
-	assert(g_escape_header_texture == NULL);
-	assert(g_escape_b1_texture == NULL);
-	assert(g_escape_b2_texture == NULL);
-	assert(g_escape_b3_texture == NULL);
-	assert(g_escape_b1 == NULL && g_escape_b2 == NULL && g_escape_b3 == NULL);
+	assert(index < current_button_count());
+	return g_escape_menu_state.assets.buttons[index];
+}
+
+static asset_snapshot_t snapshot_assets(void)
+{
+	asset_snapshot_t snapshot = {
+		.header = g_escape_menu_state.assets.header
+	};
+	for (size_t index = 0; index < TEST_MENU_BUTTON_COUNT; index++) {
+		snapshot.buttons[index] = g_escape_menu_state.assets.buttons[index];
+	}
+	return snapshot;
+}
+
+static void assert_snapshot_unchanged(asset_snapshot_t snapshot)
+{
+	assert(g_escape_menu_state.assets.header == snapshot.header);
+	for (size_t index = 0; index < TEST_MENU_BUTTON_COUNT; index++) {
+		assert(g_escape_menu_state.assets.buttons[index] ==
+		       snapshot.buttons[index]);
+	}
+}
+
+static void assert_texts(EscapeMenuView view, const char *heading,
+	                     const char *first, const char *second,
+	                     const char *third, const char *fourth)
+{
+	assert(g_escape_menu_state.view == view);
+	assert(strcmp(texture_text(g_escape_menu_state.assets.header), heading) == 0);
+	assert(strcmp(texture_text(current_button(0)->t), first) == 0);
+	assert(strcmp(texture_text(current_button(1)->t), second) == 0);
+	assert(strcmp(texture_text(current_button(2)->t), third) == 0);
+	if (fourth != NULL) {
+		assert(current_button_count() == 4);
+		assert(strcmp(texture_text(current_button(3)->t), fourth) == 0);
+	} else {
+		assert(current_button_count() == 3);
+	}
+	assert(count_live_textures() == current_button_count() + 1);
+	assert(live_button_count == current_button_count());
+}
+
+static EscapeMenuButton button_id(EscapeMenuView view, size_t index)
+{
+	static const EscapeMenuButton main_buttons[] = {
+		EM_BUTTON_RESUME, EM_BUTTON_FULLSCREEN,
+		EM_BUTTON_LANGUAGE, EM_BUTTON_EXIT
+	};
+	static const EscapeMenuButton language_buttons[] = {
+		EM_BUTTON_LANGUAGE_ENGLISH, EM_BUTTON_LANGUAGE_SPANISH,
+		EM_BUTTON_BACK
+	};
+	return view == ESC_MENU_VIEW_MAIN ? main_buttons[index] :
+	       language_buttons[index];
+}
+
+static bool rect_inside(SDL_Rect inner, SDL_Rect outer)
+{
+	return inner.x >= outer.x && inner.y >= outer.y &&
+	       inner.x + inner.w <= outer.x + outer.w &&
+	       inner.y + inner.h <= outer.y + outer.h;
+}
+
+static void assert_menu_labels_fit_standard_text_height(void)
+{
+	static const l10n_key_t label_keys[] = {
+		L10N_KEY_MENU_ESCAPE_RESUME,
+		L10N_KEY_MENU_ESCAPE_FULLSCREEN,
+		L10N_KEY_MENU_ESCAPE_WINDOWED,
+		L10N_KEY_MENU_ESCAPE_LANGUAGE,
+		L10N_KEY_MENU_ESCAPE_QUIT,
+		L10N_KEY_LANGUAGE_ENGLISH,
+		L10N_KEY_LANGUAGE_SPANISH,
+		L10N_KEY_NAVIGATION_BACK
+	};
+	const int horizontal_padding = 19;
+	const int vertical_padding = 17;
+	l10n_language_t previous_language = l10n_current_language();
+	SDL_Rect button = em_get_button_rect(EM_BUTTON_RESUME);
+
+	for (int language = L10N_ENGLISH; language <= L10N_SPANISH; language++) {
+		assert(l10n_set_language((l10n_language_t)language) == L10N_OK);
+		for (size_t index = 0;
+		     index < sizeof(label_keys) / sizeof(label_keys[0]); index++) {
+			l10n_result_t label = l10n_lookup_key(label_keys[index]);
+			assert(label.status == L10N_OK);
+			assert(label.text != NULL);
+
+			int text_width = 0;
+			int text_height = 0;
+			assert(TTF_SizeUTF8(g_font, label.text, &text_width,
+			                    &text_height) == 0);
+			assert(text_width > 0 && text_height > 0);
+
+			float width_scale =
+				(float)(button.w - 2 * horizontal_padding) /
+				(float)text_width;
+			float height_scale =
+				(float)(button.h - 2 * vertical_padding) /
+				(float)text_height;
+			assert(width_scale >= height_scale);
+		}
+	}
+
+	assert(l10n_set_language(previous_language) == L10N_OK);
+}
+
+static void assert_geometry(EscapeMenuView view)
+{
+	SDL_Rect box = em_get_menu_rect();
+	assert(box.w == 420 && box.h == 410);
+	assert(box.x == (dm_get_logical_width() - box.w) / 2);
+	assert(box.y == (dm_get_logical_height() - box.h) / 2);
+	SDL_Rect content = dw_get_iface_content_box(box);
+	SDL_Rect header = dw_get_iface_header_box(box);
+	assert(content.h == 312);
+	assert(header.y + header.h <= content.y);
+	assert(content.y + content.h <= box.y + box.h);
+	size_t count = view == ESC_MENU_VIEW_MAIN ? 4 : 3;
+	int group_height = (int)count * 60 + ((int)count - 1) * 12;
+	SDL_Rect previous = {0};
+	for (size_t index = 0; index < count; index++) {
+		SDL_Rect rect = em_get_button_rect(button_id(view, index));
+		assert(rect.w == 364 && rect.h == 60);
+		assert(rect_inside(rect, content));
+		assert(rect.x == content.x + (content.w - rect.w) / 2);
+		assert(rect_equal(rect, current_button(index)->r));
+		if (index == 0) {
+			assert(rect.y == content.y + (content.h - group_height) / 2);
+		}
+		if (index > 0) {
+			assert(rect.y == previous.y + previous.h + 12);
+		}
+		previous = rect;
+	}
+}
+
+static void assert_no_assets(void)
+{
+	assert(!g_escape_menu_state.initialized);
+	assert(g_escape_menu_state.assets.header == NULL);
+	for (size_t index = 0; index < TEST_MENU_BUTTON_COUNT; index++) {
+		assert(g_escape_menu_state.assets.buttons[index] == NULL);
+	}
 	assert(count_live_textures() == 0);
 	assert(live_button_count == 0);
 }
 
 static void test_initialization_failures(void)
 {
-	for (int failure = 0; failure < 4; failure++) {
+	for (int failure = 0; failure < 5; failure++) {
 		reset_text_calls();
 		fail_text_at = failure;
 		assert(!em_init_escape_menu());
-		assert_no_menu_assets();
+		assert_no_assets();
 	}
 
-	for (int failure = 0; failure < 3; failure++) {
+	for (int failure = 0; failure < 4; failure++) {
 		reset_text_calls();
 		button_call_count = 0;
 		fail_button_at = failure;
 		assert(!em_init_escape_menu());
 		fail_button_at = -1;
-		assert_no_menu_assets();
+		assert_no_assets();
 	}
 }
 
 static void test_refresh_is_transactional(void)
 {
-	texture_t *old_header = g_escape_header_texture;
-	texture_t *old_resume = g_escape_b1_texture;
-	texture_t *old_fullscreen = g_escape_b2_texture;
-	texture_t *old_exit = g_escape_b3_texture;
-	iface_btn_t *old_resume_button = g_escape_b1;
-	iface_btn_t *old_fullscreen_button = g_escape_b2;
-	iface_btn_t *old_exit_button = g_escape_b3;
-
-	for (int failure = 0; failure < 4; failure++) {
+	current_button(0)->hovered = true;
+	current_button(1)->enabled = false;
+	asset_snapshot_t old_assets = snapshot_assets();
+	for (int failure = 0; failure < 5; failure++) {
 		size_t freed_before = freed_texture_count;
 		reset_text_calls();
 		fail_text_at = failure;
 		assert(!em_init_escape_menu());
-		assert(g_escape_header_texture == old_header);
-		assert(g_escape_b1_texture == old_resume);
-		assert(g_escape_b2_texture == old_fullscreen);
-		assert(g_escape_b3_texture == old_exit);
-		assert(g_escape_b1 == old_resume_button);
-		assert(g_escape_b2 == old_fullscreen_button);
-		assert(g_escape_b3 == old_exit_button);
+		assert_snapshot_unchanged(old_assets);
 		assert(freed_texture_count == freed_before + (size_t)failure);
-		assert(count_live_textures() == 4);
+		assert(count_live_textures() == 5);
+	}
+
+	for (int failure = 0; failure < 4; failure++) {
+		size_t freed_before = freed_texture_count;
+		reset_text_calls();
+		button_call_count = 0;
+		fail_button_at = failure;
+		assert(!em_refresh_escape_menu_text());
+		fail_button_at = -1;
+		assert_snapshot_unchanged(old_assets);
+		assert(freed_texture_count == freed_before + (size_t)(failure + 2));
+		assert(count_live_textures() == 5);
+		assert(live_button_count == 4);
 	}
 
 	reset_text_calls();
-	assert(em_init_escape_menu());
-	assert_text_calls("ESC MENU", "RETURN TO GAME", "TOGGLE FULL SCREEN",
-	                  "EXIT GAME");
-	old_header = g_escape_header_texture;
-	old_resume = g_escape_b1_texture;
-	old_fullscreen = g_escape_b2_texture;
-	old_exit = g_escape_b3_texture;
-	old_resume_button = g_escape_b1;
-	old_fullscreen_button = g_escape_b2;
-	old_exit_button = g_escape_b3;
+	assert(em_refresh_escape_menu_text());
+	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
+	             "TOGGLE FULL SCREEN", "LANGUAGE", "EXIT GAME");
+	assert(current_button(0)->hovered);
+	assert(!current_button(1)->enabled);
+	current_button(0)->hovered = false;
+	current_button(1)->enabled = true;
+}
 
-	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+static void test_menu_navigation_and_language_transactions(void)
+{
+	assert(em_get_menu_view() == ESC_MENU_VIEW_MAIN);
+	SDL_Rect menu_rect = em_get_menu_rect();
+	assert_geometry(ESC_MENU_VIEW_MAIN);
+	draw_button_count = 0;
+	em_render_escape_menu(true);
+	assert(draw_button_count == 4);
+	em_render_escape_menu(false);
+	assert(draw_button_count == 4);
+
+	em_toggle_escape_menu();
+	assert(em_get_escape_state());
+	assert(em_get_menu_view() == ESC_MENU_VIEW_MAIN);
+	assert(em_owns_frame_input(false, em_get_escape_state()));
+
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(em_get_escape_state());
+	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+	assert(rect_equal(menu_rect, em_get_menu_rect()));
+	assert_texts(ESC_MENU_VIEW_LANGUAGE, "LANGUAGE", "ENGLISH", "SPANISH",
+	             "BACK", NULL);
+	assert_geometry(ESC_MENU_VIEW_LANGUAGE);
+	assert(!current_button(0)->enabled);
+	assert(current_button(1)->enabled);
+	assert(current_button(2)->enabled);
+	draw_button_count = 0;
+	em_render_escape_menu(true);
+	assert(draw_button_count == 3);
+
+	size_t calls_before = text_call_count;
+	assert(em_apply_language(L10N_ENGLISH));
+	assert(text_call_count == calls_before);
+	asset_snapshot_t selected_english_assets = snapshot_assets();
+	clicked_button = current_button(0);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_ENGLISH);
+	assert_snapshot_unchanged(selected_english_assets);
+	assert(text_call_count == calls_before);
+	assert(!em_apply_language((l10n_language_t)99));
+	assert(l10n_current_language() == L10N_ENGLISH);
+	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+	assert(rect_equal(menu_rect, em_get_menu_rect()));
+
+	asset_snapshot_t english_assets = snapshot_assets();
 	for (int failure = 0; failure < 4; failure++) {
 		size_t freed_before = freed_texture_count;
 		reset_text_calls();
 		fail_text_at = failure;
-		assert(!em_refresh_escape_menu_text());
-		assert(g_escape_header_texture == old_header);
-		assert(g_escape_b1_texture == old_resume);
-		assert(g_escape_b2_texture == old_fullscreen);
-		assert(g_escape_b3_texture == old_exit);
-		assert(g_escape_b1 == old_resume_button);
-		assert(g_escape_b2 == old_fullscreen_button);
-		assert(g_escape_b3 == old_exit_button);
-		assert(strcmp(texture_text(g_escape_header_texture), "ESC MENU") == 0);
-		assert(strcmp(texture_text(g_escape_b2_texture),
-		              "TOGGLE FULL SCREEN") == 0);
+		clicked_button = current_button(1);
+		assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+		assert(l10n_current_language() == L10N_ENGLISH);
+		assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+		assert_snapshot_unchanged(english_assets);
+		assert_texts(ESC_MENU_VIEW_LANGUAGE, "LANGUAGE", "ENGLISH", "SPANISH",
+		             "BACK", NULL);
 		assert(freed_texture_count == freed_before + (size_t)failure);
-		assert(count_live_textures() == 4);
 	}
 
 	for (int failure = 0; failure < 3; failure++) {
@@ -341,34 +498,208 @@ static void test_refresh_is_transactional(void)
 		reset_text_calls();
 		button_call_count = 0;
 		fail_button_at = failure;
-		assert(!em_refresh_escape_menu_text());
+		clicked_button = current_button(1);
+		assert(em_update_escape_menu(true) == ESC_MENU_NONE);
 		fail_button_at = -1;
-		assert(g_escape_header_texture == old_header);
-		assert(g_escape_b1_texture == old_resume);
-		assert(g_escape_b2_texture == old_fullscreen);
-		assert(g_escape_b3_texture == old_exit);
-		assert(g_escape_b1 == old_resume_button);
-		assert(g_escape_b2 == old_fullscreen_button);
-		assert(g_escape_b3 == old_exit_button);
+		assert(l10n_current_language() == L10N_ENGLISH);
+		assert_snapshot_unchanged(english_assets);
 		assert(freed_texture_count == freed_before + (size_t)(failure + 2));
 		assert(count_live_textures() == 4);
 		assert(live_button_count == 3);
 	}
 
 	reset_text_calls();
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert(rect_equal(menu_rect, em_get_menu_rect()));
+	assert_texts(ESC_MENU_VIEW_LANGUAGE, "IDIOMA", "INGLÉS", "ESPAÑOL",
+	             "ATRÁS", NULL);
+	assert(current_button(0)->enabled);
+	assert(!current_button(1)->enabled);
+	assert(current_button(2)->enabled);
+	assert(strcmp(texture_text(current_button(1)->t), "ESPAÑOL") == 0);
+
+	calls_before = text_call_count;
+	assert(em_apply_language(L10N_SPANISH));
+	assert(text_call_count == calls_before);
+	asset_snapshot_t spanish_assets = snapshot_assets();
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert_snapshot_unchanged(spanish_assets);
+	assert(text_call_count == calls_before);
+	for (int failure = 0; failure < 4; failure++) {
+		size_t freed_before = freed_texture_count;
+		reset_text_calls();
+		fail_text_at = failure;
+		clicked_button = current_button(0);
+		assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+		assert(l10n_current_language() == L10N_SPANISH);
+		assert_snapshot_unchanged(spanish_assets);
+		assert_texts(ESC_MENU_VIEW_LANGUAGE, "IDIOMA", "INGLÉS", "ESPAÑOL",
+		             "ATRÁS", NULL);
+		assert(freed_texture_count == freed_before + (size_t)failure);
+	}
+
+	for (int failure = 0; failure < 3; failure++) {
+		size_t freed_before = freed_texture_count;
+		reset_text_calls();
+		button_call_count = 0;
+		fail_button_at = failure;
+		clicked_button = current_button(0);
+		assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+		fail_button_at = -1;
+		assert(l10n_current_language() == L10N_SPANISH);
+		assert_snapshot_unchanged(spanish_assets);
+		assert_texts(ESC_MENU_VIEW_LANGUAGE, "IDIOMA", "INGLÉS", "ESPAÑOL",
+		             "ATRÁS", NULL);
+		assert(freed_texture_count == freed_before + (size_t)(failure + 2));
+		assert(count_live_textures() == 4);
+		assert(live_button_count == 3);
+	}
+
+	fullscreen = true;
+	reset_text_calls();
+	fail_text_at = 0;
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+	assert_snapshot_unchanged(spanish_assets);
+
+	reset_text_calls();
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(em_get_escape_state());
+	assert_texts(ESC_MENU_VIEW_MAIN, "MENÚ DE PAUSA", "VOLVER AL JUEGO",
+	             "CAMBIAR A MODO VENTANA", "IDIOMA", "SALIR DEL JUEGO");
+	assert_geometry(ESC_MENU_VIEW_MAIN);
+	fullscreen = false;
 	assert(em_refresh_escape_menu_text());
-	assert_text_calls("MENÚ DE PAUSA", "VOLVER AL JUEGO",
-	                  "ACTIVAR PANTALLA COMPLETA", "SALIR DEL JUEGO");
+	assert_texts(ESC_MENU_VIEW_MAIN, "MENÚ DE PAUSA", "VOLVER AL JUEGO",
+	             "ACTIVAR PANTALLA COMPLETA", "IDIOMA", "SALIR DEL JUEGO");
+
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+	assert(em_handle_escape_key());
+	assert(em_get_escape_state());
+	assert(em_get_menu_view() == ESC_MENU_VIEW_MAIN);
+	assert(em_owns_frame_input(true, true));
+
+	em_toggle_escape_menu();
+	assert(!em_get_escape_state());
+	assert(em_get_menu_view() == ESC_MENU_VIEW_MAIN);
+	em_toggle_escape_menu();
+	assert(em_get_escape_state());
+	clicked_button = current_button(0);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(!em_get_escape_state());
+	assert(em_get_menu_view() == ESC_MENU_VIEW_MAIN);
 }
 
-static void test_labels_geometry_and_actions(void)
+static void test_fullscreen_and_exit_actions(void)
 {
-	SDL_Rect resume_rect = em_get_button_rect(EM_BUTTON_RESUME);
-	SDL_Rect fullscreen_rect = em_get_button_rect(EM_BUTTON_FULLSCREEN);
-	SDL_Rect exit_rect = em_get_button_rect(EM_BUTTON_EXIT);
-	SDL_Rect resume_button_rect = g_escape_b1->r;
-	SDL_Rect fullscreen_button_rect = g_escape_b2->r;
-	SDL_Rect exit_button_rect = g_escape_b3->r;
+	em_toggle_escape_menu();
+	assert(em_get_escape_state());
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(em_refresh_escape_menu_text());
+	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
+	             "TOGGLE FULL SCREEN", "LANGUAGE", "EXIT GAME");
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(em_refresh_escape_menu_text());
+	assert_texts(ESC_MENU_VIEW_MAIN, "MENÚ DE PAUSA", "VOLVER AL JUEGO",
+	             "ACTIVAR PANTALLA COMPLETA", "IDIOMA", "SALIR DEL JUEGO");
+	fullscreen = true;
+	assert(em_refresh_escape_menu_text());
+	assert_texts(ESC_MENU_VIEW_MAIN, "MENÚ DE PAUSA", "VOLVER AL JUEGO",
+	             "CAMBIAR A MODO VENTANA", "IDIOMA", "SALIR DEL JUEGO");
+	fullscreen = false;
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(em_refresh_escape_menu_text());
+
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(fullscreen);
+	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
+	             "TOGGLE WINDOWED MODE", "LANGUAGE", "EXIT GAME");
+
+	fail_fullscreen_toggle = true;
+	clicked_button = current_button(1);
+	size_t calls_before = text_call_count;
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(fullscreen);
+	assert(text_call_count == calls_before);
+
+	fail_fullscreen_toggle_changes_state = true;
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(!fullscreen);
+	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
+	             "TOGGLE FULL SCREEN", "LANGUAGE", "EXIT GAME");
+	fail_fullscreen_toggle = false;
+	fail_fullscreen_toggle_changes_state = false;
+
+	clicked_button = current_button(3);
+	assert(em_update_escape_menu(true) == ESC_MENU_EXIT);
+	assert(em_get_escape_state());
+}
+
+static void test_lifecycle_and_unavailable_language(void)
+{
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+	em_destroy_escape_menu();
+	assert_no_assets();
+	em_destroy_escape_menu();
+	assert_no_assets();
+
+	assert(em_init_escape_menu());
+	assert(em_get_menu_view() == ESC_MENU_VIEW_MAIN);
+	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
+	             "TOGGLE FULL SCREEN", "LANGUAGE", "EXIT GAME");
+	em_toggle_escape_menu();
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+	asset_snapshot_t localized_assets = snapshot_assets();
+	l10n_shutdown();
+	assert(!em_apply_language(L10N_ENGLISH));
+	assert_snapshot_unchanged(localized_assets);
+	em_destroy_escape_menu();
+	assert_no_assets();
+
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(em_init_escape_menu());
+	em_destroy_escape_menu();
+
+	l10n_shutdown();
+	assert(l10n_init("data/locales/en.cfg",
+	                 "/nonexistent/assembly-language-catalog.cfg") == L10N_OK);
+	assert(em_init_escape_menu());
+	em_toggle_escape_menu();
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
+	assert(current_button(1)->enabled);
+	asset_snapshot_t english_assets = snapshot_assets();
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_ENGLISH);
+	assert_snapshot_unchanged(english_assets);
+	assert_texts(ESC_MENU_VIEW_LANGUAGE, "LANGUAGE", "ENGLISH", "SPANISH",
+	             "BACK", NULL);
+
+	em_destroy_escape_menu();
+	assert_no_assets();
+	l10n_shutdown();
+}
+
+int main(void)
+{
 	assert(EM_BUTTON_RESUME == 0);
 	assert(EM_BUTTON_FULLSCREEN == 1);
 	assert(EM_BUTTON_EXIT == 2);
@@ -376,129 +707,37 @@ static void test_labels_geometry_and_actions(void)
 	assert(ESC_MENU_RESUME == 1);
 	assert(ESC_MENU_FULLSCREEN == 2);
 	assert(ESC_MENU_EXIT == 3);
-
-	assert(em_get_escape_state());
-	g_escape_b1->hovered = true;
-	g_escape_b2->enabled = false;
-	assert(em_refresh_escape_menu_text());
-	assert(em_get_escape_state());
-	assert(g_escape_b1->hovered);
-	assert(!g_escape_b2->enabled);
-	assert(rect_equal(resume_rect, em_get_button_rect(EM_BUTTON_RESUME)));
-	assert(rect_equal(fullscreen_rect, em_get_button_rect(EM_BUTTON_FULLSCREEN)));
-	assert(rect_equal(exit_rect, em_get_button_rect(EM_BUTTON_EXIT)));
-	assert(rect_equal(resume_button_rect, g_escape_b1->r));
-	assert(rect_equal(fullscreen_button_rect, g_escape_b2->r));
-	assert(rect_equal(exit_button_rect, g_escape_b3->r));
-
-	draw_button_count = 0;
-	em_render_escape_menu(true);
-	assert(draw_button_count == 3);
-	em_render_escape_menu(false);
-	assert(draw_button_count == 3);
-
-	clicked_button = g_escape_b1;
-	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
-	assert(!em_get_escape_state());
-	em_toggle_escape_menu();
-	assert(em_get_escape_state());
-
-	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
-	g_escape_b2->enabled = true;
-	assert(em_refresh_escape_menu_text());
-	assert_text_calls("ESC MENU", "RETURN TO GAME", "TOGGLE FULL SCREEN",
-	                  "EXIT GAME");
-	fullscreen = true;
-	assert(em_refresh_escape_menu_text());
-	assert_text_calls("ESC MENU", "RETURN TO GAME", "TOGGLE WINDOWED MODE",
-	                  "EXIT GAME");
-	fullscreen = false;
-	assert(em_refresh_escape_menu_text());
-	assert_text_calls("ESC MENU", "RETURN TO GAME", "TOGGLE FULL SCREEN",
-	                  "EXIT GAME");
-
-	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
-	assert(em_refresh_escape_menu_text());
-	assert_text_calls("MENÚ DE PAUSA", "VOLVER AL JUEGO",
-	                  "ACTIVAR PANTALLA COMPLETA", "SALIR DEL JUEGO");
-	fullscreen = true;
-	assert(em_refresh_escape_menu_text());
-	assert_text_calls("MENÚ DE PAUSA", "VOLVER AL JUEGO",
-	                  "CAMBIAR A MODO VENTANA", "SALIR DEL JUEGO");
-	fullscreen = false;
-	assert(em_refresh_escape_menu_text());
-	assert_text_calls("MENÚ DE PAUSA", "VOLVER AL JUEGO",
-	                  "ACTIVAR PANTALLA COMPLETA", "SALIR DEL JUEGO");
-
-	clicked_button = g_escape_b2;
-	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
-	assert(fullscreen);
-	assert_text_calls("MENÚ DE PAUSA", "VOLVER AL JUEGO",
-	                  "CAMBIAR A MODO VENTANA", "SALIR DEL JUEGO");
-	fail_fullscreen_toggle = true;
-	clicked_button = g_escape_b2;
-	size_t calls_before = text_call_count;
-	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
-	assert(fullscreen);
-	assert(text_call_count == calls_before);
-	fail_fullscreen_toggle = false;
-
-	fail_fullscreen_toggle = true;
-	fail_fullscreen_toggle_changes_state = true;
-	clicked_button = g_escape_b2;
-	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
-	assert(!fullscreen);
-	assert_text_calls("MENÚ DE PAUSA", "VOLVER AL JUEGO",
-	                  "ACTIVAR PANTALLA COMPLETA", "SALIR DEL JUEGO");
-	fail_fullscreen_toggle = false;
-	fail_fullscreen_toggle_changes_state = false;
-
-	clicked_button = g_escape_b3;
-	assert(em_update_escape_menu(true) == ESC_MENU_EXIT);
-	assert(em_get_escape_state());
-}
-
-int main(void)
-{
 	assert(!em_refresh_escape_menu_text());
 	assert(!em_init_escape_menu());
+	em_toggle_escape_menu();
+	assert(!em_get_escape_state());
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
-	assert(!em_refresh_escape_menu_text());
+	assert(SDL_Init(0) == 0);
+	assert(TTF_Init() == 0);
+	g_font = test_open_production_font();
+	assert(g_font != NULL);
 	test_initialization_failures();
 
 	reset_text_calls();
 	button_call_count = 0;
 	fail_button_at = -1;
 	assert(em_init_escape_menu());
-	assert_text_calls("ESC MENU", "RETURN TO GAME", "TOGGLE FULL SCREEN",
-	                  "EXIT GAME");
-	assert(count_live_textures() == 4);
-	assert(live_button_count == 3);
-	em_toggle_escape_menu();
-	assert(em_get_escape_state());
-
+	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
+	             "TOGGLE FULL SCREEN", "LANGUAGE", "EXIT GAME");
+	assert_geometry(ESC_MENU_VIEW_MAIN);
+	assert_menu_labels_fit_standard_text_height();
 	test_refresh_is_transactional();
-	test_labels_geometry_and_actions();
+	test_menu_navigation_and_language_transactions();
+	test_fullscreen_and_exit_actions();
+	test_lifecycle_and_unavailable_language();
 
-	em_destroy_escape_menu();
-	assert_no_menu_assets();
 	assert(!em_refresh_escape_menu_text());
 	em_destroy_escape_menu();
-	assert_no_menu_assets();
-
-	assert(em_init_escape_menu());
-	texture_t *retained_header = g_escape_header_texture;
-	texture_t *retained_resume = g_escape_b1_texture;
-	texture_t *retained_fullscreen = g_escape_b2_texture;
-	texture_t *retained_exit = g_escape_b3_texture;
-	l10n_shutdown();
-	assert(!em_refresh_escape_menu_text());
-	assert(g_escape_header_texture == retained_header);
-	assert(g_escape_b1_texture == retained_resume);
-	assert(g_escape_b2_texture == retained_fullscreen);
-	assert(g_escape_b3_texture == retained_exit);
-	em_destroy_escape_menu();
-	assert_no_menu_assets();
+	assert_no_assets();
+	TTF_CloseFont(g_font);
+	g_font = NULL;
+	TTF_Quit();
+	SDL_Quit();
 	puts("escape menu localization tests passed");
 	return 0;
 }

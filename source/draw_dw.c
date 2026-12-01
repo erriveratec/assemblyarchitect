@@ -68,6 +68,9 @@ static const Uint32 IFACE_HEADER_TEXT_H = 30;
 static int      get_ofs_iface_inner_border(void);
 static int      get_h_iface_header(void);
 static SDL_Rect get_iface_box_big_wh(void);
+static int      get_iface_content_side_inset(void);
+static int      get_iface_content_header_space(void);
+static int      get_iface_content_vertical_chrome(void);
 SDL_Rect dw_get_iface_header_box(SDL_Rect b);
 static void     draw_status_symbol(SDL_Rect box, bool success);
 
@@ -205,15 +208,35 @@ SDL_Rect dw_get_iface_big_lower_box(void)
  */
 SDL_Rect dw_get_iface_big_center_box(void)
 {
-	int      w  = dm_get_logical_width();
-	int      h  = dm_get_logical_height();
 	SDL_Rect wh = get_iface_box_big_wh();
-	SDL_Rect b;
-	b.w = wh.w;
-	b.h = wh.h;
-	b.x = (w - b.w) / 2;
-	b.y = (h - b.h) / 2;
+	SDL_Rect b = {0};
+	if (!dw_get_iface_centered_box((int)wh.w, (int)wh.h, &b)) {
+		SDL_Log("Could not center the standard interface box on the logical canvas");
+	}
 	return b;
+}
+
+bool dw_get_iface_centered_box(int width, int height, SDL_Rect *box)
+{
+	if (box == NULL) {
+		return false;
+	}
+
+	int canvas_width = dm_get_logical_width();
+	int canvas_height = dm_get_logical_height();
+	if (width <= 0 || height <= 0 || canvas_width <= 0 ||
+	    canvas_height <= 0 || width > canvas_width ||
+	    height > canvas_height) {
+		return false;
+	}
+
+	*box = (SDL_Rect){
+		.x = (canvas_width - width) / 2,
+		.y = (canvas_height - height) / 2,
+		.w = width,
+		.h = height
+	};
+	return true;
 }
 
 SDL_Rect dw_get_iface_header_box(SDL_Rect b)
@@ -280,6 +303,39 @@ static int get_ofs_iface_inner_border(void)
  *	The height of the title
  */
 static int get_h_iface_header(void) { return IFACE_HEADER_BOX_H; }
+
+static int get_iface_content_side_inset(void)
+{
+	return dw_get_ofs_iface_filled_border() +
+	       3 * get_ofs_iface_inner_border();
+}
+
+static int get_iface_content_header_space(void)
+{
+	return get_h_iface_header() + get_ofs_iface_inner_border();
+}
+
+static int get_iface_content_vertical_chrome(void)
+{
+	return 2 * get_iface_content_side_inset() +
+	       get_iface_content_header_space();
+}
+
+bool dw_get_iface_outer_height_for_content(int content_height,
+	                                      int *outer_height)
+{
+	if (outer_height == NULL || content_height <= 0) {
+		return false;
+	}
+
+	int vertical_chrome = get_iface_content_vertical_chrome();
+	if (content_height > INT_MAX - vertical_chrome) {
+		return false;
+	}
+
+	*outer_height = content_height + vertical_chrome;
+	return true;
+}
 
 /* Function: dw_set_array_texture_color_mod
  * -----------------------------------------------------------------------------
@@ -371,23 +427,14 @@ void dw_draw_thick_rect(SDL_Rect b, int w, SDL_Color c)
  */
 SDL_Rect dw_get_iface_content_box(SDL_Rect b)
 {
-
-	int      offset       = dw_get_ofs_iface_filled_border();
-	SDL_Rect in           = ax_pad_rectangle(b, offset, true);
-	int      inner_border = get_ofs_iface_inner_border();
-
-	in = ax_pad_rectangle(in, inner_border, true);
-
-	in = ax_pad_rectangle(in, inner_border, true);
-
-	int header_box_h = get_h_iface_header();
-
-	in = ax_pad_rectangle(in, inner_border, true);
-
-	in.y += (header_box_h + inner_border);
-	in.h -= (header_box_h + inner_border);
-
-	return in;
+	int side_inset = get_iface_content_side_inset();
+	int header_space = get_iface_content_header_space();
+	return (SDL_Rect){
+		.x = b.x + side_inset,
+		.y = b.y + side_inset + header_space,
+		.w = b.w - 2 * side_inset,
+		.h = b.h - get_iface_content_vertical_chrome()
+	};
 }
 
 /* Function: dw_draw_iface_box

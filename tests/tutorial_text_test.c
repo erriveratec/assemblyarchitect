@@ -24,6 +24,7 @@
 #include "tutorial_tr_internal.h"
 #include "gameplay/operand_feedback_of.h"
 #include "ui/instruction_feedback_if.h"
+#include "test_production_font.h"
 
 #define g_challenge_text cw_get_challenge_text_for_testing()
 static SDL_Color fragment_color(const tx_text_fragment_t *fragment);
@@ -1285,7 +1286,7 @@ int main(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 
 	test_execution_control_highlights();

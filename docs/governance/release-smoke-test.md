@@ -29,6 +29,21 @@ do not replace this checklist.
 - [ ] Repeat enter/leave/reset cycles; verify audio, no crash, obvious corruption,
       stuck modal capture, misplaced glyphs, or stale highlights.
 
+## Typography smoke test
+
+Use the packaged production font, PxPlus IBM VGA 8x16 v2.2. Inspect these
+surfaces at the supported windowed and fullscreen sizes, checking for clipping,
+unintended wrapping, overlap, missing glyphs, and material style regressions:
+
+- [ ] Title, player-selection, sector-selection, and level-selection screens.
+- [ ] Code window with several instructions, registers, input buffer, and output
+      buffer.
+- [ ] Tutorial with a single line and with wrapped text; operand feedback.
+- [ ] Run-result and rest/reset modals.
+- [ ] English escape menu; Spanish escape menu; Spanish language submenu.
+- [ ] Fullscreen and windowed mode transitions.
+- [ ] Packaged app loads the font and its adjacent license notice from resources.
+
 Any unclear semantic or player-visible change is escalated before release. Attach
 before/after artifacts only when useful, without personal player data. Do not
 mark steps passed merely because compilation or offscreen tests succeeded.

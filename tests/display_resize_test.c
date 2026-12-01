@@ -31,6 +31,49 @@ static bool rect_inside(SDL_Rect inner, SDL_Rect outer)
 	       inner.y + inner.h <= outer.y + outer.h;
 }
 
+static void test_interface_box_geometry_helpers(void)
+{
+	int outer_height = 0;
+	assert(dw_get_iface_outer_height_for_content(312, &outer_height));
+	assert(outer_height == 410);
+
+	SDL_Rect menu_box = {0};
+	assert(dw_get_iface_centered_box(420, outer_height, &menu_box));
+	assert(rect_equal(menu_box, (SDL_Rect){.x = 750, .y = 335,
+	                                      .w = 420, .h = 410}));
+	assert(dw_get_iface_content_box(menu_box).h == 312);
+	SDL_Rect menu_content = dw_get_iface_content_box(menu_box);
+	SDL_Rect menu_header = dw_get_iface_header_box(menu_box);
+	assert(menu_header.y + menu_header.h <= menu_content.y);
+	assert(menu_content.y + menu_content.h <= menu_box.y + menu_box.h);
+
+	SDL_Rect shared_box = dw_get_iface_big_center_box();
+	assert(rect_equal(shared_box, (SDL_Rect){.x = 750, .y = 375,
+	                                        .w = 420, .h = 330}));
+	assert(rect_equal(dw_get_iface_content_box(shared_box),
+	                  (SDL_Rect){.x = 772, .y = 451,
+	                             .w = 376, .h = 232}));
+
+	SDL_Rect odd_box = {0};
+	assert(dw_get_iface_centered_box(419, 411, &odd_box));
+	assert(rect_equal(odd_box, (SDL_Rect){.x = 750, .y = 334,
+	                                     .w = 419, .h = 411}));
+	assert(1920 - (odd_box.x + odd_box.w) == 751);
+	assert(1080 - (odd_box.y + odd_box.h) == 335);
+
+	SDL_Rect unchanged = {.x = 1, .y = 2, .w = 3, .h = 4};
+	assert(!dw_get_iface_centered_box(0, 100, &unchanged));
+	assert(rect_equal(unchanged, (SDL_Rect){.x = 1, .y = 2,
+	                                       .w = 3, .h = 4}));
+	assert(!dw_get_iface_centered_box(1921, 100, &unchanged));
+	assert(!dw_get_iface_centered_box(100, 1081, &unchanged));
+	assert(!dw_get_iface_centered_box(100, 100, NULL));
+	assert(!dw_get_iface_outer_height_for_content(0, &outer_height));
+	assert(outer_height == 410);
+	assert(!dw_get_iface_outer_height_for_content(INT_MAX, &outer_height));
+	assert(outer_height == 410);
+}
+
 typedef struct display_transition_fixture {
 	bool fullscreen;
 	SDL_Rect saved_rect;
@@ -262,9 +305,14 @@ static void test_physical_resize_preserves_logical_layout(void)
 	SDL_Rect canvas = {.x = 0, .y = 0, .w = 1920, .h = 1080};
 	SDL_Rect geometry[] = {
 		dw_get_iface_big_center_box(),
+		em_get_menu_rect(),
 		em_get_button_rect(EM_BUTTON_RESUME),
 		em_get_button_rect(EM_BUTTON_FULLSCREEN),
+		em_get_button_rect(EM_BUTTON_LANGUAGE),
 		em_get_button_rect(EM_BUTTON_EXIT),
+		em_get_button_rect(EM_BUTTON_LANGUAGE_ENGLISH),
+		em_get_button_rect(EM_BUTTON_LANGUAGE_SPANISH),
+		em_get_button_rect(EM_BUTTON_BACK),
 		sb_get_stage_btns(),
 		im_get_grid_bounds(),
 		il_get_initial_instruction_bounds(),
@@ -272,12 +320,12 @@ static void test_physical_resize_preserves_logical_layout(void)
 		bf_get_input_buffer_bounds(),
 		bf_get_output_buffer_bounds()
 	};
-	for (size_t index = 0; index < 8; index++) {
+	for (size_t index = 0; index < 13; index++) {
 		assert(rect_inside(geometry[index], canvas));
 	}
-	assert(rect_inside(geometry[1], geometry[0]));
-	assert(rect_inside(geometry[2], geometry[0]));
-	assert(rect_inside(geometry[3], geometry[0]));
+	for (size_t index = 2; index <= 8; index++) {
+		assert(rect_inside(geometry[index], geometry[1]));
+	}
 
 	static const int physical_sizes[][2] = {
 		{1920, 1080}, {1600, 900}, {1366, 768}, {1280, 720},
@@ -295,14 +343,19 @@ static void test_physical_resize_preserves_logical_layout(void)
 			SDL_Rect current;
 			switch (rect_index) {
 			case 0: current = dw_get_iface_big_center_box(); break;
-			case 1: current = em_get_button_rect(EM_BUTTON_RESUME); break;
-			case 2: current = em_get_button_rect(EM_BUTTON_FULLSCREEN); break;
-			case 3: current = em_get_button_rect(EM_BUTTON_EXIT); break;
-			case 4: current = sb_get_stage_btns(); break;
-			case 5: current = im_get_grid_bounds(); break;
-			case 6: current = il_get_initial_instruction_bounds(); break;
-			case 7: current = rg_get_register_box(); break;
-			case 8: current = bf_get_input_buffer_bounds(); break;
+			case 1: current = em_get_menu_rect(); break;
+			case 2: current = em_get_button_rect(EM_BUTTON_RESUME); break;
+			case 3: current = em_get_button_rect(EM_BUTTON_FULLSCREEN); break;
+			case 4: current = em_get_button_rect(EM_BUTTON_LANGUAGE); break;
+			case 5: current = em_get_button_rect(EM_BUTTON_EXIT); break;
+			case 6: current = em_get_button_rect(EM_BUTTON_LANGUAGE_ENGLISH); break;
+			case 7: current = em_get_button_rect(EM_BUTTON_LANGUAGE_SPANISH); break;
+			case 8: current = em_get_button_rect(EM_BUTTON_BACK); break;
+			case 9: current = sb_get_stage_btns(); break;
+			case 10: current = im_get_grid_bounds(); break;
+			case 11: current = il_get_initial_instruction_bounds(); break;
+			case 12: current = rg_get_register_box(); break;
+			case 13: current = bf_get_input_buffer_bounds(); break;
 			default: current = bf_get_output_buffer_bounds(); break;
 			}
 			assert(rect_equal(current, geometry[rect_index]));
@@ -320,6 +373,7 @@ int main(void)
 {
 	assert(dm_get_logical_width() == DM_LOGICAL_CANVAS_WIDTH);
 	assert(dm_get_logical_height() == DM_LOGICAL_CANVAS_HEIGHT);
+	test_interface_box_geometry_helpers();
 	test_fullscreen_argument_parsing();
 	test_adaptive_minimum_size_calculation();
 	test_physical_resize_preserves_logical_layout();

@@ -7,6 +7,7 @@
 #include "file_fl.h"
 #include "mouse_ms.h"
 #include "registers_rg.h"
+#include "test_production_font.h"
 
 extern operand_t *input_buffer;
 extern operand_t *output_buffer;
@@ -626,7 +627,7 @@ int main(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 	cw_create_code_list();
 	cw_init_code_window_texture();

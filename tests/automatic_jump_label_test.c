@@ -5,6 +5,7 @@
 
 #include "code_edit_ce.h"
 #include "code_window_cw_internal.h"
+#include "test_production_font.h"
 
 static bool reject_assignment;
 static bool reject_insertion;
@@ -297,7 +298,7 @@ int main(void)
 	assert(g_screen != NULL);
 	g_renderer = SDL_CreateSoftwareRenderer(g_screen);
 	assert(g_renderer != NULL);
-	g_font = TTF_OpenFont("fonts/DOSVGA437.ttf", 130);
+	g_font = test_open_production_font();
 	assert(g_font != NULL);
 	foreign_label.ins = &foreign_instruction;
 	foreign_label.label_identity = UINT64_MAX;
