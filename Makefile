@@ -72,7 +72,10 @@ OPERAND_FEEDBACK_TEST_EXEC = $(TEST_BUILD_DIR)/operand_feedback_test
 OPERAND_FEEDBACK_TEST_SOURCE = tests/operand_feedback_test.c
 INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC = $(TEST_BUILD_DIR)/instruction_feedback_modal_test
 INSTRUCTION_FEEDBACK_MODAL_TEST_SOURCE = tests/instruction_feedback_modal_test.c
+LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/localization_test
+LOCALIZATION_TEST_SOURCE = tests/localization_test.c
 TEST_EXECS := \
+	$(LOCALIZATION_TEST_EXEC) \
 	$(TUTORIAL_TEXT_TEST_EXEC) \
 	$(OPERAND_HIGHLIGHTS_TEST_EXEC) \
 	$(LEVEL_CONFIG_HOVER_TEST_EXEC) \
@@ -346,6 +349,15 @@ test-instruction-feedback-modal: | $(TEST_BUILD_DIR)
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC)
 
+.PHONY: test-localization validate-localization
+test-localization: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $(LOCALIZATION_TEST_SOURCE) -o $(LOCALIZATION_TEST_EXEC)
+	./$(LOCALIZATION_TEST_EXEC)
+
+validate-localization: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) tests/localization_validate.c $(S_DIR)/localization_l10n.c -o $(TEST_BUILD_DIR)/localization_validate
+	./$(TEST_BUILD_DIR)/localization_validate data/locales/en.cfg data/locales/es.cfg
+
 ############################
 # App bundle target
 ############################
@@ -461,4 +473,4 @@ format-check:
 check-infrastructure: check-clean
 	ruby scripts/check_infrastructure.rb
 
-verify: check-infrastructure format-check all test
+verify: check-infrastructure format-check all test validate-localization

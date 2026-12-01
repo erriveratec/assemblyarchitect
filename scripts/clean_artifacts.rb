@@ -4,7 +4,8 @@ require 'pathname'
 root = File.expand_path('..', __dir__)
 Dir.chdir(root)
 tests = Dir['tests/*_test.c'].map { |path| File.basename(path, '.c') }.sort
-binaries = ['assemblyArchitect', 'build/sanitize/assemblyArchitect'] +
+binaries = ['assemblyArchitect', 'build/sanitize/assemblyArchitect',
+            'build/tests/localization_validate', 'build/sanitize/tests/localization_validate'] +
            tests.flat_map { |name| ["build/tests/#{name}", "build/sanitize/tests/#{name}"] }
 artifacts = binaries.flat_map { |path| [path, "#{path}.dSYM"] }.freeze
 

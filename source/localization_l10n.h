@@ -1,0 +1,70 @@
+#ifndef LOCALIZATION_L10N_H
+#define LOCALIZATION_L10N_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+
+typedef enum l10n_language_t {
+	L10N_ENGLISH,
+	L10N_SPANISH
+} l10n_language_t;
+
+typedef enum l10n_key_t {
+	L10N_KEY_LANGUAGE_ENGLISH,
+	L10N_KEY_LANGUAGE_SPANISH,
+	L10N_KEY_MENU_ESCAPE_FULLSCREEN,
+	L10N_KEY_MENU_ESCAPE_HEADING,
+	L10N_KEY_MENU_ESCAPE_LANGUAGE,
+	L10N_KEY_MENU_ESCAPE_QUIT,
+	L10N_KEY_MENU_ESCAPE_RESUME,
+	L10N_KEY_MENU_ESCAPE_WINDOWED,
+	L10N_KEY_MENU_LANGUAGE_HEADING,
+	L10N_KEY_MESSAGE_READY,
+	L10N_KEY_NAVIGATION_BACK,
+	L10N_KEY_NAVIGATION_CONTINUE,
+	L10N_KEY_COUNT
+} l10n_key_t;
+
+typedef enum l10n_status_t {
+	L10N_OK,
+	L10N_FALLBACK,
+	L10N_MISSING,
+	L10N_INVALID_ARGUMENT,
+	L10N_NOT_INITIALIZED,
+	L10N_UNAVAILABLE,
+	L10N_ALREADY_INITIALIZED,
+	L10N_ERROR
+} l10n_status_t;
+
+typedef struct l10n_result_t {
+	l10n_status_t status;
+	const char *text;
+} l10n_result_t;
+
+/* Paths are borrowed for the call. English must contain all registered keys;
+ * additional keys are allowed. An invalid or missing Spanish catalog is
+ * reported and leaves Spanish unavailable, but an incomplete one can fall back
+ * to English. A second init is rejected without changing the existing service. */
+l10n_status_t l10n_init(const char *english_path, const char *spanish_path);
+void l10n_shutdown(void);
+const char *l10n_language_code(l10n_language_t language);
+bool l10n_language_from_code(const char *code, l10n_language_t *language);
+l10n_language_t l10n_current_language(void);
+l10n_status_t l10n_set_language(l10n_language_t language);
+
+/* Registered key names have static lifetime; invalid identifiers return NULL. */
+const char *l10n_key_name(l10n_key_t key);
+
+/* Text is borrowed and valid until shutdown; failure placeholders have static
+ * lifetime. Both lookups use the same fallback and diagnostics, without I/O
+ * or allocation. String keys also support future data-owned references. */
+l10n_result_t l10n_lookup_key(l10n_key_t key);
+l10n_result_t l10n_lookup(const char *key);
+
+/* Strictly validates the registry, both files and their parity using the
+ * production parser. Neither paths nor the diagnostic stream are retained. */
+bool l10n_validate_files(const char *english_path, const char *spanish_path,
+                         FILE *diagnostics);
+
+#endif

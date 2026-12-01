@@ -1,0 +1,52 @@
+# Localization foundation
+
+`localization_l10n` owns the current language and immutable catalogs. English
+is canonical and is selected on successful initialization. Spanish is available
+when its catalog parses successfully, including when it is incomplete. A missing
+or malformed Spanish catalog is reported and unavailable; an invalid English
+catalog prevents initialization. Before publishing state or loading Spanish,
+initialization requires English to contain every registered key, reports all
+missing keys in registry order, and discards the temporary catalog on failure.
+English failure also clears any pre-initialization warning identities. Additional
+English keys are allowed at runtime. Reinitialization is rejected until shutdown.
+Shutdown releases catalog storage and warning identities, and is repeatable.
+Catalog pointers returned by lookup are borrowed until shutdown; failure
+placeholders have static lifetime. No UI, save, or SDL resources are owned here.
+
+The immutable registry in `localization_l10n` is the source of truth for
+required code-owned keys. Its typed identifiers map to stable catalog names,
+not translated values; the catalogs own the translations. Code-owned strings
+should use typed lookup. The checked string-key lookup remains available for
+future data-owned references. Both paths use the same binary search, fallback
+and diagnostics, without allocation or file access. Invalid typed identifiers
+are rejected; key names have static lifetime. Lookup returns explicit direct,
+fallback, missing, invalid-argument, or uninitialized status.
+
+Catalogs are UTF-8 files at `data/locales/en.cfg` and `data/locales/es.cfg`,
+packaged with the existing data tree. Each line is `key = value`. Keys contain
+dot-separated segments beginning with lowercase ASCII letters, followed by
+lowercase letters, digits, or underscores; the limit is 128 bytes. Values must
+be nonempty and at most 8192 UTF-8 bytes. ASCII spaces and tabs around keys and
+values are trimmed. Blank lines and lines whose first non-whitespace character
+is `#` are ignored. LF and CRLF are accepted, including an unterminated final
+line. The whole line is limited to 8352 bytes. Embedded NUL, other ASCII control
+characters, invalid UTF-8, duplicate keys, and backslashes are rejected. The
+first `=` is the delimiter; later `=` and `#` characters are literal values.
+Escapes and multiline values are deliberately deferred; future syntax must
+remain compatible with these files. Empty translations are not allowed.
+
+Runtime warnings are deduplicated by language, key and category, with at most
+128 identities per initialization. At saturation, one additional warning is
+emitted and later new warnings are suppressed. Overlong keys share an invalid
+identity. The strict `make validate-localization` command uses the same parser,
+checks the registry for invalid or duplicate names, validates each catalog
+against it, and separately reports parity differences in key order. Missing
+registered keys fail even when absent from both catalogs; unknown keys fail
+even when present in both. The shipped catalogs currently contain only the
+registered representative code keys. Future tutorial and level references
+should be gathered from their definitions and validated alongside the static
+registry against these same catalogs, rather than stored in a second
+localization system. Those data keys are not yet implemented or validated.
+Validation is included in `make verify`. It does not imply UTF-8 rendering
+support: the existing SDL_ttf rendering and measurement paths still require
+migration.

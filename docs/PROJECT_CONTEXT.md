@@ -36,6 +36,8 @@ Before a significant change, read:
 - `code_layout_cly`: pure code-window geometry
 - `code_renderer_cr`: code-window presentation
 - `code_window_cw`: SDL-aware orchestration and remaining compatibility adapters
+- `localization_l10n`: immutable translation catalogs, language state and fallback;
+  see [localization](architecture/localization.md)
 
 Update this list when responsibility ownership changes.
 

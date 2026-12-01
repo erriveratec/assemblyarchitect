@@ -2,7 +2,7 @@
 
 Run all commands from repository root. The verified platform is macOS/Clang with
 SDL2 frameworks; pinned versions and SHA-256 digests are maintained in
-`scripts/ci_frameworks.sh`. The full suite is 28 explicitly registered tests.
+`scripts/ci_frameworks.sh`. The full suite is 29 explicitly registered tests.
 Software-renderer tests need neither Xvfb nor a video/audio subsystem. Dummy-driver
 execution is an additional environment check, not a way to skip tests or prove the
 actual game runs headlessly.
@@ -28,7 +28,7 @@ The application requests an accelerated renderer, unlike the tests.
 Unit/integration labels describe test intent, not a newly invented partition.
 Do not add aliases that falsely claim isolated suites. Current tests interleave
 pure helpers, full module links, macro doubles, and software SDL assertions.
-`make verify` combines reliable PR checks and the complete suite. Healthy headless
+`make verify` combines reliable PR checks, strict localization validation and the complete suite. Healthy headless
 and sanitizer checks remain scheduled nightly. Static Analysis runs only through
 `workflow_dispatch` and is currently known to fail on four existing findings until
 bounded triage is completed. Manual runs preserve the failing exit status and

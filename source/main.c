@@ -24,6 +24,7 @@
 #include "ui/screens/select_sector_ss.h"
 #include "ui/screens/select_level_sl.h"
 #include "media/audio_au.h"
+#include "localization_l10n.h"
 
 #define BG_COLOR_BLACK 0x000000FF
 #define BG_COLOR_RED 0xFF0000FF
@@ -71,6 +72,13 @@ int main(int argc, char *args[])
 		printf("SDL could not be initialized");
 		return FAIL;
 	}
+	char english_path[512], spanish_path[512];
+	ax_get_resource_path(english_path, sizeof(english_path), "data/locales/en.cfg");
+	ax_get_resource_path(spanish_path, sizeof(spanish_path), "data/locales/es.cfg");
+	if (l10n_init(english_path, spanish_path) != L10N_OK) {
+		close_sdl();
+		return FAIL;
+	}
 	SDL_PixelFormat *format = g_screen->format;
 
 	au_init_audio();
@@ -79,6 +87,7 @@ int main(int argc, char *args[])
 	load_media();
 	sv_save_init_default();
 	if (!initialize_game_assets()) {
+		l10n_shutdown();
 		return FAIL;
 	}
 
@@ -261,5 +270,6 @@ int main(int argc, char *args[])
 	tx_destroy_global_msgs();
 	im_destroy_imm_assets();
 	cw_destroy_renderer_assets();
+	l10n_shutdown();
 }
 
