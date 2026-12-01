@@ -97,6 +97,8 @@ void tx_set_styled_message_in_array(
 void tx_set_styled_single_line_message(
 	int position, const char *message, int text_height,
 	const tx_styled_text_options_t *options);
+/* index is a byte offset kept at a valid UTF-8 boundary. False means incomplete
+ * or rejected/failed input; failures do not replace the current texture. */
 bool tx_draw_create_typewriter_text(texture_t **t, SDL_Rect r, const char *text,
                                     size_t *index, SDL_Color color);
 tx_styled_text_t *tx_get_message_texture(int pos);
@@ -117,7 +119,8 @@ tx_styled_text_t *tx_create_styled_text_box_message(
 
 /* Styled text is not automatically architecture-highlighted. NULL options
  * disable both token highlighting and authoring-prefix parsing and use C_WHITE
- * for ordinary text. Creation retains neither message nor options pointers. */
+ * for ordinary text. The message must be nonempty valid UTF-8. Creation retains
+ * neither message nor options pointers. */
 tx_styled_text_t *tx_create_styled_text(
 	SDL_Rect content, int text_height, const char *message,
 	const tx_styled_text_options_t *options,

@@ -13,6 +13,7 @@
 #include "aux.h"
 #include "dimensions_dm.h"
 #include "ui/ui_metrics_um.h"
+#include "utf8_u8.h"
 
 /* Shared pixel-space range for renderer and UI animation effects. */
 static const int ANIMATION_LIMIT = 15;
@@ -743,7 +744,11 @@ texture_t *dw_load_texture(const char *path)
  */
 texture_t *dw_create_text_tex(char *texture_text, SDL_Color text_color)
 {
-	assert(NULL != texture_text && "The texture text is NULL");
+	if (texture_text == NULL || texture_text[0] == '\0' ||
+	    g_font == NULL || g_renderer == NULL ||
+	    !u8_is_valid(texture_text, strlen(texture_text))) {
+		return NULL;
+	}
 
 	int          width, height, access;
 	unsigned int format;
@@ -756,7 +761,7 @@ texture_t *dw_create_text_tex(char *texture_text, SDL_Color text_color)
 
 	// Render text surface
 	SDL_Surface *text_surface =
-	    TTF_RenderText_Solid(g_font, texture_text, text_color);
+	    TTF_RenderUTF8_Solid(g_font, texture_text, text_color);
 	if (text_surface == NULL) {
 		printf("Unable to render text surface! SDL_ttf Error: %s\n",
 		       TTF_GetError());
@@ -852,15 +857,28 @@ void dw_free_texture(texture_t *texture)
 texture_array_t *dw_create_text_tex_array_by_h(int w, int h, SDL_Color c,
                                                char *t)
 {
-	assert(w > 0 && "The width of the text is negative");
-	assert(h > 0 && "The height of the text is negative");
-	assert(t != NULL && "Text pointer is NULL");
+	if (w <= 0 || h <= 0 || t == NULL || t[0] == '\0') {
+		return NULL;
+	}
+	size_t text_length = strlen(t);
+	if (text_length > INT_MAX || !u8_is_valid(t, text_length)) {
+		return NULL;
+	}
+
+	int wrapped_height = ax_get_wrapped_text_height(w, h, t);
+	if (wrapped_height <= 0) {
+		return NULL;
+	}
 
 	texture_array_t *array = calloc(1, sizeof(texture_array_t));
 	if (array == NULL) {
 		return NULL;
 	}
-	array->size            = ax_get_wrapped_text_height(w, h, t) / h;
+	array->size = wrapped_height / h;
+	if (array->size <= 0) {
+		free(array);
+		return NULL;
+	}
 	array->t               = calloc(array->size, sizeof(texture_t *));
 	if (array->t == NULL) {
 		free(array);
@@ -868,7 +886,7 @@ texture_array_t *dw_create_text_tex_array_by_h(int w, int h, SDL_Color c,
 	}
 
 
-	int   string_size = strlen(t);
+	int   string_size = (int)text_length;
 	char *text        = calloc((size_t)string_size + 1, sizeof(char));
 	if (text == NULL) {
 		free(array->t);

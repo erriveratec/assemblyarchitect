@@ -5,11 +5,13 @@
 #include <math.h>
 #include <assert.h>
 #include <stdbool.h>
+#include <limits.h>
 
 #include "dbg.h"
 #include "draw_dw.h"
 #include "dimensions_dm.h"
 #include "mouse_ms.h"
+#include "utf8_u8.h"
 
 #define MOVE_DELTA 15
 #define FAST_MOVE_DELTA 60
@@ -270,10 +272,17 @@ error:
  */
 int ax_get_text_h_fit_w(int w, char *text)
 {
+	if (w <= 0 || text == NULL) {
+		return 0;
+	}
+
 	texture_t *text_texture = NULL;
 
 	text_texture = dw_create_text_tex(text, C_WHITE);
-	assert(NULL != text_texture && "Failed to load texture from rendered text");
+	if (text_texture == NULL || text_texture->h <= 0) {
+		dw_free_texture(text_texture);
+		return 0;
+	}
 
 	float scale       = get_scale_fit_width(w, text_texture);
 	int   text_height = (int)text_texture->h * scale;
@@ -297,10 +306,17 @@ int ax_get_text_h_fit_w(int w, char *text)
  */
 int get_text_width_fits_height(int h, char *text)
 {
+	if (h <= 0 || text == NULL) {
+		return 0;
+	}
+
 	texture_t *text_texture = NULL;
 
 	text_texture = dw_create_text_tex(text, C_WHITE);
-	assert(NULL != text_texture && "Failed to load texture from rendered text");
+	if (text_texture == NULL || text_texture->h <= 0) {
+		dw_free_texture(text_texture);
+		return 0;
+	}
 
 	float scale      = get_scale_fit_height(h, text_texture);
 	int   text_width = (int)text_texture->w * scale;
@@ -548,11 +564,21 @@ char *ax_number_to_string(int number)
  */
 bool check_text_fits_width_by_height(char *t, int h, int w)
 {
+	if (t == NULL || h <= 0 || w <= 0) {
+		return false;
+	}
+	if (t[0] == '\0') {
+		return true;
+	}
+
 	bool       check        = false;
 	texture_t *text_texture = NULL;
 
 	text_texture = dw_create_text_tex(t, C_WHITE);
-	assert(NULL != text_texture && "Failed to load texture from rendered text");
+	if (text_texture == NULL || text_texture->h <= 0) {
+		dw_free_texture(text_texture);
+		return false;
+	}
 
 	float scale_by_height   = (float)h / (float)text_texture->h;
 	float scaled_text_width = (float)text_texture->w * scale_by_height;
@@ -582,7 +608,10 @@ int get_text_width(char *text, float scale)
 	texture_t *text_texture = NULL;
 
 	text_texture = dw_create_text_tex(text, C_WHITE);
-	assert(NULL != text_texture && "Failed to load texture from rendered text");
+	if (text_texture == NULL || text_texture->h <= 0) {
+		dw_free_texture(text_texture);
+		return 0;
+	}
 
 	int scaled_text_width = (float)text_texture->w * scale;
 
@@ -606,13 +635,17 @@ int get_text_width(char *text, float scale)
  */
 int ax_get_wrapped_text_height(int w, int h, char *t)
 {
-	assert(0 < w && "The width of the text is negative");
-	assert(0 < h && "The height of the text is negative");
-	assert(NULL != t && "Text pointer is NULL");
+	if (w <= 0 || h <= 0 || t == NULL) {
+		return 0;
+	}
+	size_t string_length = strlen(t);
+	if (string_length > INT_MAX || !u8_is_valid(t, string_length)) {
+		return 0;
+	}
 
 	int y_pos       = 0;
 	int y_offset    = h;
-	int string_size = strlen(t);
+	int string_size = (int)string_length;
 
 	char *text = calloc((size_t)string_size + 1, sizeof(char));
 	check_mem(text);

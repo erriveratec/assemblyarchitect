@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "utf8_u8.h"
+
 enum {
 	L10N_KEY_MAX = 128,
 	L10N_VALUE_MAX = 8192,
@@ -70,31 +72,14 @@ static void l10n_destroy_catalog(l10n_catalog_t *catalog)
 
 static bool l10n_valid_utf8(const unsigned char *text, size_t length)
 {
-	for (size_t i = 0; i < length;) {
-		unsigned char c = text[i++];
-		if (c < 0x80) {
-			if (c < 0x20 && c != '\t') return false;
-			if (c == 0x7f) return false;
-			continue;
+	if (!u8_is_valid((const char *)text, length)) {
+		return false;
+	}
+	for (size_t i = 0; i < length; i++) {
+		unsigned char c = text[i];
+		if ((c < 0x20 && c != '\t') || c == 0x7f) {
+			return false;
 		}
-		size_t remaining;
-		uint32_t code;
-		uint32_t minimum;
-		if (c >= 0xc2 && c <= 0xdf) {
-			remaining = 1; code = c & 0x1f; minimum = 0x80;
-		} else if (c >= 0xe0 && c <= 0xef) {
-			remaining = 2; code = c & 0x0f; minimum = 0x800;
-		} else if (c >= 0xf0 && c <= 0xf4) {
-			remaining = 3; code = c & 0x07; minimum = 0x10000;
-		} else return false;
-		if (remaining > length - i) return false;
-		while (remaining-- > 0) {
-			c = text[i++];
-			if ((c & 0xc0) != 0x80) return false;
-			code = (code << 6) | (c & 0x3f);
-		}
-		if (code < minimum || code > 0x10ffff ||
-		    (code >= 0xd800 && code <= 0xdfff)) return false;
 	}
 	return true;
 }

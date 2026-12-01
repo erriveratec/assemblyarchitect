@@ -32,6 +32,8 @@ is `#` are ignored. LF and CRLF are accepted, including an unterminated final
 line. The whole line is limited to 8352 bytes. Embedded NUL, other ASCII control
 characters, invalid UTF-8, duplicate keys, and backslashes are rejected. The
 first `=` is the delimiter; later `=` and `#` characters are literal values.
+Strict UTF-8 sequence validation is shared with the text-rendering foundation;
+catalog-specific control-character rejection remains in the parser.
 Escapes and multiline values are deliberately deferred; future syntax must
 remain compatible with these files. Empty translations are not allowed.
 

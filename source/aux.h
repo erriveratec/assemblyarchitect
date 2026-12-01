@@ -48,14 +48,18 @@ enum box_member {
 
 void ax_get_resource_path(char *out, size_t out_size, const char *relative);
 char *ax_number_to_string(int number);
+/* Returns false for invalid input, render failure, or text that does not fit. */
 bool check_text_fits_width_by_height(char *t, int h, int w);
 char *ax_number_to_string_prepend_zero(int number);
 char *ax_number_to_hex_string_two_digits(int number);
 int ax_get_movement_delta(int v1, int v2, int max_delta);
+/* Pixel height; returns 0 for invalid UTF-8 or failed measurement. */
 int ax_get_wrapped_text_height(int w, int h, char *t);
 float get_scale_fit_height(int h, texture_t *texture);
 float get_scale_fit_width(int w, texture_t *texture);
+/* Pixel width; returns 0 for invalid input or failed measurement. */
 int get_text_width_fits_height(int h, char *text);
+/* Pixel height; returns 0 for invalid input or failed measurement. */
 int ax_get_text_h_fit_w(int w, char *text);
 char *ax_create_string_append_hex(char *s,  int n);
 char *ax_number_to_string_two_digits(int number);

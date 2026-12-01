@@ -22,6 +22,7 @@
 #include "immediates_im.h"
 #include "aux.h"
 #include "arrow_ar.h"
+#include "utf8_u8.h"
 
 #define MSG_CLICKANY "Click Anywhere"
 #define MSG_PRESSPLAY "Press the Play Button"
@@ -357,27 +358,62 @@ tx_styled_text_t *tx_get_message_texture(int pos)
 bool tx_draw_create_typewriter_text(texture_t **t, SDL_Rect r, const char *text,
                                     size_t *index, SDL_Color color)
 {
-	bool   complete    = false;
-	size_t full_length = strlen(text);
-	if (*index < full_length) {
-		(*index)++;
-		char   buf[256];
-		size_t n = (*index < sizeof(buf) - 1 ? *index : sizeof(buf) - 1);
-		memcpy(buf, text, n);
-		buf[n] = '\0';
-
-		dw_free_texture(*t);
-
-		*t = dw_create_text_tex(buf, color);
-		dw_draw_texture_fit_h(r, *t);
-
-		if (g_sfx_type && buf[n - 1] != ' ') {
-			Mix_PlayChannel(-1, g_sfx_type, 0);
-		}
-	} else if (*index == full_length) {
-		complete = true;
+	if (t == NULL || text == NULL || index == NULL) {
+		return false;
 	}
-	return complete;
+
+	size_t full_length = strlen(text);
+	if (!u8_is_valid(text, full_length)) {
+		return false;
+	}
+	if (*index >= full_length) {
+		*index = full_length;
+		return true;
+	}
+
+	size_t current = *index;
+	if (!u8_is_boundary(text, full_length, current)) {
+		size_t boundary = 0;
+		while (boundary < current) {
+			size_t next = 0;
+			if (!u8_next_boundary(text, full_length, boundary, &next)) {
+				return false;
+			}
+			if (next > current) {
+				break;
+			}
+			boundary = next;
+		}
+		*index = boundary;
+		current = boundary;
+	}
+
+	size_t next = 0;
+	if (!u8_next_boundary(text, full_length, current, &next) ||
+	    next == SIZE_MAX) {
+		return false;
+	}
+	char *prefix = malloc(next + 1);
+	if (prefix == NULL) {
+		return false;
+	}
+	memcpy(prefix, text, next);
+	prefix[next] = '\0';
+	texture_t *new_texture = dw_create_text_tex(prefix, color);
+	free(prefix);
+	if (new_texture == NULL) {
+		return false;
+	}
+
+	dw_free_texture(*t);
+	*t = new_texture;
+	*index = next;
+	dw_draw_texture_fit_h(r, *t);
+
+	if (g_sfx_type != NULL && !(next - current == 1 && text[current] == ' ')) {
+		Mix_PlayChannel(-1, g_sfx_type, 0);
+	}
+	return false;
 }
 
 /* Function: tx_set_and_allocate_msgs_array
@@ -1189,8 +1225,8 @@ static bool tx_row_append_fragment(tx_styled_row_t *row, const char *text,
 			native_width = space_texture->w;
 			native_height = space_texture->h;
 		} else {
-			measured = TTF_SizeText(g_font, fragment_text,
-			                        &native_width, &native_height) == 0 &&
+			measured = TTF_SizeUTF8(g_font, fragment_text,
+			                         &native_width, &native_height) == 0 &&
 			           native_height > 0;
 		}
 		dw_free_texture(space_texture);
@@ -1342,18 +1378,11 @@ static bool tx_create_row_from_span(tx_styled_text_t *message,
 static size_t tx_next_utf8_character(const char *text, size_t position,
 									 size_t end)
 {
-	unsigned char first = (unsigned char)text[position];
-	size_t count = first < 0x80 ? 1 : (first & 0xE0) == 0xC0 ? 2 :
-	               (first & 0xF0) == 0xE0 ? 3 : (first & 0xF8) == 0xF0 ? 4 : 1;
-	if (count > end - position) {
-		return position + 1;
+	size_t next = position;
+	if (!u8_next_boundary(text, end, position, &next)) {
+		return position;
 	}
-	for (size_t index = 1; index < count; index++) {
-		if (((unsigned char)text[position + index] & 0xC0) != 0x80) {
-			return position + 1;
-		}
-	}
-	return position + count;
+	return next;
 }
 
 static bool tx_wrap_styled_line(tx_styled_text_t *message, const char *line,
@@ -1447,6 +1476,10 @@ tx_styled_text_t *tx_create_styled_text(
 	    content.h <= 0 || text_height <= 0) {
 		return NULL;
 	}
+	size_t message_length = strlen(message);
+	if (!u8_is_valid(message, message_length)) {
+		return NULL;
+	}
 	tx_styled_text_options_t resolved_options = {
 		.highlight_arch_tokens = false,
 		.parse_authoring_prefixes = false,
@@ -1455,7 +1488,6 @@ tx_styled_text_t *tx_create_styled_text(
 	if (options != NULL) {
 		resolved_options = *options;
 	}
-	size_t message_length = strlen(message);
 	if (message_length == SIZE_MAX) {
 		return NULL;
 	}

@@ -24,6 +24,7 @@ typedef struct dw_pulse_t {
 } dw_pulse_t;
 
 texture_t *dw_load_texture(const char *path);
+/* Accepts nonempty valid UTF-8; the returned texture is owned by the caller. */
 texture_t *dw_create_text_tex(char *texture_text, SDL_Color text_color);
 texture_array_t *dw_create_text_tex_array_by_h(int w, int h, SDL_Color c, char *t);
 
