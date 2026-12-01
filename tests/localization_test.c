@@ -84,6 +84,20 @@ static bool validate(const char *english, const char *spanish)
 	return result;
 }
 
+static long allocation_count_for_entries(size_t count)
+{
+	long allocations = 0;
+	size_t capacity = 0;
+	for (size_t entry = 0; entry < count; entry++) {
+		if (entry == capacity) {
+			capacity = capacity == 0 ? 16 : capacity * 2;
+			allocations++;
+		}
+		allocations += 2;
+	}
+	return allocations;
+}
+
 static void test_incomplete_english_init(void)
 {
 	fixture_t en = catalog_fixture("data/locales/en.cfg", "message.ready", NULL);
@@ -125,9 +139,7 @@ static void test_english_registry_initialization(void)
 		l10n_shutdown();
 		l10n_shutdown();
 	}
-	allocations_before_failure = 2 * (L10N_KEY_COUNT - 2) + 2;
 	assert(l10n_init(missing_two.path, spanish_same.path) == L10N_ERROR);
-	allocations_before_failure = -1;
 	assert(l10n_lookup_key(L10N_KEY_LANGUAGE_ENGLISH).status == L10N_NOT_INITIALIZED);
 	assert(l10n_init("data/locales/en.cfg", spanish_same.path) == L10N_OK);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
@@ -323,7 +335,8 @@ static void test_allocation_failures(void)
 {
 	fixture_t en = catalog_fixture("data/locales/en.cfg", NULL, "a = One\nb = Two\n");
 	fixture_t es = text_fixture("a = Uno\nb = Dos\n");
-	const long english_allocations = 2 * (L10N_KEY_COUNT + 2) + 2;
+	const long english_allocations =
+		allocation_count_for_entries((size_t)L10N_KEY_COUNT + 2);
 	for (long fail = 0; fail < english_allocations; fail++) {
 		allocations_before_failure = fail;
 		assert(l10n_init(en.path, es.path) == L10N_ERROR);
@@ -497,7 +510,15 @@ static void test_typed_lookup(void)
 		"screen.sector.name.jump_flow", "screen.sector.name.computation",
 		"screen.sector.name.branching", "screen.sector.name.advanced",
 		"screen.level.heading", "dialog.reset.heading",
-		"dialog.reset.question", "common.no", "common.yes"
+		"dialog.reset.question", "common.no", "common.yes",
+		"result.heading.completed", "result.heading.failed",
+		"result.message.success", "result.message.input_buffer_empty",
+		"result.message.register_uninitialized",
+		"result.message.flag_uninitialized",
+		"result.message.output_value_incorrect",
+		"result.message.input_values_unprocessed",
+		"result.message.code_limit_exceeded",
+		"result.message.output_buffer_incomplete"
 	};
 	assert(sizeof(expected) / sizeof(expected[0]) == L10N_KEY_COUNT);
 	assert(l10n_key_name((l10n_key_t)-1) == NULL);
@@ -532,7 +553,7 @@ static void test_typed_lookup(void)
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "SÍ") == 0);
 	assert(strcmp(l10n_lookup_key_for_language(
-		L10N_ENGLISH, L10N_KEY_NAVIGATION_CONTINUE).text, "Continue") == 0);
+		L10N_ENGLISH, L10N_KEY_NAVIGATION_CONTINUE).text, "CONTINUE") == 0);
 	assert(strcmp(l10n_lookup_key_for_language(
 		L10N_SPANISH, L10N_KEY_SCREEN_SECTOR_NAME_ARCHITECTURE).text,
 		"INTRODUCCIÓN A LA ARQUITECTURA") == 0);

@@ -7,45 +7,64 @@
 #include "game_mechanics_mc.h"
 #include "dimensions_dm.h"
 #include "draw_dw.h"
+#include "localization_l10n.h"
 #include "text_tx.h"
 #include "ui/button_bt.h"
 #include "ui/escape_menu_em.h"
 #include "media/audio_au.h"
-#include "aux.h"
 #include "mouse_ms.h"
 
-#define INPUT_BUFFER_EMPTY_TEXT "A value cannot be recovered if the "\
-"Input Buffer [ib] is empty"
-#define REG_VALUE_INVALID_TEXT "Register cannot be read if a value "\
-"hasn't been stored first"
-#define FLAG_VALUE_INVALID_TEXT "FLAG cannot be read if a value "\
-"hasn't been stored first"
-#define INVALID_OUTPUT_VALUE_TEXT "Incorrect value in the output buffer"
-#define UNPROCESSED_IB_VALUES_TEXT "Output is correct but only works by"\
-" that specific set of values"
-#define EXCEEDS_CODE_LIMIT_TEXT "Correct output but exceeds code size"\
-" limit"
-#define OUTPUT_BUFFER_INCOMPLETE_TEXT "Not enough "\
-"items in the Output Buffer [ob] after run"
-#define WIN_TEXT "Execution produced the expected output"
-#define RUN_COMPLETED_TEXT "RUN COMPLETED"
-#define RUN_FAILED_TEXT "RUN FAILED"
+typedef struct rr_operation_mapping_t {
+	l10n_key_t message_key;
+	bool success;
+} rr_operation_mapping_t;
 
-static tx_styled_text_t *ib_empty;
-static tx_styled_text_t *reg_val_bad;
-static tx_styled_text_t *flag_val_bad;
-static tx_styled_text_t *ob_val_bad;
-static tx_styled_text_t *ib_unproc_vals;
-static tx_styled_text_t *exc_code_size;
-static tx_styled_text_t *ob_incomplete;
-static tx_styled_text_t *g_win_text;
-static texture_t *g_run_completed;
-static texture_t *g_run_failed;
-static iface_btn_t *g_result_back_button;
-static iface_btn_t *g_result_continue_button;
+typedef struct rr_assets_t {
+	tx_styled_text_t *messages[OPERATION_MAX];
+	texture_t *completed_heading;
+	texture_t *failed_heading;
+	iface_btn_t *back_button;
+	iface_btn_t *continue_button;
+} rr_assets_t;
+
+static const rr_operation_mapping_t g_operation_mapping[OPERATION_MAX] = {
+	[NO_OPERATION] = {.message_key = L10N_KEY_COUNT},
+	[INPUT_BUFFER_EMPTY] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_INPUT_BUFFER_EMPTY
+	},
+	[REG_VALUE_INVALID] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_REGISTER_UNINITIALIZED
+	},
+	[FLAG_VALUE_INVALID] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_FLAG_UNINITIALIZED
+	},
+	[INVALID_OUTPUT_VALUE] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_OUTPUT_VALUE_INCORRECT
+	},
+	[UNPROCESSED_IB_VALUES] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_INPUT_VALUES_UNPROCESSED
+	},
+	[EXCEEDS_CODE_LIMIT] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_CODE_LIMIT_EXCEEDED
+	},
+	[OUTPUT_BUFFER_INCOMPLETE] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE
+	},
+	[MC_WIN] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_SUCCESS,
+		.success = true
+	}
+};
+
+_Static_assert(sizeof(g_operation_mapping) / sizeof(g_operation_mapping[0]) ==
+	OPERATION_MAX, "run-result mapping and operation IDs differ");
+
+static rr_assets_t g_result_assets;
 static int g_presented_operation_id = NO_OPERATION;
 static bool g_result_sound_played;
 static bool g_initialized;
+static uint64_t g_asset_revision;
+static uint64_t g_failed_revision;
 
 typedef enum run_result_box_size_t {
 	RUN_RESULT_BOX_STANDARD = 0,
@@ -420,14 +439,28 @@ static bool rr_get_layout(bool success, run_result_layout_t *layout)
 	return true;
 }
 
+static const rr_operation_mapping_t *rr_get_operation_mapping(int operation_id)
+{
+	if ((unsigned)operation_id >= OPERATION_MAX) {
+		return NULL;
+	}
+	const rr_operation_mapping_t *mapping =
+		&g_operation_mapping[(unsigned)operation_id];
+	return mapping->message_key == L10N_KEY_COUNT ? NULL : mapping;
+}
+
 static bool rr_is_success(int operation_id)
 {
-	return operation_id == MC_WIN;
+	const rr_operation_mapping_t *mapping =
+		rr_get_operation_mapping(operation_id);
+	return mapping != NULL && mapping->success;
 }
 
 static bool rr_is_failure(int operation_id)
 {
-	return operation_id > NO_OPERATION && operation_id < MC_WIN;
+	const rr_operation_mapping_t *mapping =
+		rr_get_operation_mapping(operation_id);
+	return mapping != NULL && !mapping->success;
 }
 
 bool rr_is_valid_operation(int operation_id)
@@ -437,27 +470,20 @@ bool rr_is_valid_operation(int operation_id)
 
 static tx_styled_text_t *rr_get_message(int operation_id)
 {
-	switch (operation_id) {
-	case INPUT_BUFFER_EMPTY: return ib_empty;
-	case REG_VALUE_INVALID: return reg_val_bad;
-	case FLAG_VALUE_INVALID: return flag_val_bad;
-	case INVALID_OUTPUT_VALUE: return ob_val_bad;
-	case UNPROCESSED_IB_VALUES: return ib_unproc_vals;
-	case EXCEEDS_CODE_LIMIT: return exc_code_size;
-	case OUTPUT_BUFFER_INCOMPLETE: return ob_incomplete;
-	case MC_WIN: return g_win_text;
-	default: return NULL;
+	if (rr_get_operation_mapping(operation_id) == NULL) {
+		return NULL;
 	}
+	return g_result_assets.messages[operation_id];
 }
 
 static bool rr_assign_button_rectangles(const run_result_layout_t *layout)
 {
-	if (layout == NULL || g_result_back_button == NULL ||
-	    g_result_continue_button == NULL) {
+	if (layout == NULL || g_result_assets.back_button == NULL ||
+	    g_result_assets.continue_button == NULL) {
 		return false;
 	}
-	g_result_back_button->r = layout->back_button;
-	g_result_continue_button->r = layout->continue_button;
+	g_result_assets.back_button->r = layout->back_button;
+	g_result_assets.continue_button->r = layout->continue_button;
 	return true;
 }
 
@@ -478,131 +504,243 @@ void rr_reset_state(void)
 {
 	g_presented_operation_id = NO_OPERATION;
 	g_result_sound_played = false;
+	g_failed_revision = 0;
 }
 
-bool rr_initialize(void)
+static bool rr_lookup_text(l10n_language_t language, l10n_key_t key,
+	                       const char **text)
 {
-	if (g_initialized) {
-		return true;
-	}
-
-	if (!rr_resolve_layout()) {
-		rr_destroy();
+	l10n_result_t result = l10n_lookup_key_for_language(language, key);
+	if ((result.status != L10N_OK && result.status != L10N_FALLBACK) ||
+	    result.text == NULL || result.text[0] == '\0') {
+		fprintf(stderr, "Run Result localization lookup failed: %s\n",
+		        l10n_key_name(key) != NULL ? l10n_key_name(key) :
+		        "<invalid key>");
 		return false;
 	}
+	*text = result.text;
+	return true;
+}
+
+static bool rr_texture_fits_header(const texture_t *texture, SDL_Rect box)
+{
+	if (texture == NULL || texture->w <= 0 || texture->h <= 0) {
+		return false;
+	}
+	SDL_Rect header = dw_get_iface_header_box(box);
+	return header.w > 0 &&
+	       (int64_t)texture->w * dw_get_h_iface_header_txt() /
+		       texture->h <= header.w;
+}
+
+static bool rr_create_button(iface_btn_t **button, SDL_Rect rect,
+	                         l10n_key_t key, const char *text,
+	                         const iface_btn_t *previous)
+{
+	texture_t *label = dw_create_text_tex(text, C_WHITE);
+	if (label == NULL) {
+		fprintf(stderr, "Run Result button label failed: %s\n",
+		        l10n_key_name(key));
+		return false;
+	}
+	if (label->w <= 0 || label->h <= 0) {
+		dw_free_texture(label);
+		fprintf(stderr, "Run Result button label has invalid dimensions: %s\n",
+		        l10n_key_name(key));
+		return false;
+	}
+
+	iface_btn_t *replacement = bt_create_iface_btn(
+		rect, label, previous != NULL ? previous->enabled : true);
+	if (replacement == NULL) {
+		dw_free_texture(label);
+		fprintf(stderr, "Run Result button creation failed: %s\n",
+		        l10n_key_name(key));
+		return false;
+	}
+	if (previous != NULL) {
+		replacement->enabled = previous->enabled;
+		replacement->hovered = previous->hovered;
+	}
+	*button = replacement;
+	return true;
+}
+
+static bool rr_build_assets(l10n_language_t language,
+	                        const rr_assets_t *previous,
+	                        rr_assets_t *assets)
+{
 	const tx_styled_text_options_t styled_options = {
 		.highlight_arch_tokens = true,
 		.parse_authoring_prefixes = false,
 		.body_color = C_WHITE
 	};
-
-#define RR_CHECK_RESOURCE(resource, expression) \
-	do { \
-		resource = expression; \
-		if (resource == NULL) { \
-			fprintf(stderr, "Run Result initialization failed: %s\n", #resource); \
-			goto error; \
-		} \
-	} while (0)
-
-	RR_CHECK_RESOURCE(ib_empty, tx_create_styled_text(
-		g_failure_layout.message, g_failure_layout.text_height,
-		INPUT_BUFFER_EMPTY_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(reg_val_bad, tx_create_styled_text(
-		g_failure_layout.message, g_failure_layout.text_height,
-		REG_VALUE_INVALID_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(flag_val_bad, tx_create_styled_text(
-		g_failure_layout.message, g_failure_layout.text_height,
-		FLAG_VALUE_INVALID_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(ob_val_bad, tx_create_styled_text(
-		g_failure_layout.message, g_failure_layout.text_height,
-		INVALID_OUTPUT_VALUE_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(ib_unproc_vals, tx_create_styled_text(
-		g_failure_layout.message, g_failure_layout.text_height,
-		UNPROCESSED_IB_VALUES_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(exc_code_size, tx_create_styled_text(
-		g_failure_layout.message, g_failure_layout.text_height,
-		EXCEEDS_CODE_LIMIT_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(ob_incomplete, tx_create_styled_text(
-		g_failure_layout.message, g_failure_layout.text_height,
-		OUTPUT_BUFFER_INCOMPLETE_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(g_win_text, tx_create_styled_text(
-		g_success_layout.message, g_success_layout.text_height,
-		WIN_TEXT, &styled_options, NULL));
-	RR_CHECK_RESOURCE(g_run_completed, dw_create_text_tex(
-		RUN_COMPLETED_TEXT, C_WHITE));
-	RR_CHECK_RESOURCE(g_run_failed, dw_create_text_tex(RUN_FAILED_TEXT, C_WHITE));
-
-	texture_t *back_label = dw_create_text_tex(AX_STR_BACK, C_WHITE);
-	if (back_label == NULL) {
-		fprintf(stderr, "Run Result initialization failed: Back button label\n");
-		goto error;
+	if (assets == NULL) {
+		return false;
 	}
-	g_result_back_button = bt_create_iface_btn(g_failure_layout.back_button,
-	                                          back_label, true);
-	if (g_result_back_button == NULL) {
-		dw_free_texture(back_label);
-		fprintf(stderr, "Run Result initialization failed: Back button\n");
-		goto error;
+	*assets = (rr_assets_t){0};
+
+	for (int operation_id = INPUT_BUFFER_EMPTY;
+	     operation_id < OPERATION_MAX; operation_id++) {
+		const rr_operation_mapping_t *mapping =
+			rr_get_operation_mapping(operation_id);
+		if (mapping == NULL) {
+			fprintf(stderr, "Run Result has no mapping for operation %d\n",
+			        operation_id);
+			return false;
+		}
+		const char *message_text = NULL;
+		if (!rr_lookup_text(language, mapping->message_key, &message_text)) {
+			return false;
+		}
+		run_result_layout_t layout;
+		if (!rr_get_layout(mapping->success, &layout)) {
+			fprintf(stderr, "Run Result layout unavailable for operation %d\n",
+			        operation_id);
+			return false;
+		}
+		assets->messages[operation_id] = tx_create_styled_text(
+			layout.message, layout.text_height, message_text,
+			&styled_options, NULL);
+		if (assets->messages[operation_id] == NULL) {
+			fprintf(stderr, "Run Result styled message creation failed: %s\n",
+			        l10n_key_name(mapping->message_key));
+			return false;
+		}
 	}
 
-	texture_t *continue_label = dw_create_text_tex(AX_STR_CONT, C_WHITE);
-	if (continue_label == NULL) {
-		fprintf(stderr, "Run Result initialization failed: Continue button label\n");
-		goto error;
-	}
-	g_result_continue_button = bt_create_iface_btn(
-	                                              g_success_layout.continue_button,
-	                                              continue_label, true);
-	if (g_result_continue_button == NULL) {
-		dw_free_texture(continue_label);
-		fprintf(stderr, "Run Result initialization failed: Continue button\n");
-		goto error;
+	const char *completed_text = NULL;
+	const char *failed_text = NULL;
+	const char *back_text = NULL;
+	const char *continue_text = NULL;
+	if (!rr_lookup_text(language, L10N_KEY_RESULT_HEADING_COMPLETED,
+	                    &completed_text) ||
+	    !rr_lookup_text(language, L10N_KEY_RESULT_HEADING_FAILED,
+	                    &failed_text) ||
+	    !rr_lookup_text(language, L10N_KEY_NAVIGATION_BACK, &back_text) ||
+	    !rr_lookup_text(language, L10N_KEY_NAVIGATION_CONTINUE,
+	                    &continue_text)) {
+		return false;
 	}
 
+	assets->completed_heading = dw_create_text_tex(completed_text, C_WHITE);
+	if (!rr_texture_fits_header(assets->completed_heading,
+	                            g_success_layout.box)) {
+		fprintf(stderr, "Run Result completed heading does not fit\n");
+		return false;
+	}
+	assets->failed_heading = dw_create_text_tex(failed_text, C_WHITE);
+	if (!rr_texture_fits_header(assets->failed_heading, g_failure_layout.box)) {
+		fprintf(stderr, "Run Result failed heading does not fit\n");
+		return false;
+	}
+
+	const iface_btn_t *previous_back =
+		previous != NULL ? previous->back_button : NULL;
+	const iface_btn_t *previous_continue =
+		previous != NULL ? previous->continue_button : NULL;
+	if (!rr_create_button(&assets->back_button, g_failure_layout.back_button,
+	                      L10N_KEY_NAVIGATION_BACK, back_text,
+	                      previous_back) ||
+	    !rr_create_button(&assets->continue_button,
+	                      g_success_layout.continue_button,
+	                      L10N_KEY_NAVIGATION_CONTINUE, continue_text,
+	                      previous_continue)) {
+		return false;
+	}
+	return true;
+}
+
+static void rr_destroy_assets(rr_assets_t *assets)
+{
+	if (assets == NULL) {
+		return;
+	}
+	if (assets->continue_button != NULL) {
+		bt_destroy_iface_btn(assets->continue_button);
+	}
+	if (assets->back_button != NULL) {
+		bt_destroy_iface_btn(assets->back_button);
+	}
+	dw_free_texture(assets->completed_heading);
+	dw_free_texture(assets->failed_heading);
+	for (int operation_id = INPUT_BUFFER_EMPTY;
+	     operation_id < OPERATION_MAX; operation_id++) {
+		tx_free_styled_text(assets->messages[operation_id]);
+	}
+	*assets = (rr_assets_t){0};
+}
+
+static bool rr_refresh_if_stale(void)
+{
+	if (!g_initialized) {
+		return false;
+	}
+	uint64_t revision = l10n_revision();
+	if (revision == 0) {
+		fprintf(stderr, "Cannot refresh Run Result without initialized localization\n");
+		return false;
+	}
+	if (revision == g_asset_revision) {
+		return true;
+	}
+	if (revision == g_failed_revision) {
+		return false;
+	}
+
+	rr_assets_t replacement = {0};
+	if (!rr_build_assets(l10n_current_language(), &g_result_assets,
+	                     &replacement)) {
+		rr_destroy_assets(&replacement);
+		g_failed_revision = revision;
+		fprintf(stderr, "Run Result localization refresh failed at revision %llu\n",
+		        (unsigned long long)revision);
+		return false;
+	}
+
+	rr_assets_t previous = g_result_assets;
+	g_result_assets = replacement;
+	g_asset_revision = revision;
+	g_failed_revision = 0;
+	rr_destroy_assets(&previous);
+	return true;
+}
+
+bool rr_initialize(void)
+{
+	if (g_initialized) {
+		return rr_refresh_if_stale();
+	}
+	uint64_t revision = l10n_revision();
+	if (revision == 0) {
+		fprintf(stderr, "Cannot initialize Run Result before localization\n");
+		return false;
+	}
+	if (!rr_resolve_layout()) {
+		rr_destroy();
+		return false;
+	}
+
+	rr_assets_t assets = {0};
+	if (!rr_build_assets(l10n_current_language(), NULL, &assets)) {
+		rr_destroy_assets(&assets);
+		rr_destroy();
+		return false;
+	}
+	g_result_assets = assets;
+	g_asset_revision = revision;
+	g_failed_revision = 0;
 	g_initialized = true;
 	rr_reset_state();
-#undef RR_CHECK_RESOURCE
 	return true;
-
-error:
-#undef RR_CHECK_RESOURCE
-	rr_destroy();
-	return false;
 }
 
 void rr_destroy(void)
 {
-	if (g_result_back_button != NULL) {
-		bt_destroy_iface_btn(g_result_back_button);
-		g_result_back_button = NULL;
-	}
-	if (g_result_continue_button != NULL) {
-		bt_destroy_iface_btn(g_result_continue_button);
-		g_result_continue_button = NULL;
-	}
-
-	dw_free_texture(g_run_completed);
-	g_run_completed = NULL;
-	dw_free_texture(g_run_failed);
-	g_run_failed = NULL;
-	tx_free_styled_text(ib_empty);
-	ib_empty = NULL;
-	tx_free_styled_text(reg_val_bad);
-	reg_val_bad = NULL;
-	tx_free_styled_text(flag_val_bad);
-	flag_val_bad = NULL;
-	tx_free_styled_text(ob_val_bad);
-	ob_val_bad = NULL;
-	tx_free_styled_text(ib_unproc_vals);
-	ib_unproc_vals = NULL;
-	tx_free_styled_text(exc_code_size);
-	exc_code_size = NULL;
-	tx_free_styled_text(ob_incomplete);
-	ob_incomplete = NULL;
-	tx_free_styled_text(g_win_text);
-	g_win_text = NULL;
+	rr_destroy_assets(&g_result_assets);
 	g_initialized = false;
+	g_asset_revision = 0;
+	g_failed_revision = 0;
 	g_layout_resolved = false;
 	g_failure_layout = (run_result_layout_t){0};
 	g_success_layout = (run_result_layout_t){0};
@@ -624,14 +762,17 @@ run_result_action_t rr_update(int operation_id)
 		return RUN_RESULT_ACTION_NONE;
 	}
 
+	if (operation_id != g_presented_operation_id) {
+		g_presented_operation_id = operation_id;
+		g_result_sound_played = false;
+		g_failed_revision = 0;
+	}
+	(void)rr_refresh_if_stale();
+
 	run_result_layout_t layout;
 	if (!rr_get_layout(rr_is_success(operation_id), &layout) ||
 	    !rr_assign_button_rectangles(&layout)) {
 		return RUN_RESULT_ACTION_NONE;
-	}
-	if (operation_id != g_presented_operation_id) {
-		g_presented_operation_id = operation_id;
-		g_result_sound_played = false;
 	}
 	if (!g_result_sound_played) {
 		Mix_Chunk *sound = rr_is_success(operation_id) ?
@@ -642,13 +783,13 @@ run_result_action_t rr_update(int operation_id)
 		g_result_sound_played = true;
 	}
 
-	if (bt_chk_rel_iface_btn(g_result_back_button,
+	if (bt_chk_rel_iface_btn(g_result_assets.back_button,
 	                         g_sfx_iface_back_cancel)) {
 		ms_consume_left_release();
 		return RUN_RESULT_ACTION_BACK;
 	}
 	if (rr_is_success(operation_id) &&
-	    bt_chk_rel_iface_btn(g_result_continue_button, g_sfx_select)) {
+	    bt_chk_rel_iface_btn(g_result_assets.continue_button, g_sfx_select)) {
 		ms_consume_left_release();
 		return RUN_RESULT_ACTION_CONTINUE;
 	}
@@ -665,6 +806,7 @@ void rr_render(int operation_id)
 		        operation_id);
 		return;
 	}
+	(void)rr_refresh_if_stale();
 	if (em_get_escape_state()) {
 		return;
 	}
@@ -676,7 +818,7 @@ void rr_render(int operation_id)
 	}
 	tx_styled_text_t *message = rr_get_message(operation_id);
 	texture_t *header = rr_is_success(operation_id) ?
-		g_run_completed : g_run_failed;
+		g_result_assets.completed_heading : g_result_assets.failed_heading;
 	if (message == NULL || header == NULL) {
 		fprintf(stderr, "Run Result resources unavailable for operation ID: %d\n",
 		        operation_id);
@@ -686,8 +828,9 @@ void rr_render(int operation_id)
 	dw_draw_iface_box_with_status(layout.box, header,
 	                              rr_is_success(operation_id));
 	tx_draw_styled_text(layout.message, layout.text_height, message, 0);
-	bt_draw_iface_btn(g_result_back_button, false, g_sfx_iface_hover);
+	bt_draw_iface_btn(g_result_assets.back_button, false, g_sfx_iface_hover);
 	if (rr_is_success(operation_id)) {
-		bt_draw_iface_btn(g_result_continue_button, false, g_sfx_iface_hover);
+		bt_draw_iface_btn(g_result_assets.continue_button, false,
+		                  g_sfx_iface_hover);
 	}
 }

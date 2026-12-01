@@ -43,7 +43,24 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_DIALOG_RESET_HEADING] = "dialog.reset.heading",
 	[L10N_KEY_DIALOG_RESET_QUESTION] = "dialog.reset.question",
 	[L10N_KEY_COMMON_NO] = "common.no",
-	[L10N_KEY_COMMON_YES] = "common.yes"
+	[L10N_KEY_COMMON_YES] = "common.yes",
+	[L10N_KEY_RESULT_HEADING_COMPLETED] = "result.heading.completed",
+	[L10N_KEY_RESULT_HEADING_FAILED] = "result.heading.failed",
+	[L10N_KEY_RESULT_MESSAGE_SUCCESS] = "result.message.success",
+	[L10N_KEY_RESULT_MESSAGE_INPUT_BUFFER_EMPTY] =
+		"result.message.input_buffer_empty",
+	[L10N_KEY_RESULT_MESSAGE_REGISTER_UNINITIALIZED] =
+		"result.message.register_uninitialized",
+	[L10N_KEY_RESULT_MESSAGE_FLAG_UNINITIALIZED] =
+		"result.message.flag_uninitialized",
+	[L10N_KEY_RESULT_MESSAGE_OUTPUT_VALUE_INCORRECT] =
+		"result.message.output_value_incorrect",
+	[L10N_KEY_RESULT_MESSAGE_INPUT_VALUES_UNPROCESSED] =
+		"result.message.input_values_unprocessed",
+	[L10N_KEY_RESULT_MESSAGE_CODE_LIMIT_EXCEEDED] =
+		"result.message.code_limit_exceeded",
+	[L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE] =
+		"result.message.output_buffer_incomplete"
 };
 
 _Static_assert(sizeof(l10n_keys) / sizeof(l10n_keys[0]) == L10N_KEY_COUNT,

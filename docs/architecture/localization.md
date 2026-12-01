@@ -104,3 +104,17 @@ its natural width and shares the same left edge, independently of heading
 width. Its existing title-tied separator geometry remains unchanged. Only level
 sectors 0 and 1 are currently implemented. Other cached screens are not
 automatically refreshed.
+
+The run-result owner maps every accepted mechanics operation ID to one typed
+message key and caches the result messages, success/failure headings, and
+localized Back/Continue buttons. It stages a complete asset set for the active
+language, then replaces the prior set only after every styled message, heading,
+and button has been created. The owner compares the localization revision from
+`rr_update` and `rr_render`; a failed revision keeps the last coherent set and
+is not retried on every frame. A later revision or new result presentation may
+retry. Refresh preserves the presented operation, sound-played state, and
+button enabled/hover state, and retains no borrowed catalog strings. Button
+objects own their label textures; the run-result owner owns the headings and
+styled message objects. An open result becomes current-language before it is
+next drawn visibly, while a closed result uses the current language when next
+presented.

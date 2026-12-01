@@ -18,6 +18,8 @@
 #include "text_tx.h"
 #include "test_production_font.h"
 #include "utf8_u8.h"
+#include "ui/run_result_rr.h"
+#include "ui/run_result_rr_internal.h"
 #include "ui/screens/screen_common_sc.h"
 
 static texture_t *test_create_text_tex(const char *text, SDL_Color color);
@@ -328,6 +330,26 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		{L10N_KEY_LANGUAGE_ENGLISH, "INGL\xC3\x89S"},
 		{L10N_KEY_LANGUAGE_SPANISH, "ESPA\xC3\x91OL"},
 		{L10N_KEY_NAVIGATION_BACK, "ATR\xC3\x81S"},
+		{L10N_KEY_NAVIGATION_CONTINUE, "CONTINUAR"},
+		{L10N_KEY_RESULT_HEADING_COMPLETED,
+		 "EJECUCI\xC3\x93N COMPLETADA"},
+		{L10N_KEY_RESULT_HEADING_FAILED, "EJECUCI\xC3\x93N FALLIDA"},
+		{L10N_KEY_RESULT_MESSAGE_SUCCESS,
+		 "La ejecuci\xC3\xB3n produjo la salida esperada"},
+		{L10N_KEY_RESULT_MESSAGE_INPUT_BUFFER_EMPTY,
+		 "No se puede leer un valor del Input Buffer [ib] porque est\xC3\xA1 vac\xC3\xADo"},
+		{L10N_KEY_RESULT_MESSAGE_REGISTER_UNINITIALIZED,
+		 "No se puede leer un Register antes de almacenar un valor"},
+		{L10N_KEY_RESULT_MESSAGE_FLAG_UNINITIALIZED,
+		 "No se puede leer FLAG antes de que una comparaci\xC3\xB3n lo establezca"},
+		{L10N_KEY_RESULT_MESSAGE_OUTPUT_VALUE_INCORRECT,
+		 "El Output Buffer [ob] no coincide con la salida esperada"},
+		{L10N_KEY_RESULT_MESSAGE_INPUT_VALUES_UNPROCESSED,
+		 "La salida es correcta, pero no se procesaron todos los valores de entrada"},
+		{L10N_KEY_RESULT_MESSAGE_CODE_LIMIT_EXCEEDED,
+		 "La salida es correcta, pero se excedi\xC3\xB3 el l\xC3\xADmite de tama\xC3\xB1o del c\xC3\xB3" "digo"},
+		{L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE,
+		 "El Output Buffer [ob] contiene menos elementos de los esperados despu\xC3\xA9s de la ejecuci\xC3\xB3n"},
 		{L10N_KEY_SCREEN_TITLE_PROMPT, "PRESIONA ESPACIO"},
 		{L10N_KEY_SCREEN_PLAYER_HEADING, "ELIGE TU ARQUITECTO"},
 		{L10N_KEY_SCREEN_PLAYER_LORE_EXECUTOR, "Ejecutor entre ramas"},
@@ -362,6 +384,65 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		              expected_length + 1) == 0);
 		dw_free_texture(texture);
 	}
+	assert(rr_initialize());
+	tx_text_box_options_t box_options = {
+		.position = TX_CENTER_BOX,
+		.large_box = true,
+		.large_text = false
+	};
+	SDL_Rect box;
+	int text_height = 0;
+	assert(tx_get_text_box_rects(&box_options, &box, NULL, &text_height));
+	SDL_Rect content = dw_get_iface_content_box(box);
+	SDL_Rect back_button;
+	assert(rr_get_failure_back_button_rect(&back_button));
+	SDL_Rect message_content = {
+		.x = content.x,
+		.y = 0,
+		.w = content.w,
+		.h = back_button.y - content.y - text_height
+	};
+	assert(message_content.w > 0 && message_content.h >= text_height);
+	static const l10n_key_t result_message_keys[] = {
+		L10N_KEY_RESULT_MESSAGE_SUCCESS,
+		L10N_KEY_RESULT_MESSAGE_INPUT_BUFFER_EMPTY,
+		L10N_KEY_RESULT_MESSAGE_REGISTER_UNINITIALIZED,
+		L10N_KEY_RESULT_MESSAGE_FLAG_UNINITIALIZED,
+		L10N_KEY_RESULT_MESSAGE_OUTPUT_VALUE_INCORRECT,
+		L10N_KEY_RESULT_MESSAGE_INPUT_VALUES_UNPROCESSED,
+		L10N_KEY_RESULT_MESSAGE_CODE_LIMIT_EXCEEDED,
+		L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE
+	};
+	const tx_styled_text_options_t styled_options = {
+		.highlight_arch_tokens = true,
+		.parse_authoring_prefixes = false,
+		.body_color = C_WHITE
+	};
+	for (int language = L10N_ENGLISH; language <= L10N_SPANISH; language++) {
+		for (size_t index = 0;
+		     index < sizeof(result_message_keys) / sizeof(result_message_keys[0]);
+		     index++) {
+			l10n_result_t text = l10n_lookup_key_for_language(
+				(l10n_language_t)language, result_message_keys[index]);
+			assert(text.status == L10N_OK);
+			tx_text_layout_info_t layout_info = {0};
+			reset_render_log();
+			tx_styled_text_t *message = tx_create_styled_text(
+				message_content, text_height, text.text, &styled_options,
+				&layout_info);
+			assert_rows_valid(message);
+			assert(!layout_info.overflowed);
+			assert(layout_info.required_rows <= layout_info.visible_rows);
+			for (int row = 0; row < message->row_count; row++) {
+				assert(message->rows[row].rendered_width <=
+				       message_content.w);
+			}
+			tx_free_styled_text(message);
+		}
+	}
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(rr_initialize());
+	rr_destroy();
 	l10n_shutdown();
 }
 
