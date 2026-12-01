@@ -26,11 +26,32 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_MENU_LANGUAGE_HEADING] = "menu.language.heading",
 	[L10N_KEY_MESSAGE_READY] = "message.ready",
 	[L10N_KEY_NAVIGATION_BACK] = "navigation.back",
-	[L10N_KEY_NAVIGATION_CONTINUE] = "navigation.continue"
+	[L10N_KEY_NAVIGATION_CONTINUE] = "navigation.continue",
+	[L10N_KEY_SCREEN_TITLE_PROMPT] = "screen.title.prompt",
+	[L10N_KEY_SCREEN_PLAYER_HEADING] = "screen.player.heading",
+	[L10N_KEY_SCREEN_PLAYER_LORE_EXECUTOR] = "screen.player.lore.executor",
+	[L10N_KEY_SCREEN_PLAYER_LORE_OPERATIVE] = "screen.player.lore.operative",
+	[L10N_KEY_SCREEN_PLAYER_LORE_HANDLER] = "screen.player.lore.handler",
+	[L10N_KEY_SCREEN_SECTOR_HEADING] = "screen.sector.heading",
+	[L10N_KEY_SCREEN_SECTOR_LABEL] = "screen.sector.label",
+	[L10N_KEY_SCREEN_SECTOR_NAME_ARCHITECTURE] = "screen.sector.name.architecture",
+	[L10N_KEY_SCREEN_SECTOR_NAME_JUMP_FLOW] = "screen.sector.name.jump_flow",
+	[L10N_KEY_SCREEN_SECTOR_NAME_COMPUTATION] = "screen.sector.name.computation",
+	[L10N_KEY_SCREEN_SECTOR_NAME_BRANCHING] = "screen.sector.name.branching",
+	[L10N_KEY_SCREEN_SECTOR_NAME_ADVANCED] = "screen.sector.name.advanced",
+	[L10N_KEY_SCREEN_LEVEL_HEADING] = "screen.level.heading"
 };
 
 _Static_assert(sizeof(l10n_keys) / sizeof(l10n_keys[0]) == L10N_KEY_COUNT,
                "localization registry and enum counts differ");
+
+static const l10n_key_t l10n_sector_name_keys[] = {
+	L10N_KEY_SCREEN_SECTOR_NAME_ARCHITECTURE,
+	L10N_KEY_SCREEN_SECTOR_NAME_JUMP_FLOW,
+	L10N_KEY_SCREEN_SECTOR_NAME_COMPUTATION,
+	L10N_KEY_SCREEN_SECTOR_NAME_BRANCHING,
+	L10N_KEY_SCREEN_SECTOR_NAME_ADVANCED
+};
 
 typedef struct l10n_entry_t {
 	char *key;
@@ -55,6 +76,7 @@ static struct {
 	bool initialized;
 	bool spanish_available;
 	l10n_language_t language;
+	uint64_t revision;
 	l10n_diagnostic_t diagnostics[L10N_DIAGNOSTIC_MAX];
 	size_t diagnostic_count;
 	bool diagnostics_full;
@@ -373,6 +395,7 @@ l10n_status_t l10n_init(const char *english_path, const char *spanish_path)
 	l10n_state.spanish = spanish;
 	l10n_state.spanish_available = spanish_ok;
 	l10n_state.language = L10N_ENGLISH;
+	l10n_state.revision = 1;
 	l10n_state.initialized = true;
 	return L10N_OK;
 }
@@ -405,21 +428,31 @@ l10n_language_t l10n_current_language(void)
 	return l10n_state.language;
 }
 
+uint64_t l10n_revision(void)
+{
+	return l10n_state.revision;
+}
+
 l10n_status_t l10n_set_language(l10n_language_t language)
 {
 	if (!l10n_state.initialized) return L10N_NOT_INITIALIZED;
 	if (l10n_language_code(language) == NULL) return L10N_INVALID_ARGUMENT;
 	if (language == L10N_SPANISH && !l10n_state.spanish_available) return L10N_UNAVAILABLE;
+	if (language == l10n_state.language) return L10N_OK;
 	l10n_state.language = language;
+	l10n_state.revision = l10n_state.revision == UINT64_MAX ?
+		1 : l10n_state.revision + 1;
 	return L10N_OK;
 }
 
-static void l10n_report(l10n_status_t category, const char *key)
+static void l10n_report_for_language(l10n_language_t language,
+                                     l10n_status_t category,
+                                     const char *key)
 {
 	const char *identity = key != NULL && strlen(key) <= L10N_KEY_MAX ? key : "<invalid>";
 	for (size_t i = 0; i < l10n_state.diagnostic_count; i++) {
 		l10n_diagnostic_t *item = &l10n_state.diagnostics[i];
-		if (item->language == l10n_state.language && item->category == category &&
+		if (item->language == language && item->category == category &&
 		    strcmp(item->key, identity) == 0) return;
 	}
 	if (l10n_state.diagnostic_count == L10N_DIAGNOSTIC_MAX) {
@@ -430,14 +463,21 @@ static void l10n_report(l10n_status_t category, const char *key)
 		return;
 	}
 	l10n_diagnostic_t *item = &l10n_state.diagnostics[l10n_state.diagnostic_count++];
-	item->language = l10n_state.language;
+	item->language = language;
 	item->category = category;
 	memcpy(item->key, identity, strlen(identity) + 1);
 	const char *message = category == L10N_FALLBACK ? "missing translation; using English" :
 		category == L10N_MISSING ? "missing canonical English key" :
 		category == L10N_INVALID_ARGUMENT ? "invalid lookup key" : "lookup before initialization";
 	fprintf(stderr, "localization: %s: key '%s': %s\n",
-	        l10n_language_code(l10n_state.language), identity, message);
+	        l10n_language_code(language) != NULL ?
+		        l10n_language_code(language) : "unknown",
+	        identity, message);
+}
+
+static void l10n_report(l10n_status_t category, const char *key)
+{
+	l10n_report_for_language(l10n_state.language, category, key);
 }
 
 const char *l10n_key_name(l10n_key_t key)
@@ -446,36 +486,60 @@ const char *l10n_key_name(l10n_key_t key)
 	return l10n_keys[(unsigned)key];
 }
 
-l10n_result_t l10n_lookup_key(l10n_key_t key)
+l10n_key_t l10n_sector_name_key(unsigned int sector_id)
 {
-	const char *name = l10n_key_name(key);
-	if (name == NULL) {
-		l10n_report(L10N_INVALID_ARGUMENT, "<invalid typed key>");
-		return (l10n_result_t){L10N_INVALID_ARGUMENT, "[invalid localization key]"};
+	if (sector_id >= sizeof(l10n_sector_name_keys) /
+	                 sizeof(l10n_sector_name_keys[0])) {
+		return L10N_KEY_COUNT;
 	}
-	return l10n_lookup(name);
+	return l10n_sector_name_keys[sector_id];
 }
 
-l10n_result_t l10n_lookup(const char *key)
+static l10n_result_t l10n_lookup_for_language(const char *key,
+                                              l10n_language_t language)
 {
 	if (!l10n_state.initialized) {
-		l10n_report(L10N_NOT_INITIALIZED, key);
+		l10n_report_for_language(language, L10N_NOT_INITIALIZED, key);
 		return (l10n_result_t){L10N_NOT_INITIALIZED, "[localization unavailable]"};
 	}
 	if (key == NULL || !l10n_valid_key(key)) {
-		l10n_report(L10N_INVALID_ARGUMENT, key);
+		l10n_report_for_language(language, L10N_INVALID_ARGUMENT, key);
 		return (l10n_result_t){L10N_INVALID_ARGUMENT, "[invalid localization key]"};
 	}
 	const char *english = l10n_find(&l10n_state.english, key);
 	if (english == NULL) {
-		l10n_report(L10N_MISSING, key);
+		l10n_report_for_language(language, L10N_MISSING, key);
 		return (l10n_result_t){L10N_MISSING, "[missing localization]"};
 	}
-	if (l10n_state.language == L10N_SPANISH) {
+	if (language == L10N_SPANISH) {
 		const char *spanish = l10n_find(&l10n_state.spanish, key);
 		if (spanish != NULL) return (l10n_result_t){L10N_OK, spanish};
-		l10n_report(L10N_FALLBACK, key);
+		l10n_report_for_language(language, L10N_FALLBACK, key);
 		return (l10n_result_t){L10N_FALLBACK, english};
 	}
 	return (l10n_result_t){L10N_OK, english};
+}
+
+l10n_result_t l10n_lookup_key_for_language(l10n_language_t language,
+                                           l10n_key_t key)
+{
+	const char *name = l10n_key_name(key);
+	if (name == NULL || l10n_language_code(language) == NULL) {
+		l10n_report(L10N_INVALID_ARGUMENT, "<invalid typed key or language>");
+		return (l10n_result_t){L10N_INVALID_ARGUMENT, "[invalid localization key]"};
+	}
+	if (language == L10N_SPANISH && !l10n_state.spanish_available) {
+		return (l10n_result_t){L10N_UNAVAILABLE, "[localization unavailable]"};
+	}
+	return l10n_lookup_for_language(name, language);
+}
+
+l10n_result_t l10n_lookup_key(l10n_key_t key)
+{
+	return l10n_lookup_key_for_language(l10n_state.language, key);
+}
+
+l10n_result_t l10n_lookup(const char *key)
+{
+	return l10n_lookup_for_language(key, l10n_state.language);
 }

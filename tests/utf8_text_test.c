@@ -18,6 +18,7 @@
 #include "text_tx.h"
 #include "test_production_font.h"
 #include "utf8_u8.h"
+#include "ui/screens/screen_common_sc.h"
 
 static texture_t *test_create_text_tex(const char *text, SDL_Color color);
 static int test_size_utf8(TTF_Font *font, const char *text, int *width,
@@ -93,6 +94,10 @@ static void *test_malloc(size_t size)
 	return malloc(size);
 }
 
+#define dw_create_text_tex test_create_text_tex
+#include "../source/ui/screens/screen_common_sc.c"
+#undef dw_create_text_tex
+
 static void reset_render_log(void)
 {
 	render_calls = 0;
@@ -130,7 +135,12 @@ static void test_production_render_and_measurement(void)
 		"Español", "Atrás", "Continuar", "áéíóú", "ÁÉÍÓÚ",
 		"üÜ", "ñÑ", "¿LISTO?", "¡CONTINÚA!", "MENÚ DE PAUSA",
 		"INGLÉS", "ESPAÑOL", "ATRÁS", "MUEVE RAX DESDE [IB]",
-		"MOV rax, [ib]"
+		"MOV rax, [ib]", "PRESIONA ESPACIO", "ELIGE TU ARQUITECTO",
+		"Ejecutor entre ramas", "Operativo de bucle cedente",
+		"Gestor de ZF", "INTRODUCCIÓN A LA ARQUITECTURA",
+		"UNIDAD DE FLUJO DE SALTOS", "NÚCLEO DE CÓMPUTO",
+		"MOTOR DE BIFURCACIONES", "MÓDULO AVANZADO",
+		"SELECCIONAR SECTOR", "SELECCIONAR NIVEL", "CONTINUAR"
 	};
 	for (size_t index = 0; index < sizeof(samples) / sizeof(samples[0]); index++) {
 		texture_t *texture = dw_create_text_tex((char *)samples[index], C_WHITE);
@@ -317,7 +327,24 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		{L10N_KEY_MENU_ESCAPE_HEADING, "MEN\xC3\x9A DE PAUSA"},
 		{L10N_KEY_LANGUAGE_ENGLISH, "INGL\xC3\x89S"},
 		{L10N_KEY_LANGUAGE_SPANISH, "ESPA\xC3\x91OL"},
-		{L10N_KEY_NAVIGATION_BACK, "ATR\xC3\x81S"}
+		{L10N_KEY_NAVIGATION_BACK, "ATR\xC3\x81S"},
+		{L10N_KEY_SCREEN_TITLE_PROMPT, "PRESIONA ESPACIO"},
+		{L10N_KEY_SCREEN_PLAYER_HEADING, "ELIGE TU ARQUITECTO"},
+		{L10N_KEY_SCREEN_PLAYER_LORE_EXECUTOR, "Ejecutor entre ramas"},
+		{L10N_KEY_SCREEN_PLAYER_LORE_OPERATIVE, "Operativo de bucle cedente"},
+		{L10N_KEY_SCREEN_PLAYER_LORE_HANDLER, "Gestor de ZF"},
+		{L10N_KEY_SCREEN_SECTOR_HEADING, "SELECCIONAR SECTOR"},
+		{L10N_KEY_SCREEN_SECTOR_NAME_ARCHITECTURE,
+		 "INTRODUCCI\xC3\x93N A LA ARQUITECTURA"},
+		{L10N_KEY_SCREEN_SECTOR_NAME_JUMP_FLOW,
+		 "UNIDAD DE FLUJO DE SALTOS"},
+		{L10N_KEY_SCREEN_SECTOR_NAME_COMPUTATION,
+		 "N\xC3\x9A" "CLEO DE C\xC3\x93MPUTO"},
+		{L10N_KEY_SCREEN_SECTOR_NAME_BRANCHING,
+		 "MOTOR DE BIFURCACIONES"},
+		{L10N_KEY_SCREEN_SECTOR_NAME_ADVANCED,
+		 "M\xC3\x93" "DULO AVANZADO"},
+		{L10N_KEY_SCREEN_LEVEL_HEADING, "SELECCIONAR NIVEL"}
 	};
 
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
@@ -336,6 +363,45 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		dw_free_texture(texture);
 	}
 	l10n_shutdown();
+}
+
+static void test_typewriter_refresh(void)
+{
+	sc_typewriter_t typewriter = {
+		.last_type_ms = 25,
+		.type_index = 1,
+		.character_count = 1,
+		.done = false,
+		.texture = test_create_text_tex("A", C_WHITE)
+	};
+	assert(typewriter.texture != NULL);
+
+	assert(sc_typewriter_refresh(&typewriter, "ÑUEVO", C_WHITE));
+	assert(strcmp(last_render, "Ñ") == 0);
+	assert(typewriter.last_type_ms == 25);
+	assert(typewriter.type_index == strlen("Ñ"));
+	assert(typewriter.character_count == 1 && !typewriter.done);
+
+	texture_t *previous = typewriter.texture;
+	size_t previous_index = typewriter.type_index;
+	fail_next_texture = true;
+	assert(!sc_typewriter_refresh(&typewriter, "ÁRBOL", C_WHITE));
+	assert(typewriter.texture == previous);
+	assert(typewriter.type_index == previous_index);
+	assert(typewriter.character_count == 1 && !typewriter.done);
+
+	typewriter.done = true;
+	assert(sc_typewriter_refresh(&typewriter, "Árbol", C_WHITE));
+	assert(strcmp(last_render, "Árbol") == 0);
+	assert(typewriter.type_index == strlen("Árbol"));
+	assert(typewriter.character_count == 5 && typewriter.done);
+
+	previous = typewriter.texture;
+	assert(!sc_typewriter_refresh(&typewriter, "", C_WHITE));
+	assert(typewriter.texture == previous);
+	assert(typewriter.type_index == strlen("Árbol"));
+	assert(typewriter.character_count == 5 && typewriter.done);
+	sc_typewriter_free(&typewriter);
 }
 
 static void test_utf8_wrapping(void)
@@ -591,6 +657,7 @@ int main(void)
 	test_accented_glyph_semantics();
 	test_inverted_punctuation_glyphs();
 	test_catalog_utf8_bytes_reach_renderer();
+	test_typewriter_refresh();
 	test_utf8_wrapping();
 	test_utf8_measurement_fallback();
 	test_typewriter_progression();

@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <SDL.h>
 #include <SDL_mixer.h>
 #include "dimensions_dm.h"
@@ -15,14 +16,8 @@
 #include "level_config.h"
 #include "ui/escape_menu_em.h"
 #include "media/audio_au.h"
+#include "localization_l10n.h"
 #include "ui/screens/screen_common_sc.h"
-
-static char *SELECT_LEVEL_TEXT = "SELECT LEVEL";
-static char *SECTOR_0_TITLE    = "SECTOR [00]";
-static char *SECTOR_1_TITLE    = "SECTOR [01]";
-
-static char *SECTOR_0 = "[00] ARCHITECTURE PRIMER";
-static char *SECTOR_1 = "[01] JUMP FLOW UNIT";
 
 static const Uint32 SUBTITLE_FADE_MS       = 350;
 static const Uint32 DESCRIPTION_FADE_MS    = 150;
@@ -38,16 +33,38 @@ static const Uint32 LEVEL_HOVER_DESCRIPTION_BOTTOM_MARGIN = 16;
 static const Uint32 SECTOR_BTN_SPACING     = 60;
 static const Uint32 FIRST_BTN_OFS          = 3;
 
-static SDL_Rect get_level_button_box(void);
+static SDL_Rect get_level_button_box(const char *screen_heading);
 static int      get_sel_level_offset_y(void);
-static SDL_Rect get_sector_subtitle_box(char *msg);
-static SDL_Rect get_subtitle_separator(void);
-static void     create_sector_lvl_btns(iface_btn_t **btns, bool *levels,
-                                       int lv_qty);
-static SDL_Rect get_sector_0_lower_separator(void);
-static bool     get_level_hover_description_bounds(SDL_Rect *out_bounds);
+static SDL_Rect get_sector_subtitle_box(const char *screen_heading,
+	                                    const char *msg);
+static SDL_Rect get_subtitle_separator(const char *screen_heading);
+static bool     create_sector_lvl_btns(iface_btn_t **btns, bool *levels,
+                                       int sec_id,
+	                                   const char *screen_heading);
+static void     destroy_sector_lvl_btns(iface_btn_t **btns, int count);
+static SDL_Rect get_sector_0_lower_separator(const char *screen_heading);
+static bool     get_level_hover_description_bounds(SDL_Rect *out_bounds,
+	                                               const char *screen_heading);
+static void     load_sector_hover_messages(int first_level_id,
+	                                      const char *screen_heading);
 static int      get_fst_btn_ofs(void);
 static int      get_level_btn_spacing(void);
+static bool     build_level_screen_text(l10n_language_t language,
+	                                    unsigned int sector_id,
+	                                    char *screen_heading,
+	                                    size_t heading_size,
+	                                    char *sector_heading,
+	                                    size_t sector_heading_size,
+	                                    const char **sector_name);
+static bool     refresh_level_screen_text(sc_typewriter_t *title,
+	                                      texture_t **subtitle,
+	                                      l10n_language_t language,
+	                                      unsigned int sector_id,
+	                                      char *screen_heading,
+	                                      size_t heading_size,
+	                                      char *sector_heading,
+	                                      size_t sector_heading_size,
+	                                      const char **sector_name);
 
 typedef struct level_hover_state_t {
 	tx_styled_text_t *texture;
@@ -55,12 +72,19 @@ typedef struct level_hover_state_t {
 	int              previous_button_index;
 } level_hover_state_t;
 
+static void draw_sector_hover_description(iface_btn_t **buttons,
+                                          int first_level_id,
+                                          level_hover_state_t *state,
+                                          Uint64 current_time,
+                                          const char *screen_heading);
+
 enum { LEVEL_HOVER_MESSAGE_CAPACITY = 512 };
 
-static void load_sector_hover_messages(int first_level_id)
+static void load_sector_hover_messages(int first_level_id,
+	                                  const char *screen_heading)
 {
 	SDL_Rect bounds;
-	if (!get_level_hover_description_bounds(&bounds))
+	if (!get_level_hover_description_bounds(&bounds, screen_heading))
 		return;
 	int text_height = sc_get_selection_description_text_height();
 	tx_set_and_allocate_msgs_array(LV_LEVEL_QUANTITY);
@@ -90,7 +114,8 @@ static void reset_level_hover_state(level_hover_state_t *state)
 static void draw_sector_hover_description(iface_btn_t **buttons,
                                           int first_level_id,
                                           level_hover_state_t *state,
-                                          Uint64 current_time)
+                                          Uint64 current_time,
+                                          const char *screen_heading)
 {
 	int current_button_index = -1;
 	for (int index = 0; index < LV_SECTOR_LV_QTY; index++) {
@@ -123,7 +148,7 @@ static void draw_sector_hover_description(iface_btn_t **buttons,
 	tx_set_styled_text_alpha(texture, alpha);
 
 	SDL_Rect bounds;
-	if (!get_level_hover_description_bounds(&bounds))
+	if (!get_level_hover_description_bounds(&bounds, screen_heading))
 		return;
 	int text_height = sc_get_selection_description_text_height();
 	tx_draw_styled_text(bounds, text_height,
@@ -167,11 +192,11 @@ static int get_level_btn_spacing(void)
  * Return:
  *	SDL_Rect with the positions of the objecto
  */
-static SDL_Rect get_subtitle_separator(void)
+static SDL_Rect get_subtitle_separator(const char *screen_heading)
 {
 	int logical_width = dm_get_logical_width();
 
-	SDL_Rect r = get_sector_subtitle_box("PLACEHOLDER");
+	SDL_Rect r = get_sector_subtitle_box(screen_heading, screen_heading);
 	SDL_Rect b;
 	b.w = SEP_LEGTH;
 	b.h = BIG_SEPARATOR_H;
@@ -190,13 +215,14 @@ static SDL_Rect get_subtitle_separator(void)
  * Return:
  *	SDL_Rect with the positions of the objecto
  */
-static SDL_Rect get_sector_subtitle_box(char *msg)
+static SDL_Rect get_sector_subtitle_box(const char *screen_heading,
+	                                    const char *msg)
 {
 
-	SDL_Rect r = sc_get_selection_title_bounds(SELECT_LEVEL_TEXT);
+	SDL_Rect r = sc_get_selection_title_bounds(screen_heading);
 	SDL_Rect b;
 	b.h = sc_get_selection_subtitle_height();
-	b.w = get_text_width_fits_height(b.h, msg);
+	b.w = get_text_width_fits_height(b.h, (char *)msg);
 	b.x = dm_get_logical_width() / 2 - b.w / 2;
 	b.y = r.y + r.h;
 	return b;
@@ -212,11 +238,11 @@ static SDL_Rect get_sector_subtitle_box(char *msg)
  * Return:
  *	SDL_Rect with the positions of the objecto
  */
-static SDL_Rect get_sector_0_lower_separator(void)
+static SDL_Rect get_sector_0_lower_separator(const char *screen_heading)
 {
 	int logical_width = dm_get_logical_width();
 
-	SDL_Rect r        = get_level_button_box();
+	SDL_Rect r        = get_level_button_box(screen_heading);
 	int      y_offset = get_sel_level_offset_y();
 	SDL_Rect b;
 	b.w = SEP_LEGTH;
@@ -228,7 +254,8 @@ static SDL_Rect get_sector_0_lower_separator(void)
 }
 
 /* Keep wrapped hover text below the separator and wholly inside the viewport. */
-static bool get_level_hover_description_bounds(SDL_Rect *out_bounds)
+static bool get_level_hover_description_bounds(SDL_Rect *out_bounds,
+	                                           const char *screen_heading)
 {
 	if (out_bounds == NULL)
 		return false;
@@ -243,7 +270,7 @@ static bool get_level_hover_description_bounds(SDL_Rect *out_bounds)
 	    separator_gap < 0 || bottom_margin < 0)
 		return false;
 
-	SDL_Rect separator = get_sector_0_lower_separator();
+	SDL_Rect separator = get_sector_0_lower_separator(screen_heading);
 	if (separator.w <= 0 || separator.h <= 0)
 		return false;
 
@@ -299,11 +326,11 @@ static int get_sel_level_offset_y(void)
  * Return:
  *	SDL_Rect with the positions of the object
  */
-static SDL_Rect get_level_button_box(void)
+static SDL_Rect get_level_button_box(const char *screen_heading)
 {
 	int logical_width = dm_get_logical_width();
 
-	SDL_Rect r = get_subtitle_separator();
+	SDL_Rect r = get_subtitle_separator(screen_heading);
 	SDL_Rect b;
 	b.w = SEL_LEVEL_BUTTON_W;
 	b.h = SEL_LEVEL_BUTTON_H;
@@ -325,12 +352,13 @@ static SDL_Rect get_level_button_box(void)
  * Return:
  *	Void.
  */
-static void create_sector_lvl_btns(iface_btn_t **btns, bool *lvls, int sec_id)
+static bool create_sector_lvl_btns(iface_btn_t **btns, bool *lvls, int sec_id,
+	                               const char *screen_heading)
 {
 	assert(btns != NULL && "The buttons pointer is NULL");
 	assert(lvls != NULL && "The levels pointer is NULL");
 
-	SDL_Rect r        = get_level_button_box();
+	SDL_Rect r        = get_level_button_box(screen_heading);
 	SDL_Rect b        = r;
 	int      y_offset = get_sel_level_offset_y();
 
@@ -353,18 +381,23 @@ static void create_sector_lvl_btns(iface_btn_t **btns, bool *lvls, int sec_id)
 		start  = LV_SECTOR_4_START;
 		finish = LV_LEVEL_QUANTITY;
 	} else {
-		return;
+		return false;
 	}
 	int counter = 0;
 	for (int i = start; i < finish; i++) {
 		char      *btn_text    = ax_number_to_hex_string_two_digits(i);
-		texture_t *btn_texture = NULL;
-		if (lvls[i] == true) {
-			btn_texture   = dw_create_text_tex(btn_text, C_WHITE);
-			btns[counter] = bt_create_iface_btn(b, btn_texture, true);
-		} else {
-			btn_texture   = dw_create_text_tex(btn_text, C_GREY);
-			btns[counter] = bt_create_iface_btn(b, btn_texture, false);
+		texture_t *btn_texture = dw_create_text_tex(
+			btn_text, lvls[i] ? C_WHITE : C_GREY);
+		free(btn_text);
+		if (btn_texture == NULL) {
+			destroy_sector_lvl_btns(btns, counter);
+			return false;
+		}
+		btns[counter] = bt_create_iface_btn(b, btn_texture, lvls[i]);
+		if (btns[counter] == NULL) {
+			dw_free_texture(btn_texture);
+			destroy_sector_lvl_btns(btns, counter);
+			return false;
 		}
 		b.x += r.w + r.w / 2;
 		if ((i % 4) == 3) {
@@ -373,6 +406,108 @@ static void create_sector_lvl_btns(iface_btn_t **btns, bool *lvls, int sec_id)
 		}
 		counter++;
 	}
+	return true;
+}
+
+static void destroy_sector_lvl_btns(iface_btn_t **btns, int count)
+{
+	if (btns == NULL) {
+		return;
+	}
+	for (int index = 0; index < count; index++) {
+		if (btns[index] != NULL) {
+			bt_destroy_iface_btn(btns[index]);
+			btns[index] = NULL;
+		}
+	}
+}
+
+static bool build_level_screen_text(l10n_language_t language,
+	                                unsigned int sector_id,
+	                                char *screen_heading,
+	                                size_t heading_size,
+	                                char *sector_heading,
+	                                size_t sector_heading_size,
+	                                const char **sector_name)
+{
+	const char *level_heading = NULL;
+	const char *sector_label = NULL;
+	l10n_key_t name_key = l10n_sector_name_key(sector_id);
+	if (name_key == L10N_KEY_COUNT ||
+	    !sc_lookup_text_for_language(language, L10N_KEY_SCREEN_LEVEL_HEADING,
+	                                 &level_heading) ||
+	    !sc_lookup_text_for_language(language, L10N_KEY_SCREEN_SECTOR_LABEL,
+	                                 &sector_label) ||
+	    !sc_lookup_text_for_language(language, name_key, sector_name)) {
+		return false;
+	}
+
+	int heading_length = snprintf(screen_heading, heading_size, "%s",
+	                              level_heading);
+	int sector_length = snprintf(sector_heading, sector_heading_size,
+	                             "%s [%02u]", sector_label, sector_id);
+	if (heading_length < 0 || (size_t)heading_length >= heading_size ||
+	    sector_length < 0 ||
+	    (size_t)sector_length >= sector_heading_size) {
+		SDL_Log("Localized level-selection heading exceeds its display buffer");
+		return false;
+	}
+	return true;
+}
+
+static bool refresh_level_screen_text(sc_typewriter_t *title,
+	                                  texture_t **subtitle,
+	                                  l10n_language_t language,
+	                                  unsigned int sector_id,
+	                                  char *screen_heading,
+	                                  size_t heading_size,
+	                                  char *sector_heading,
+	                                  size_t sector_heading_size,
+	                                  const char **sector_name)
+{
+	if (!build_level_screen_text(language, sector_id, screen_heading,
+	                            heading_size, sector_heading,
+	                            sector_heading_size, sector_name)) {
+		return false;
+	}
+	texture_t *replacement = dw_create_text_tex(*sector_name, C_SILVERGREY);
+	if (replacement == NULL) {
+		SDL_Log("Could not create localized level-selection sector subtitle");
+		return false;
+	}
+	SDL_SetTextureAlphaMod(replacement->texture, 0);
+	if (!sc_typewriter_refresh(title, sector_heading, C_SILVERGREY)) {
+		dw_free_texture(replacement);
+		SDL_Log("Could not refresh level-selection heading");
+		return false;
+	}
+
+	texture_t *previous = *subtitle;
+	*subtitle = replacement;
+	dw_free_texture(previous);
+	return true;
+}
+
+static void destroy_level_selection_assets(iface_btn_t ***levels,
+	                                      int level_count,
+	                                      texture_t **subtitle,
+	                                      sc_fx_t *fx_state,
+	                                      sc_typewriter_t *title,
+	                                      level_hover_state_t *hover_state)
+{
+	if (levels != NULL && *levels != NULL) {
+		destroy_sector_lvl_btns(*levels, level_count);
+		free(*levels);
+		*levels = NULL;
+	}
+	if (subtitle != NULL) {
+		dw_free_texture(*subtitle);
+		*subtitle = NULL;
+	}
+	sc_fx_destroy(fx_state);
+	sc_typewriter_free(title);
+	reset_level_hover_state(hover_state);
+	tx_free_level_text_textures();
 }
 
 /* Function: sl_select_level_sector_1
@@ -391,43 +526,108 @@ int sl_select_level_sector_1(void)
 	static bool          level_initialized = false;
 	static bool          player_levels[LV_LEVEL_QUANTITY];
 	static iface_btn_t **levels  = NULL;
+	static uint64_t      cached_revision;
+	static uint64_t      attempted_revision;
+	static l10n_language_t cached_language = L10N_ENGLISH;
 	int                  ret_val = LV_SECTOR_1;
 
 	static sc_fx_t         fx_state = {0};
 	static sc_typewriter_t title    = {0};
 
 	static Uint64 sub_start_ms;
+	static bool sub_fade_started;
 	static level_hover_state_t hover_state = {.previous_button_index = -1};
 	Uint64        cur_time     = SDL_GetTicks64();
+	uint64_t      revision     = l10n_revision();
 	bool          change_stage = false;
 
 	static texture_t *subtitle  = NULL;
-	char             *sub_text  = SECTOR_1 + 5;
 	Uint8             sub_alpha = 0;
+	char screen_heading[128];
+	char sector_heading[128];
+	const char *sub_text = NULL;
 
 	if (level_initialized == false) {
-		load_sector_hover_messages(LV_SECTOR_1_START);
-		reset_level_hover_state(&hover_state);
+		if (revision == 0 || attempted_revision == revision) {
+			sb_draw_ret_btn();
+			if (sb_chck_rel_ret_btn()) {
+				attempted_revision = 0;
+				return LV_SELECT_SECTOR;
+			}
+			return ret_val;
+		}
+		attempted_revision = revision;
 		sv_load_architect(g_player, player_levels);
+		levels = calloc(LV_SECTOR_LV_QTY, sizeof(*levels));
+		bool built = levels != NULL &&
+			build_level_screen_text(l10n_current_language(), 1,
+			                        screen_heading, sizeof(screen_heading),
+			                        sector_heading, sizeof(sector_heading),
+			                        &sub_text);
+		if (built) {
+			built = create_sector_lvl_btns(levels, player_levels,
+			                               LV_SECTOR_1, screen_heading);
+		}
+		if (built) {
+			subtitle = dw_create_text_tex(sub_text, C_SILVERGREY);
+			built = subtitle != NULL;
+		}
+		if (!built) {
+			destroy_level_selection_assets(&levels, LV_SECTOR_LV_QTY,
+			                               &subtitle, &fx_state, &title,
+			                               &hover_state);
+			SDL_Log("Could not initialize level-selection assets for localization revision %llu",
+			        (unsigned long long)revision);
+			sb_draw_ret_btn();
+			if (sb_chck_rel_ret_btn()) {
+				attempted_revision = 0;
+				return LV_SELECT_SECTOR;
+			}
+			return ret_val;
+		}
+		load_sector_hover_messages(LV_SECTOR_1_START, screen_heading);
+		reset_level_hover_state(&hover_state);
 		level_initialized = true;
-		levels            = malloc(sizeof(iface_btn_t *) * LV_SECTOR_LV_QTY);
-		create_sector_lvl_btns(levels, player_levels, LV_SECTOR_1);
-		subtitle = dw_create_text_tex(sub_text, C_SILVERGREY);
-		SDL_SetTextureAlphaMod(subtitle->texture, sub_alpha);
+		cached_revision = revision;
+		cached_language = l10n_current_language();
+		sub_fade_started = false;
+		sub_start_ms = 0;
 		sc_typewriter_reset(&title);
 		sc_fx_init(&fx_state, cur_time);
+		SDL_SetTextureAlphaMod(subtitle->texture, sub_alpha);
+	} else if (cached_revision != revision &&
+	           attempted_revision != revision) {
+		attempted_revision = revision;
+		if (revision != 0 &&
+		    refresh_level_screen_text(&title, &subtitle,
+		                              l10n_current_language(), 1,
+		                              screen_heading, sizeof(screen_heading),
+		                              sector_heading, sizeof(sector_heading),
+		                              &sub_text)) {
+			cached_revision = revision;
+			cached_language = l10n_current_language();
+		} else {
+			SDL_Log("Could not refresh level-selection assets for localization revision %llu",
+			        (unsigned long long)revision);
+		}
+	}
+
+	if (!level_initialized ||
+	    !build_level_screen_text(cached_language, 1, screen_heading,
+	                             sizeof(screen_heading), sector_heading,
+	                             sizeof(sector_heading), &sub_text)) {
+		return ret_val;
 	}
 
 	sc_fx_update_render(&fx_state, cur_time);
-	SDL_Rect b = sc_get_selection_title_bounds(SECTOR_1_TITLE);
+	SDL_Rect b = sc_get_selection_title_bounds(sector_heading);
 	bool     title_done =
-	    sc_typewriter_update(&title, cur_time, b, SECTOR_1_TITLE, C_SILVERGREY);
+	    sc_typewriter_update(&title, cur_time, b, sector_heading, C_SILVERGREY);
 	if (title.texture != NULL) {
 		dw_draw_texture_fit_h(b, title.texture);
 	}
 
 	if (title_done == true) {
-		static bool sub_fade_started = false;
 		if (sub_fade_started == false) {
 			sub_start_ms     = cur_time;
 			sub_fade_started = true;
@@ -446,15 +646,15 @@ int sl_select_level_sector_1(void)
 		SDL_SetTextureAlphaMod(subtitle->texture, sub_alpha);
 	}
 
-	SDL_Rect sub_box = get_sector_subtitle_box(sub_text);
+	SDL_Rect sub_box = get_sector_subtitle_box(screen_heading, sub_text);
 	dw_draw_texture_fit_h(sub_box, subtitle);
 
-	dw_draw_filled_rectangle(get_subtitle_separator(), C_SHADOWGREY,
+	dw_draw_filled_rectangle(get_subtitle_separator(screen_heading), C_SHADOWGREY,
 	                         C_SHADOWGREY);
 	sb_draw_ret_btn();
 
 	draw_sector_hover_description(levels, LV_SECTOR_1_START, &hover_state,
-	                              cur_time);
+	                              cur_time, screen_heading);
 
 	if (bt_chk_rel_iface_btn(levels[0], g_sfx_select)) {
 		ret_val      = LV_LEVEL_8;
@@ -481,18 +681,19 @@ int sl_select_level_sector_1(void)
 		ret_val      = LV_LEVEL_15;
 		change_stage = true;
 	} else if (sb_chck_rel_ret_btn() == true) {
-		for (int i = 0; i < LV_SECTOR_LV_QTY; i++) {
-			bt_destroy_iface_btn(levels[i]);
-		}
 		ret_val      = LV_SELECT_SECTOR;
 		change_stage = true;
 	}
 	if (change_stage == true) {
+		destroy_level_selection_assets(&levels, LV_SECTOR_LV_QTY,
+		                               &subtitle, &fx_state, &title,
+		                               &hover_state);
 		level_initialized = false;
-		reset_level_hover_state(&hover_state);
-		sc_fx_destroy(&fx_state);
-		sc_typewriter_free(&title);
-		tx_free_level_text_textures();
+		cached_revision = 0;
+		attempted_revision = 0;
+		cached_language = L10N_ENGLISH;
+		sub_fade_started = false;
+		sub_start_ms = 0;
 	}
 
 	return ret_val;
@@ -514,43 +715,108 @@ int sl_select_level_sector_0(void)
 	static bool          level_initialized = false;
 	static bool          player_levels[LV_LEVEL_QUANTITY];
 	static iface_btn_t **levels  = NULL;
+	static uint64_t      cached_revision;
+	static uint64_t      attempted_revision;
+	static l10n_language_t cached_language = L10N_ENGLISH;
 	int                  ret_val = LV_SECTOR_0;
 
 	static sc_fx_t         fx_state = {0};
 	static sc_typewriter_t title    = {0};
 
 	static Uint64 sub_start_ms;
+	static bool sub_fade_started;
 	static level_hover_state_t hover_state = {.previous_button_index = -1};
 	Uint64        cur_time     = SDL_GetTicks64();
+	uint64_t      revision     = l10n_revision();
 	bool          change_stage = false;
 
 	static texture_t *subtitle  = NULL;
-	char             *sub_text  = SECTOR_0 + 5;
 	Uint8             sub_alpha = 0;
+	char screen_heading[128];
+	char sector_heading[128];
+	const char *sub_text = NULL;
 
 	if (level_initialized == false) {
-		load_sector_hover_messages(0);
-		reset_level_hover_state(&hover_state);
+		if (revision == 0 || attempted_revision == revision) {
+			sb_draw_ret_btn();
+			if (sb_chck_rel_ret_btn()) {
+				attempted_revision = 0;
+				return LV_SELECT_SECTOR;
+			}
+			return ret_val;
+		}
+		attempted_revision = revision;
 		sv_load_architect(g_player, player_levels);
+		levels = calloc(LV_SECTOR_LV_QTY, sizeof(*levels));
+		bool built = levels != NULL &&
+			build_level_screen_text(l10n_current_language(), 0,
+			                        screen_heading, sizeof(screen_heading),
+			                        sector_heading, sizeof(sector_heading),
+			                        &sub_text);
+		if (built) {
+			built = create_sector_lvl_btns(levels, player_levels,
+			                               LV_SECTOR_0, screen_heading);
+		}
+		if (built) {
+			subtitle = dw_create_text_tex(sub_text, C_SILVERGREY);
+			built = subtitle != NULL;
+		}
+		if (!built) {
+			destroy_level_selection_assets(&levels, LV_SECTOR_LV_QTY,
+			                               &subtitle, &fx_state, &title,
+			                               &hover_state);
+			SDL_Log("Could not initialize level-selection assets for localization revision %llu",
+			        (unsigned long long)revision);
+			sb_draw_ret_btn();
+			if (sb_chck_rel_ret_btn()) {
+				attempted_revision = 0;
+				return LV_SELECT_SECTOR;
+			}
+			return ret_val;
+		}
+		load_sector_hover_messages(0, screen_heading);
+		reset_level_hover_state(&hover_state);
 		level_initialized = true;
-		levels            = malloc(sizeof(iface_btn_t *) * LV_SECTOR_LV_QTY);
-		create_sector_lvl_btns(levels, player_levels, LV_SECTOR_0);
-		subtitle = dw_create_text_tex(sub_text, C_SILVERGREY);
-		SDL_SetTextureAlphaMod(subtitle->texture, sub_alpha);
+		cached_revision = revision;
+		cached_language = l10n_current_language();
+		sub_fade_started = false;
+		sub_start_ms = 0;
 		sc_typewriter_reset(&title);
 		sc_fx_init(&fx_state, cur_time);
+		SDL_SetTextureAlphaMod(subtitle->texture, sub_alpha);
+	} else if (cached_revision != revision &&
+	           attempted_revision != revision) {
+		attempted_revision = revision;
+		if (revision != 0 &&
+		    refresh_level_screen_text(&title, &subtitle,
+		                              l10n_current_language(), 0,
+		                              screen_heading, sizeof(screen_heading),
+		                              sector_heading, sizeof(sector_heading),
+		                              &sub_text)) {
+			cached_revision = revision;
+			cached_language = l10n_current_language();
+		} else {
+			SDL_Log("Could not refresh level-selection assets for localization revision %llu",
+			        (unsigned long long)revision);
+		}
+	}
+
+	if (!level_initialized ||
+	    !build_level_screen_text(cached_language, 0, screen_heading,
+	                             sizeof(screen_heading), sector_heading,
+	                             sizeof(sector_heading), &sub_text)) {
+		return ret_val;
 	}
 
 	sc_fx_update_render(&fx_state, cur_time);
-	SDL_Rect b = sc_get_selection_title_bounds(SECTOR_0_TITLE);
+	SDL_Rect b = sc_get_selection_title_bounds(sector_heading);
 	bool     title_done =
-	    sc_typewriter_update(&title, cur_time, b, SECTOR_0_TITLE, C_SILVERGREY);
+	    sc_typewriter_update(&title, cur_time, b, sector_heading, C_SILVERGREY);
 	if (title.texture != NULL) {
 		dw_draw_texture_fit_h(b, title.texture);
 	}
 
 	if (title_done == true) {
-		static bool sub_fade_started = false;
 		if (sub_fade_started == false) {
 			sub_start_ms     = cur_time;
 			sub_fade_started = true;
@@ -569,14 +835,15 @@ int sl_select_level_sector_0(void)
 		SDL_SetTextureAlphaMod(subtitle->texture, sub_alpha);
 	}
 
-	SDL_Rect sub_box = get_sector_subtitle_box(sub_text);
+	SDL_Rect sub_box = get_sector_subtitle_box(screen_heading, sub_text);
 	dw_draw_texture_fit_h(sub_box, subtitle);
 
-	dw_draw_filled_rectangle(get_subtitle_separator(), C_SHADOWGREY,
+	dw_draw_filled_rectangle(get_subtitle_separator(screen_heading), C_SHADOWGREY,
 	                         C_SHADOWGREY);
 	sb_draw_ret_btn();
 
-	draw_sector_hover_description(levels, 0, &hover_state, cur_time);
+	draw_sector_hover_description(levels, 0, &hover_state, cur_time,
+	                              screen_heading);
 
 	if (bt_chk_rel_iface_btn(levels[0], g_sfx_select)) {
 		ret_val      = LV_LEVEL_0;
@@ -603,24 +870,19 @@ int sl_select_level_sector_0(void)
 		ret_val      = LV_LEVEL_7;
 		change_stage = true;
 	} else if (sb_chck_rel_ret_btn() == true) {
-		bt_destroy_iface_btn(levels[0]);
-		bt_destroy_iface_btn(levels[1]);
-		bt_destroy_iface_btn(levels[2]);
-		bt_destroy_iface_btn(levels[3]);
-		bt_destroy_iface_btn(levels[4]);
-		bt_destroy_iface_btn(levels[5]);
-		bt_destroy_iface_btn(levels[6]);
-		bt_destroy_iface_btn(levels[7]);
 		ret_val      = LV_SELECT_SECTOR;
 		change_stage = true;
 	}
 	if (change_stage == true) {
+		destroy_level_selection_assets(&levels, LV_SECTOR_LV_QTY,
+		                               &subtitle, &fx_state, &title,
+		                               &hover_state);
 		level_initialized = false;
-		reset_level_hover_state(&hover_state);
-		sc_fx_destroy(&fx_state);
-		sc_typewriter_free(&title);
-
-		tx_free_level_text_textures();
+		cached_revision = 0;
+		attempted_revision = 0;
+		cached_language = L10N_ENGLISH;
+		sub_fade_started = false;
+		sub_start_ms = 0;
 	}
 
 	return ret_val;

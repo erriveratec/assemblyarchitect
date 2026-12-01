@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdint.h>
 #include "draw_dw.h"
 #include "ui/button_bt.h"
 #include "levels_lv.h"
@@ -11,6 +12,7 @@
 #include "stage_buttons_sb.h"
 #include "stages.h"
 #include "file_fl.h"
+#include "localization_l10n.h"
 #include "ui/screens/screen_common_sc.h"
 
 
@@ -18,13 +20,14 @@ static const Uint32 P_BUTTON_H = 280;
 static const Uint32 P_BUTTON_W = 280;
 static const Uint32 P_BUTTON_Y = 405;
 
-char *SELECT_PLAYER_TEXT = "CHOOSE YOUR ARCHITECT";
-char *PLAYER_1_TEXT = "EXECUTOR X";
-char *PLAYER_2_TEXT = "OPERATIVE Y";
-char *PLAYER_3_TEXT = "HANDLER Z";
-char *P1_LORETEXT = "Cross-Branch Executor";
-char *P2_LORETEXT = "Yield-Loop Operative";
-char *P3_LORETEXT = "Zero-Flag Handler";
+static const char *const PLAYER_NAMES[] = {
+	"EXECUTOR X", "OPERATIVE Y", "HANDLER Z"
+};
+static const l10n_key_t PLAYER_LORE_KEYS[] = {
+	L10N_KEY_SCREEN_PLAYER_LORE_EXECUTOR,
+	L10N_KEY_SCREEN_PLAYER_LORE_OPERATIVE,
+	L10N_KEY_SCREEN_PLAYER_LORE_HANDLER
+};
 
 
 static const Uint32 PLAYER_BLOCK_W = 8;
@@ -36,8 +39,12 @@ static const int PLAYER_DARK_PLATE_OFFSET = 6;
 static SDL_Rect get_p1_button_box(void);
 static SDL_Rect get_p2_button_box(void);
 static SDL_Rect get_p3_button_box(void);
-static void create_player_btns(iface_btn_t **player_btns);
-static void create_player_texts(texture_t **player_text, texture_t **lore);
+static bool create_player_btns(iface_btn_t **player_btns);
+static bool create_player_names(texture_t **player_text);
+static bool create_player_lore(texture_t **lore);
+static bool refresh_player_lore(texture_t **lore, sc_typewriter_t *title);
+static void destroy_player_btns(iface_btn_t **player_btns);
+static void destroy_player_texts(texture_t **player_text, texture_t **lore);
 static void draw_player_texts(texture_t **player_text, texture_t **lore);
 static int get_player_block_size(void);
 
@@ -198,24 +205,29 @@ static void draw_player_texts(texture_t **player_text, texture_t **lore)
  * Return:
  *	void
  */
-static void create_player_btns(iface_btn_t **player_btns)
+static bool create_player_btns(iface_btn_t **player_btns)
 {
 	assert(player_btns != NULL && "The buttons pointer is NULL");
 	SDL_Rect p1_box = get_p1_button_box();
 	SDL_Rect p2_box = get_p2_button_box();
 	SDL_Rect p3_box = get_p3_button_box();
-	
-	player_btns[0] = bt_create_iface_btn(p1_box, 
-								   dw_create_text_tex(" ", C_BLACK), 
-								   true);
-	
-	player_btns[1] = bt_create_iface_btn(p2_box, 
-								   dw_create_text_tex(" ", C_BLACK), 
-								   true);
 
-	player_btns[2] = bt_create_iface_btn(p3_box, 
-								   dw_create_text_tex(" ", C_BLACK),
-								   true);
+	SDL_Rect boxes[] = {p1_box, p2_box, p3_box};
+	for (size_t index = 0; index < 3; index++) {
+		texture_t *hit_texture = dw_create_text_tex(" ", C_BLACK);
+		if (hit_texture == NULL) {
+			destroy_player_btns(player_btns);
+			return false;
+		}
+		player_btns[index] = bt_create_iface_btn(boxes[index], hit_texture,
+		                                        true);
+		if (player_btns[index] == NULL) {
+			dw_free_texture(hit_texture);
+			destroy_player_btns(player_btns);
+			return false;
+		}
+	}
+	return true;
 }
 
 /* Function: create_player_texts
@@ -229,20 +241,101 @@ static void create_player_btns(iface_btn_t **player_btns)
  * Return:
  *	void
  */
-static void create_player_texts(texture_t **player_text, texture_t **lore)
+static bool create_player_names(texture_t **player_text)
 {
 	assert(player_text != NULL && "The texture is NULL");
-	assert(lore != NULL && "The texture is NULL");
-	
-	player_text[0] = dw_create_text_tex(PLAYER_1_TEXT, C_SILVERGREY);
-	player_text[1] = dw_create_text_tex(PLAYER_2_TEXT, C_SILVERGREY);
-	player_text[2] = dw_create_text_tex(PLAYER_3_TEXT, C_SILVERGREY);
-
-	lore[0] = dw_create_text_tex(P1_LORETEXT, C_GREY);
-	lore[1] = dw_create_text_tex(P2_LORETEXT, C_GREY);
-	lore[2] = dw_create_text_tex(P3_LORETEXT, C_GREY);
+	for (size_t index = 0; index < 3; index++) {
+		player_text[index] = dw_create_text_tex(PLAYER_NAMES[index],
+		                                       C_SILVERGREY);
+		if (player_text[index] == NULL) {
+			destroy_player_texts(player_text, NULL);
+			return false;
+		}
+	}
+	return true;
 }
 
+static bool create_player_lore(texture_t **lore)
+{
+	assert(lore != NULL && "The texture is NULL");
+	for (size_t index = 0; index < 3; index++) {
+		const char *text = NULL;
+		if (!sc_lookup_text(PLAYER_LORE_KEYS[index], &text)) {
+			destroy_player_texts(NULL, lore);
+			return false;
+		}
+		lore[index] = dw_create_text_tex(text, C_GREY);
+		if (lore[index] == NULL) {
+			SDL_Log("Could not create player-selection lore texture %zu", index);
+			destroy_player_texts(NULL, lore);
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool refresh_player_lore(texture_t **lore, sc_typewriter_t *title)
+{
+	texture_t *replacement[3] = {0};
+	for (size_t index = 0; index < 3; index++) {
+		const char *text = NULL;
+		if (!sc_lookup_text(PLAYER_LORE_KEYS[index], &text)) {
+			destroy_player_texts(NULL, replacement);
+			return false;
+		}
+		replacement[index] = dw_create_text_tex(text, C_GREY);
+		if (replacement[index] == NULL) {
+			SDL_Log("Could not refresh player-selection lore texture %zu",
+			        index);
+			destroy_player_texts(NULL, replacement);
+			return false;
+		}
+	}
+
+	const char *heading = NULL;
+	if (!sc_lookup_text(L10N_KEY_SCREEN_PLAYER_HEADING, &heading) ||
+	    !sc_typewriter_refresh(title, heading, C_SILVERGREY)) {
+		destroy_player_texts(NULL, replacement);
+		SDL_Log("Could not refresh player-selection heading");
+		return false;
+	}
+
+	texture_t *previous[3];
+	for (size_t index = 0; index < 3; index++) {
+		previous[index] = lore[index];
+		lore[index] = replacement[index];
+		replacement[index] = NULL;
+	}
+	destroy_player_texts(NULL, previous);
+	return true;
+}
+
+static void destroy_player_btns(iface_btn_t **player_btns)
+{
+	if (player_btns == NULL) {
+		return;
+	}
+	for (size_t index = 0; index < 3; index++) {
+		if (player_btns[index] != NULL) {
+			bt_destroy_iface_btn(player_btns[index]);
+			player_btns[index] = NULL;
+		}
+	}
+}
+
+static void destroy_player_texts(texture_t **player_text, texture_t **lore)
+{
+	for (size_t index = 0; index < 3; index++) {
+		if (player_text != NULL && player_text[index] != NULL) {
+			dw_free_texture(player_text[index]);
+			player_text[index] = NULL;
+		}
+		if (lore != NULL && lore[index] != NULL) {
+			dw_free_texture(lore[index]);
+			lore[index] = NULL;
+		}
+	}
+}
 /* Function: get_p1_button_box
  * -----------------------------------------------------------------------------
  * Returns the box dimensions for the object.
@@ -324,6 +417,9 @@ int sp_stage_select_player(void)
     static iface_btn_t *player_btns[3];
     static texture_t *player_text[3];
     static texture_t *player_lore[3];
+	static uint64_t cached_revision;
+	static uint64_t attempted_revision;
+	static l10n_language_t cached_language = L10N_ENGLISH;
 
     int ret_val = LV_SELECT_PLAYER_SCREEN;
     bool player_chosen = false;
@@ -331,6 +427,7 @@ int sp_stage_select_player(void)
 	static sc_fx_t fx_state = {0};
     static Uint64 anim_prev_ms;
     Uint64 cur_time = SDL_GetTicks64();
+	uint64_t revision = l10n_revision();
 
     SDL_Rect p1_box = get_p1_button_box();
     SDL_Rect p2_box = get_p2_button_box();
@@ -338,13 +435,55 @@ int sp_stage_select_player(void)
 
 	static sc_typewriter_t title = {0};
     if (init == false){
-	   init = true;
+		if (revision == 0 || attempted_revision == revision) {
+			sb_draw_ret_btn();
+			if (sb_chck_rel_ret_btn()) {
+				attempted_revision = 0;
+				return LV_TITLE_SCREEN;
+			}
+			return ret_val;
+		}
+		attempted_revision = revision;
+		if (!create_player_btns(player_btns) ||
+		    !create_player_names(player_text) ||
+		    !create_player_lore(player_lore)) {
+			destroy_player_btns(player_btns);
+			destroy_player_texts(player_text, player_lore);
+			SDL_Log("Could not initialize player-selection assets for localization revision %llu",
+			        (unsigned long long)revision);
+			sb_draw_ret_btn();
+			if (sb_chck_rel_ret_btn()) {
+				attempted_revision = 0;
+				return LV_TITLE_SCREEN;
+			}
+			return ret_val;
+		}
+		init = true;
+		cached_revision = revision;
+		cached_language = l10n_current_language();
 		sc_typewriter_reset(&title);
 		sc_fx_init(&fx_state, cur_time);
-	    create_player_btns(player_btns);
-	    create_player_texts(player_text, player_lore);
-	    anim_prev_ms = cur_time;
+		anim_prev_ms = cur_time;
+    } else if (cached_revision != revision &&
+	           attempted_revision != revision) {
+		attempted_revision = revision;
+		if (refresh_player_lore(player_lore, &title)) {
+			cached_revision = revision;
+			cached_language = l10n_current_language();
+		} else {
+			SDL_Log("Could not refresh player-selection assets for localization revision %llu",
+			        (unsigned long long)revision);
+		}
    }
+
+	if (!init) {
+		sb_draw_ret_btn();
+		if (sb_chck_rel_ret_btn()) {
+			attempted_revision = 0;
+			return LV_TITLE_SCREEN;
+		}
+		return ret_val;
+	}
 
 	sc_fx_update_render(&fx_state, cur_time);
     
@@ -353,12 +492,14 @@ int sp_stage_select_player(void)
     anim_prev_ms = cur_time;
     t += dt;
  
-	SDL_Rect b = sc_get_selection_title_bounds(SELECT_PLAYER_TEXT);
-	sc_typewriter_update(&title,
-										 cur_time, 
-										 b, 
-										 SELECT_PLAYER_TEXT, 
-										 C_SILVERGREY);  
+    const char *heading = NULL;
+    if (!sc_lookup_text_for_language(cached_language,
+                                     L10N_KEY_SCREEN_PLAYER_HEADING,
+                                     &heading)) {
+        return ret_val;
+    }
+    SDL_Rect b = sc_get_selection_title_bounds(heading);
+    sc_typewriter_update(&title, cur_time, b, heading, C_SILVERGREY);
 	if (title.texture != NULL){
 		dw_draw_texture_fit_h(b, title.texture);
 	}
@@ -402,18 +543,14 @@ int sp_stage_select_player(void)
 		   clear_stage = true;
 	   }
 	   if (clear_stage == true){
-		   bt_destroy_iface_btn(player_btns[0]);
-		   bt_destroy_iface_btn(player_btns[1]);
-		   bt_destroy_iface_btn(player_btns[2]);
-		   dw_free_texture(player_text[0]);
-		   dw_free_texture(player_text[1]);
-		   dw_free_texture(player_text[2]);
-		   dw_free_texture(player_lore[0]);
-		   dw_free_texture(player_lore[1]);
-		   dw_free_texture(player_lore[2]);
+		   destroy_player_btns(player_btns);
+		   destroy_player_texts(player_text, player_lore);
 			sc_fx_destroy(&fx_state);
 			sc_typewriter_free(&title);
 		   init = false;
+		   cached_revision = 0;
+		   attempted_revision = 0;
+		   cached_language = L10N_ENGLISH;
 
 	   }
    }

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,7 +125,7 @@ static void test_english_registry_initialization(void)
 		l10n_shutdown();
 		l10n_shutdown();
 	}
-	allocations_before_failure = 1 + 2 * (L10N_KEY_COUNT - 2);
+	allocations_before_failure = 2 * (L10N_KEY_COUNT - 2) + 2;
 	assert(l10n_init(missing_two.path, spanish_same.path) == L10N_ERROR);
 	allocations_before_failure = -1;
 	assert(l10n_lookup_key(L10N_KEY_LANGUAGE_ENGLISH).status == L10N_NOT_INITIALIZED);
@@ -322,7 +323,7 @@ static void test_allocation_failures(void)
 {
 	fixture_t en = catalog_fixture("data/locales/en.cfg", NULL, "a = One\nb = Two\n");
 	fixture_t es = text_fixture("a = Uno\nb = Dos\n");
-	const long english_allocations = 1 + 2 * (L10N_KEY_COUNT + 2);
+	const long english_allocations = 2 * (L10N_KEY_COUNT + 2) + 2;
 	for (long fail = 0; fail < english_allocations; fail++) {
 		allocations_before_failure = fail;
 		assert(l10n_init(en.path, es.path) == L10N_ERROR);
@@ -488,7 +489,14 @@ static void test_typed_lookup(void)
 		"language.english", "language.spanish", "menu.escape.fullscreen",
 		"menu.escape.heading", "menu.escape.language", "menu.escape.quit",
 		"menu.escape.resume", "menu.escape.windowed", "menu.language.heading",
-		"message.ready", "navigation.back", "navigation.continue"
+		"message.ready", "navigation.back", "navigation.continue",
+		"screen.title.prompt", "screen.player.heading",
+		"screen.player.lore.executor", "screen.player.lore.operative",
+		"screen.player.lore.handler", "screen.sector.heading",
+		"screen.sector.label", "screen.sector.name.architecture",
+		"screen.sector.name.jump_flow", "screen.sector.name.computation",
+		"screen.sector.name.branching", "screen.sector.name.advanced",
+		"screen.level.heading"
 	};
 	assert(sizeof(expected) / sizeof(expected[0]) == L10N_KEY_COUNT);
 	assert(l10n_key_name((l10n_key_t)-1) == NULL);
@@ -510,6 +518,18 @@ static void test_typed_lookup(void)
 		assert(l10n_lookup_key((l10n_key_t)i).status == L10N_OK);
 	}
 	assert(strcmp(l10n_lookup_key(L10N_KEY_MENU_ESCAPE_HEADING).text, "MENÚ DE PAUSA") == 0);
+	assert(strcmp(l10n_lookup_key_for_language(
+		L10N_ENGLISH, L10N_KEY_NAVIGATION_CONTINUE).text, "Continue") == 0);
+	assert(strcmp(l10n_lookup_key_for_language(
+		L10N_SPANISH, L10N_KEY_SCREEN_SECTOR_NAME_ARCHITECTURE).text,
+		"INTRODUCCIÓN A LA ARQUITECTURA") == 0);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert(l10n_sector_name_key(0) == L10N_KEY_SCREEN_SECTOR_NAME_ARCHITECTURE);
+	assert(l10n_sector_name_key(1) == L10N_KEY_SCREEN_SECTOR_NAME_JUMP_FLOW);
+	assert(l10n_sector_name_key(2) == L10N_KEY_SCREEN_SECTOR_NAME_COMPUTATION);
+	assert(l10n_sector_name_key(3) == L10N_KEY_SCREEN_SECTOR_NAME_BRANCHING);
+	assert(l10n_sector_name_key(4) == L10N_KEY_SCREEN_SECTOR_NAME_ADVANCED);
+	assert(l10n_sector_name_key(5) == L10N_KEY_COUNT);
 	l10n_shutdown();
 
 	fixture_t en = catalog_fixture("data/locales/en.cfg", NULL, NULL);
@@ -520,6 +540,10 @@ static void test_typed_lookup(void)
 	int saved = dup(STDERR_FILENO);
 	assert(saved >= 0 && dup2(fileno(capture), STDERR_FILENO) >= 0);
 	assert(l10n_init(en.path, es.path) == L10N_OK);
+	l10n_result_t explicit_spanish = l10n_lookup_key_for_language(
+		L10N_SPANISH, L10N_KEY_MESSAGE_READY);
+	assert(explicit_spanish.status == L10N_FALLBACK);
+	assert(l10n_current_language() == L10N_ENGLISH);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	allocations_before_failure = 0;
 	l10n_result_t result = l10n_lookup_key(L10N_KEY_MESSAGE_READY);
@@ -547,6 +571,42 @@ static void test_typed_lookup(void)
 	discard(&es);
 }
 
+static void test_revision_contract(void)
+{
+	assert(l10n_revision() == 0);
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(l10n_revision() == 1);
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(l10n_revision() == 1);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(l10n_revision() == 2);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(l10n_revision() == 2);
+	assert(l10n_set_language((l10n_language_t)99) == L10N_INVALID_ARGUMENT);
+	assert(l10n_revision() == 2);
+
+	l10n_state.revision = UINT64_MAX;
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(l10n_revision() == 1);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(l10n_revision() == 2);
+	l10n_shutdown();
+	assert(l10n_revision() == 0);
+
+	assert(l10n_init("data/locales/en.cfg",
+	                 "/nonexistent/assembly-language-catalog.cfg") == L10N_OK);
+	assert(l10n_revision() == 1);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_UNAVAILABLE);
+	assert(l10n_revision() == 1);
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(l10n_revision() == 1);
+	l10n_shutdown();
+	assert(l10n_revision() == 0);
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(l10n_revision() == 1);
+	l10n_shutdown();
+}
+
 int main(void)
 {
 	test_incomplete_english_init();
@@ -555,6 +615,7 @@ int main(void)
 	test_registry_validation();
 	test_catalog_registry_cases();
 	test_typed_lookup();
+	test_revision_contract();
 	test_lifecycle_and_lookup();
 	test_parser();
 	test_parity_and_unavailable();

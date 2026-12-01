@@ -80,11 +80,14 @@ UTF8_VALIDATION_TEST_EXEC = $(TEST_BUILD_DIR)/utf8_validation_test
 UTF8_VALIDATION_TEST_SOURCE = tests/utf8_validation_test.c
 UTF8_TEXT_TEST_EXEC = $(TEST_BUILD_DIR)/utf8_text_test
 UTF8_TEXT_TEST_SOURCE = tests/utf8_text_test.c
+SECTOR_SELECTION_LAYOUT_TEST_EXEC = $(TEST_BUILD_DIR)/sector_selection_layout_test
+SECTOR_SELECTION_LAYOUT_TEST_SOURCE = tests/sector_selection_layout_test.c
 TEST_EXECS := \
 	$(UTF8_VALIDATION_TEST_EXEC) \
 	$(UTF8_TEXT_TEST_EXEC) \
 	$(LOCALIZATION_TEST_EXEC) \
 	$(ESCAPE_MENU_LOCALIZATION_TEST_EXEC) \
+	$(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
 	$(TUTORIAL_TEXT_TEST_EXEC) \
 	$(OPERAND_HIGHLIGHTS_TEST_EXEC) \
 	$(LEVEL_CONFIG_HOVER_TEST_EXEC) \
@@ -192,6 +195,7 @@ test: $(TEST_TARGETS)
 	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry
 
 .PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
+.PHONY: test-sector-selection-layout
 
 .PHONY: test-assets
 test-assets:
@@ -379,9 +383,16 @@ test-utf8-validation: | $(TEST_BUILD_DIR)
 
 test-utf8-text: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) -DTX_STYLED_TEXT_TESTING $(UTF8_TEXT_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/text_tx.c,$(TEST_SOURCES)) -o $(UTF8_TEXT_TEST_EXEC) \
+	    $(filter-out $(S_DIR)/text_tx.c $(S_DIR)/ui/screens/screen_common_sc.c,$(TEST_SOURCES)) -o $(UTF8_TEXT_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(UTF8_TEXT_TEST_EXEC)
+
+test-sector-selection-layout: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $(SECTOR_SELECTION_LAYOUT_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/ui/screens/select_sector_ss.c,$(TEST_SOURCES)) \
+	    -o $(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(SECTOR_SELECTION_LAYOUT_TEST_EXEC)
 
 ############################
 # App bundle target

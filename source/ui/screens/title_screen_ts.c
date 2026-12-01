@@ -2,6 +2,7 @@
 #include "ui/screens/title_screen_ts.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <math.h>
 #include <SDL.h>
 #include <SDL_mixer.h>
@@ -10,14 +11,14 @@
 #include "media/audio_au.h"
 #include "levels_lv.h"
 #include "draw_dw.h"
+#include "localization_l10n.h"
 #include "ui/screens/screen_common_sc.h"
 
 static const char *PATH_LOGO = "img/oms.png";
 static const char *PATH_AUDIO = "sound/intro_studio.wav";
 static const char *PATH_CHIP = "img/chip.png";
 
-char *GAME_TITLE = "ASSEMBLY ARCHITECT";
-char *PRESS_SPACE = "PRESS SPACE";
+static const char GAME_TITLE[] = "ASSEMBLY ARCHITECT";
 
 static const Uint32 CHIP_FADE_MS = 1000;   // ~1s fade
 
@@ -36,7 +37,7 @@ static const int STUDIO_SCREEN_DELAY_MS = 2500;
 
 static SDL_Rect get_game_title_img_box(void);
 static SDL_Rect get_game_title_box(const char *title);
-static SDL_Rect get_press_space_box(const char *message);
+static SDL_Rect get_press_space_box(const texture_t *texture);
 static SDL_Rect get_studio_name_box(void);
 
 /* Function: get_game_title_img_box
@@ -70,11 +71,11 @@ static SDL_Rect get_game_title_box(const char *title)
 	return box;
 }
 
-static SDL_Rect get_press_space_box(const char *message)
+static SDL_Rect get_press_space_box(const texture_t *texture)
 {
 	SDL_Rect box;
 	box.h = PRESS_SPACE_H;
-	box.w = get_text_width_fits_height(box.h, (char *)message);
+	box.w = (int)((int64_t)texture->w * box.h / texture->h);
 	box.x = (dm_get_logical_width() - box.w) / 2;
 	box.y = PRESS_SPACE_Y;
 	return box;
@@ -110,6 +111,8 @@ int ts_stage_title(const Uint8 *keystate)
 	static Uint64 chip_start_ms;
 	static texture_t *press_space = NULL;
 	static texture_t *chip = NULL;
+	static uint64_t cached_revision;
+	static uint64_t attempted_revision;
     
 	Uint8 chip_alpha = 0;              
 	static sc_fx_t fx_state = {0};
@@ -119,13 +122,35 @@ int ts_stage_title(const Uint8 *keystate)
 
 	if (init == false){
 		init = true;
-		press_space = dw_create_text_tex(PRESS_SPACE, C_SILVERGREY);
 		chip = dw_load_texture(PATH_CHIP);
 		start_time = cur_time;
 		sc_typewriter_reset(&title);
 		sc_fx_init(&fx_state, cur_time);
-		SDL_SetTextureColorMod(chip->texture, 192, 192, 192);
-		SDL_SetTextureAlphaMod(chip->texture, chip_alpha);
+		if (chip != NULL) {
+			SDL_SetTextureColorMod(chip->texture, 192, 192, 192);
+			SDL_SetTextureAlphaMod(chip->texture, chip_alpha);
+		} else {
+			SDL_Log("Could not load title-screen chip texture");
+		}
+	}
+
+	uint64_t revision = l10n_revision();
+	if (revision != 0 && cached_revision != revision &&
+	    attempted_revision != revision) {
+		attempted_revision = revision;
+		const char *prompt = NULL;
+		texture_t *replacement = NULL;
+		if (sc_lookup_text(L10N_KEY_SCREEN_TITLE_PROMPT, &prompt)) {
+			replacement = dw_create_text_tex(prompt, C_SILVERGREY);
+		}
+		if (replacement != NULL) {
+			dw_free_texture(press_space);
+			press_space = replacement;
+			cached_revision = revision;
+		} else {
+			SDL_Log("Could not refresh title-screen prompt for localization revision %llu",
+			        (unsigned long long)revision);
+		}
 	}
 	
 	sc_fx_update_render(&fx_state, cur_time);
@@ -155,7 +180,9 @@ int ts_stage_title(const Uint8 *keystate)
             float pulse = sinf((cur_time - chip_start_ms) * 
 						  (2.0f * (float)M_PI / 2000.0f));
             chip_scale = 1.0f + 0.02f * pulse;
-			SDL_SetTextureAlphaMod(chip->texture, chip_alpha);
+			if (chip != NULL) {
+				SDL_SetTextureAlphaMod(chip->texture, chip_alpha);
+			}
         }
 
 	if (title.texture != NULL){
@@ -167,14 +194,20 @@ int ts_stage_title(const Uint8 *keystate)
     float blink_alpha_f = (blink_phase < 0.5f) ? (blink_phase * 2.0f)  
 						: ((1.0f - blink_phase) * 2.0f);
     Uint8 press_alpha = (Uint8)(blink_alpha_f * 255.0f);
-	SDL_SetTextureAlphaMod(press_space->texture, press_alpha);
+	if (press_space != NULL) {
+		SDL_SetTextureAlphaMod(press_space->texture, press_alpha);
+	}
 
-	SDL_Rect img =  get_game_title_img_box();
-	img = ax_scale_rect_proportion(img, chip_scale);
-	dw_draw_texture_fit_h(img, chip);
+	if (chip != NULL) {
+		SDL_Rect img =  get_game_title_img_box();
+		img = ax_scale_rect_proportion(img, chip_scale);
+		dw_draw_texture_fit_h(img, chip);
+	}
 
-	SDL_Rect s = get_press_space_box(PRESS_SPACE);
-	dw_draw_texture_fit_h(s, press_space);
+	if (press_space != NULL) {
+		SDL_Rect s = get_press_space_box(press_space);
+		dw_draw_texture_fit_h(s, press_space);
+	}
 
 	if (keystate[SDL_SCANCODE_SPACE]){
 		sc_fx_destroy(&fx_state);
@@ -183,6 +216,10 @@ int ts_stage_title(const Uint8 *keystate)
 		chip_start_ms = 0;
 		dw_free_texture(press_space);
 		dw_free_texture(chip);
+		press_space = NULL;
+		chip = NULL;
+		cached_revision = 0;
+		attempted_revision = 0;
 		ret_val = LV_SELECT_PLAYER_SCREEN;
 	} else {
 		ret_val = LV_TITLE_SCREEN;

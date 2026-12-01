@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 
 typedef enum l10n_language_t {
@@ -23,6 +24,19 @@ typedef enum l10n_key_t {
 	L10N_KEY_MESSAGE_READY,
 	L10N_KEY_NAVIGATION_BACK,
 	L10N_KEY_NAVIGATION_CONTINUE,
+	L10N_KEY_SCREEN_TITLE_PROMPT,
+	L10N_KEY_SCREEN_PLAYER_HEADING,
+	L10N_KEY_SCREEN_PLAYER_LORE_EXECUTOR,
+	L10N_KEY_SCREEN_PLAYER_LORE_OPERATIVE,
+	L10N_KEY_SCREEN_PLAYER_LORE_HANDLER,
+	L10N_KEY_SCREEN_SECTOR_HEADING,
+	L10N_KEY_SCREEN_SECTOR_LABEL,
+	L10N_KEY_SCREEN_SECTOR_NAME_ARCHITECTURE,
+	L10N_KEY_SCREEN_SECTOR_NAME_JUMP_FLOW,
+	L10N_KEY_SCREEN_SECTOR_NAME_COMPUTATION,
+	L10N_KEY_SCREEN_SECTOR_NAME_BRANCHING,
+	L10N_KEY_SCREEN_SECTOR_NAME_ADVANCED,
+	L10N_KEY_SCREEN_LEVEL_HEADING,
 	L10N_KEY_COUNT
 } l10n_key_t;
 
@@ -52,6 +66,18 @@ const char *l10n_language_code(l10n_language_t language);
 bool l10n_language_from_code(const char *code, l10n_language_t *language);
 l10n_language_t l10n_current_language(void);
 l10n_status_t l10n_set_language(l10n_language_t language);
+/* Changes after each successful change to a different active language.
+ * Starts at 1 after init, wraps from UINT64_MAX to 1, and resets on shutdown.
+ * Consumers compare for equality and do not depend on consecutive values. */
+uint64_t l10n_revision(void);
+
+/* Resolves a registered key using an explicit language without changing the
+ * active language. Useful when staging language-dependent UI transactionally. */
+l10n_result_t l10n_lookup_key_for_language(l10n_language_t language,
+                                           l10n_key_t key);
+
+/* Maps stable sector IDs 0-4 to their shared localized display-name keys. */
+l10n_key_t l10n_sector_name_key(unsigned int sector_id);
 
 /* Registered key names have static lifetime; invalid identifiers return NULL. */
 const char *l10n_key_name(l10n_key_t key);

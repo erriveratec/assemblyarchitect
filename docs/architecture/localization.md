@@ -12,6 +12,12 @@ English keys are allowed at runtime. Reinitialization is rejected until shutdown
 Shutdown releases catalog storage and warning identities, and is repeatable.
 Catalog pointers returned by lookup are borrowed until shutdown; failure
 placeholders have static lifetime. No UI, save, or SDL resources are owned here.
+The read-only language revision starts at 1 after successful initialization,
+changes only when a different available language is selected, wraps from
+`UINT64_MAX` to 1, and resets to 0 at shutdown. Cached UI compares revisions for
+equality. Explicit-language typed lookup lets owners stage replacement assets
+without changing the active language; it reports lookup diagnostics against
+the requested language.
 
 The immutable registry in `localization_l10n` is the source of truth for
 required code-owned keys. Its typed identifiers map to stable catalog names,
@@ -73,5 +79,20 @@ view. Language selection stages the localized language view before committing
 the new localization state; failure restores the previous language and assets.
 The main view is built transactionally when Back is selected, so it reflects
 the current fullscreen state without prebuilding hidden assets. Interface
-buttons own their label textures. Other cached screens are not automatically
-refreshed.
+buttons own their label textures.
+
+The title prompt, player-selection heading and lore, sector-selection heading
+and names, and the implemented level-selection screens cache their localized
+assets by revision and refresh them through their owning screen. Replacement
+assets are staged before the cached assets are replaced; the screens retain
+their in-progress typewriter state, and selection buttons retain their
+enabled/hover/animation state. Typewriter refresh preserves the visible
+UTF-8-code-point prefix, timing, and completion state. Player codenames,
+`ASSEMBLY ARCHITECT` branding, and the existing visible `SECTOR [nn]`
+level-screen heading remain unchanged. `SELECT LEVEL` is localized for level
+screen layout but is not a displayed label. The sector-selection list is
+centered as one envelope using its widest localized label; each button retains
+its natural width and shares the same left edge, independently of heading
+width. Its existing title-tied separator geometry remains unchanged. Only level
+sectors 0 and 1 are currently implemented. Other cached screens are not
+automatically refreshed.

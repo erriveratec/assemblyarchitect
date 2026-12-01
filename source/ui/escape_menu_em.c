@@ -100,9 +100,10 @@ static SDL_Rect em_button_rect(EscapeMenuView view, size_t index)
 	return rect;
 }
 
-static bool em_lookup_text(l10n_key_t key, const char **text)
+static bool em_lookup_text(l10n_language_t language, l10n_key_t key,
+	                       const char **text)
 {
-	l10n_result_t result = l10n_lookup_key(key);
+	l10n_result_t result = l10n_lookup_key_for_language(language, key);
 	if ((result.status != L10N_OK && result.status != L10N_FALLBACK) ||
 	    result.text == NULL || result.text[0] == '\0') {
 		SDL_Log("Could not resolve escape menu localization key '%s'",
@@ -193,13 +194,14 @@ static void em_destroy_assets(em_assets_t *assets)
 	memset(assets, 0, sizeof(*assets));
 }
 
-static bool em_build_assets(EscapeMenuView view, em_assets_t *assets)
+static bool em_build_assets(EscapeMenuView view, l10n_language_t language,
+	                        em_assets_t *assets)
 {
 	size_t count = em_button_count(view);
 	l10n_key_t heading_key = em_heading_key(view);
 	const char *heading = NULL;
 	if (count == 0 || heading_key == L10N_KEY_COUNT ||
-	    !em_lookup_text(heading_key, &heading)) {
+	    !em_lookup_text(language, heading_key, &heading)) {
 		return false;
 	}
 
@@ -209,11 +211,11 @@ static bool em_build_assets(EscapeMenuView view, em_assets_t *assets)
 		return false;
 	}
 
-	l10n_language_t current_language = l10n_current_language();
 	for (size_t index = 0; index < count; index++) {
 		l10n_key_t key = em_button_key(view, index);
 		const char *text = NULL;
-		if (key == L10N_KEY_COUNT || !em_lookup_text(key, &text)) {
+		if (key == L10N_KEY_COUNT ||
+		    !em_lookup_text(language, key, &text)) {
 			return false;
 		}
 
@@ -224,8 +226,8 @@ static bool em_build_assets(EscapeMenuView view, em_assets_t *assets)
 		}
 		bool enabled = previous != NULL ? previous->enabled : true;
 		if (view == ESC_MENU_VIEW_LANGUAGE && index < 2) {
-			enabled = (index == 0 && current_language != L10N_ENGLISH) ||
-			          (index == 1 && current_language != L10N_SPANISH);
+			enabled = (index == 0 && language != L10N_ENGLISH) ||
+			          (index == 1 && language != L10N_SPANISH);
 		}
 		SDL_Rect rect = previous != NULL ? previous->r :
 			em_button_rect(view, index);
@@ -258,7 +260,7 @@ static bool em_change_view(EscapeMenuView view)
 	}
 
 	em_assets_t assets = {0};
-	if (!em_build_assets(view, &assets)) {
+	if (!em_build_assets(view, l10n_current_language(), &assets)) {
 		em_destroy_assets(&assets);
 		return false;
 	}
@@ -275,7 +277,8 @@ static bool em_apply_language(l10n_language_t language)
 		return false;
 	}
 
-	l10n_result_t availability = l10n_lookup_key(L10N_KEY_LANGUAGE_ENGLISH);
+	l10n_result_t availability =
+		l10n_lookup_key_for_language(language, L10N_KEY_LANGUAGE_ENGLISH);
 	if ((availability.status != L10N_OK &&
 	     availability.status != L10N_FALLBACK) ||
 	    availability.text == NULL) {
@@ -292,18 +295,16 @@ static bool em_apply_language(l10n_language_t language)
 		return true;
 	}
 
+	em_assets_t assets = {0};
+	if (!em_build_assets(ESC_MENU_VIEW_LANGUAGE, language, &assets)) {
+		em_destroy_assets(&assets);
+		return false;
+	}
+
 	l10n_status_t status = l10n_set_language(language);
 	if (status != L10N_OK) {
 		SDL_Log("Could not select escape menu language '%s'",
 		        l10n_language_code(language));
-		return false;
-	}
-
-	em_assets_t assets = {0};
-	if (!em_build_assets(ESC_MENU_VIEW_LANGUAGE, &assets)) {
-		if (l10n_set_language(previous_language) != L10N_OK) {
-			SDL_Log("Could not restore escape menu language after asset failure");
-		}
 		em_destroy_assets(&assets);
 		return false;
 	}
@@ -388,7 +389,7 @@ bool em_init_escape_menu(void)
 	EscapeMenuView view = g_escape_menu_state.initialized ?
 		g_escape_menu_state.view : ESC_MENU_VIEW_MAIN;
 	em_assets_t assets = {0};
-	if (!em_build_assets(view, &assets)) {
+	if (!em_build_assets(view, l10n_current_language(), &assets)) {
 		em_destroy_assets(&assets);
 		return false;
 	}
@@ -403,7 +404,8 @@ bool em_refresh_escape_menu_text(void)
 	}
 
 	em_assets_t assets = {0};
-	if (!em_build_assets(g_escape_menu_state.view, &assets)) {
+	if (!em_build_assets(g_escape_menu_state.view, l10n_current_language(),
+	                     &assets)) {
 		em_destroy_assets(&assets);
 		return false;
 	}
