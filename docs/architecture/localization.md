@@ -118,3 +118,43 @@ objects own their label textures; the run-result owner owns the headings and
 styled message objects. An open result becomes current-language before it is
 next drawn visibly, while a closed result uses the current language when next
 presented.
+
+Operand feedback remains data-owned player-facing prose in complete English
+and Spanish CFG files (`data/operand_feedback.cfg` and
+`data/operand_feedback_es.cfg`). This bounded stage uses complete files rather
+than introducing a second text-only parser; `operand_feedback_of` strictly
+validates their section and diagnostic order, complete four-diagnostic
+coverage, fallback identity, box/header/dismissal metadata, authored warning
+and directive roles, protected architecture terms, and byte-identical ordered
+syntax examples before either locale can be published. This parity requirement
+is the guard against duplicated behavior metadata drifting. The technical
+header identity remains `instruction_feedback`; its rendered label is a
+code-owned typed localization key. Generic `operand` is natural-language
+pedagogy and is translated as Spanish `operando`. Natural-language
+architecture terms are translated in Spanish prose (`Register` to `Registro`,
+while the complete names `Input Buffer [ib]` and `Output Buffer [ob]` remain
+unchanged). Executable identifiers such as `rax`, buffer operands, mnemonics,
+and syntax remain exact.
+
+The Instruction Feedback UI owns the active repository, prebuilt styled
+messages, and localized heading texture. It requires initialized localization,
+loads both CFGs via resource paths, validates and lays out the selected language
+before committing initialization or a revision refresh, and preserves the
+active diagnostic by stable ID across swaps. The owner checks revision during
+active update/draw and before opening a message, so language changes are
+rendered before the next visible modal frame without per-frame file I/O.
+Failed refresh keeps the previous coherent state and records the failed
+revision; the next revision or explicit new presentation may retry. A closed
+modal builds the current language on its next presentation. Teardown runs before
+localization shutdown.
+
+The shared text owner (`text_tx`) owns global bottom-message textures.
+`TX_MSG_CLICKANY` resolves the typed `message.click_anywhere` key and caches
+its texture against the committed localization revision. A changed revision
+stages a replacement before swapping; failure retains the previous texture and
+does not retry every frame. A later revision or explicit global-message
+reinitialization can retry. During an Instruction Feedback refresh, its owner
+stages the new body and heading first, asks `text_tx` to commit the hint, and
+only then swaps the modal assets. A failed hint refresh therefore keeps the
+previous modal and hint language together. The other global bottom messages
+remain unchanged.

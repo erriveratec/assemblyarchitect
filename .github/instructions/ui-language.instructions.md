@@ -83,6 +83,10 @@ Preserve exact architectural identifiers. Examples include `MOV`, `ADD`, `SUB`, 
 
 Do not title-case, pluralize, translate, or rewrite architectural identifiers. Do not replace `[ib]` with `[IB]` or `rax` with `RAX` unless the simulated architecture is intentionally changed across the entire game.
 
+Natural-language architecture categories such as `Register` are prose, not
+executable identifiers, and may be translated in localized text. Preserve
+actual identifiers such as `rax`, buffer operands, mnemonics, and exact syntax.
+
 ### Tone and Interaction Language
 
 Use concise, neutral, firmware-style language. Describe machine conditions, architectural effects, required operations, constraints, and observable results. Avoid motivational language, personal blame, conversational filler, and unnecessary direct address.

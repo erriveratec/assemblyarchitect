@@ -89,6 +89,9 @@ makefile = File.read('Makefile')
 require_check(makefile.include?('DATA_DIRS = sound fonts data img') &&
               makefile.include?('cp -R $$dir $(APP_RESOURCES)/'),
               'App bundle must package the fonts resource directory')
+%w[data/operand_feedback.cfg data/operand_feedback_es.cfg].each do |path|
+  require_check(File.file?(path), "Missing operand-feedback locale file #{path}")
+end
 visual_baseline_policy = File.read('docs/governance/visual-baseline-policy.md')
 require_check(visual_baseline_policy.match?(/PxPlus\s+IBM VGA 8x16/) &&
               !visual_baseline_policy.include?('DOSVGA437'),

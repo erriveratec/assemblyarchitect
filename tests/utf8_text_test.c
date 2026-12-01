@@ -27,6 +27,7 @@ static int test_size_utf8(TTF_Font *font, const char *text, int *width,
                           int *height);
 static int test_play_channel(int channel, Mix_Chunk *chunk, int loops);
 static void *test_malloc(size_t size);
+static void test_global_message_localization(void);
 
 #define dw_create_text_tex test_create_text_tex
 #define TTF_SizeUTF8 test_size_utf8
@@ -320,6 +321,84 @@ static void test_inverted_punctuation_glyphs(void)
 	}
 }
 
+static void test_global_message_localization(void)
+{
+	tx_text_box_options_t options = {
+		.position = TX_CENTER_BOX,
+		.large_box = true,
+		.large_text = false
+	};
+	tx_init_global_msgs();
+	assert(g_gbl_msgs != NULL);
+	texture_array_t *english = g_gbl_msgs[TX_MSG_CLICKANY];
+	SDL_Rect english_bounds;
+	SDL_Rect content;
+	assert(english != NULL);
+	assert(tx_get_bottom_msg_bounds(
+		&options, TX_MSG_CLICKANY, &english_bounds));
+	assert(tx_get_text_box_rects(&options, NULL, &content, NULL));
+	assert(english_bounds.w > 0 && english_bounds.w <= content.w);
+	tx_bottom_msg(&options, TX_MSG_CLICKANY);
+	assert(g_gbl_msgs[TX_MSG_CLICKANY] == english);
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	SDL_Rect spanish_bounds;
+	assert(tx_get_bottom_msg_bounds(
+		&options, TX_MSG_CLICKANY, &spanish_bounds));
+	texture_array_t *spanish = g_gbl_msgs[TX_MSG_CLICKANY];
+	assert(spanish != NULL && spanish != english);
+	assert(spanish_bounds.w > english_bounds.w);
+	assert(spanish_bounds.w <= content.w);
+	tx_bottom_msg(&options, TX_MSG_CLICKANY);
+	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
+	tx_init_global_msgs();
+	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
+
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	uint64_t failed_revision = l10n_revision();
+	SDL_Renderer *renderer = g_renderer;
+	g_renderer = NULL;
+	SDL_Rect retained_bounds;
+	assert(tx_get_bottom_msg_bounds(
+		&options, TX_MSG_CLICKANY, &retained_bounds));
+	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
+	assert(retained_bounds.w == spanish_bounds.w);
+	assert(g_click_any_failed_revision == failed_revision);
+	assert(tx_get_bottom_msg_bounds(
+		&options, TX_MSG_CLICKANY, &retained_bounds));
+	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
+	assert(g_click_any_failed_revision == failed_revision);
+	g_renderer = renderer;
+
+	assert(tx_get_bottom_msg_bounds(
+		&options, TX_MSG_CLICKANY, &retained_bounds));
+	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
+	tx_init_global_msgs();
+	assert(g_click_any_revision == failed_revision);
+	assert(g_click_any_failed_revision == 0);
+	english = g_gbl_msgs[TX_MSG_CLICKANY];
+	assert(english != NULL && english != spanish);
+	assert(tx_get_bottom_msg_bounds(
+		&options, TX_MSG_CLICKANY, &english_bounds));
+	assert(english_bounds.w < spanish_bounds.w);
+	uint64_t english_revision = l10n_revision();
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(l10n_revision() == english_revision);
+	tx_bottom_msg(&options, TX_MSG_CLICKANY);
+	assert(g_gbl_msgs[TX_MSG_CLICKANY] == english);
+
+	tx_destroy_global_msgs();
+	assert(g_gbl_msgs == NULL);
+	assert(g_click_any_revision == 0);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	tx_init_global_msgs();
+	assert(g_gbl_msgs != NULL);
+	assert(tx_get_bottom_msg_bounds(
+		&options, TX_MSG_CLICKANY, &spanish_bounds));
+	assert(spanish_bounds.w > english_bounds.w);
+	tx_destroy_global_msgs();
+}
+
 static void test_catalog_utf8_bytes_reach_renderer(void)
 {
 	static const struct {
@@ -327,6 +406,8 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		const char *expected;
 	} samples[] = {
 		{L10N_KEY_MENU_ESCAPE_HEADING, "MEN\xC3\x9A DE PAUSA"},
+		{L10N_KEY_MESSAGE_CLICK_ANYWHERE,
+		 "HAZ CLIC EN CUALQUIER LUGAR"},
 		{L10N_KEY_LANGUAGE_ENGLISH, "INGL\xC3\x89S"},
 		{L10N_KEY_LANGUAGE_SPANISH, "ESPA\xC3\x91OL"},
 		{L10N_KEY_NAVIGATION_BACK, "ATR\xC3\x81S"},
@@ -443,6 +524,7 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
 	assert(rr_initialize());
 	rr_destroy();
+	test_global_message_localization();
 	l10n_shutdown();
 }
 

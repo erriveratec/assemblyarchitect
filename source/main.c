@@ -61,7 +61,12 @@ static bool initialize_game_assets(void)
 	}
 	cw_init_code_window_texture();
 	im_init_imm_assets();
-	if (!ifb_init("data/operand_feedback.cfg")) {
+	char feedback_english_path[512], feedback_spanish_path[512];
+	ax_get_resource_path(feedback_english_path, sizeof(feedback_english_path),
+	                     "data/operand_feedback.cfg");
+	ax_get_resource_path(feedback_spanish_path, sizeof(feedback_spanish_path),
+	                     "data/operand_feedback_es.cfg");
+	if (!ifb_init(feedback_english_path, feedback_spanish_path)) {
 		return false;
 	}
 	return true;
@@ -91,6 +96,7 @@ int main(int argc, char *args[])
 	load_media();
 	sv_save_init_default();
 	if (!initialize_game_assets()) {
+		ifb_destroy();
 		rm_destroy_rst_menu();
 		em_destroy_escape_menu();
 		l10n_shutdown();

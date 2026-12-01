@@ -24,6 +24,7 @@
 #include "tutorial_tr_internal.h"
 #include "gameplay/operand_feedback_of.h"
 #include "ui/instruction_feedback_if.h"
+#include "localization_l10n.h"
 #include "test_production_font.h"
 
 #define g_challenge_text cw_get_challenge_text_for_testing()
@@ -1099,6 +1100,7 @@ static void test_execution_control_highlights(void)
 
 static void test_operand_feedback_styled_layout(void)
 {
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
 	tx_init_global_msgs();
 	texture_t *legacy_instruction_header = tx_get_header_texture(TX_INS);
 	texture_t *feedback_header = tx_get_header_texture(TX_INS_FEEDBACK);
@@ -1129,11 +1131,20 @@ static void test_operand_feedback_styled_layout(void)
 	tr_render_step("legacy_instruction");
 	tr_clear();
 
-	char error[512];
-	of_repository_t *repository = of_load_file(
-		"data/operand_feedback.cfg", error, sizeof(error));
-	assert(repository != NULL && error[0] == '\0');
-	for (size_t index = 0; index < of_definition_count(repository); index++) {
+	static const char *feedback_paths[] = {
+		"data/operand_feedback.cfg",
+		"data/operand_feedback_es.cfg"
+	};
+	SDL_Rect initial_english_hint_bounds = {0};
+	for (size_t locale = 0;
+	     locale < sizeof(feedback_paths) / sizeof(feedback_paths[0]); locale++) {
+		assert(l10n_set_language(
+			locale == 0 ? L10N_ENGLISH : L10N_SPANISH) == L10N_OK);
+		char error[512];
+		of_repository_t *repository = of_load_file(
+			feedback_paths[locale], error, sizeof(error));
+		assert(repository != NULL && error[0] == '\0');
+		for (size_t index = 0; index < of_definition_count(repository); index++) {
 		const of_definition_t *definition = of_definition_at(repository, index);
 		assert(definition != NULL);
 		tx_text_box_options_t options = {
@@ -1176,10 +1187,29 @@ static void test_operand_feedback_styled_layout(void)
 		assert(message != NULL);
 		assert(!layout.overflowed);
 		assert(layout.overflow_rows == 0);
+		if (layout.required_rows > 7) {
+			fprintf(stderr, "feedback layout locale %zu diagnostic %d: %d rows\n",
+			        locale, definition->diagnostic_id, layout.required_rows);
+			for (int row = 0; row < message->row_count; row++) {
+				fprintf(stderr, "  %s\n", message->rows[row].test_text);
+			}
+		}
 		assert(layout.required_rows <= 7);
 		SDL_Rect hint_bounds;
 		assert(tx_get_bottom_msg_bounds(
 			&options, TX_MSG_CLICKANY, &hint_bounds));
+		l10n_result_t hint = l10n_lookup_key(
+			L10N_KEY_MESSAGE_CLICK_ANYWHERE);
+		assert(hint.status == L10N_OK);
+		assert(strcmp(hint.text, locale == 0 ? "CLICK ANYWHERE" :
+		              "HAZ CLIC EN CUALQUIER LUGAR") == 0);
+		assert(hint_bounds.w <= content.w);
+		assert(hint_bounds.h <= text_height);
+		if (locale == 0) initial_english_hint_bounds = hint_bounds;
+		else {
+			assert(hint_bounds.y == initial_english_hint_bounds.y);
+			assert(hint_bounds.h == initial_english_hint_bounds.h);
+		}
 		int body_bottom = content.y +
 			(content.h - message->row_count * text_height) / 2 +
 			message->row_count * text_height;
@@ -1187,27 +1217,51 @@ static void test_operand_feedback_styled_layout(void)
 		char reconstructed[2048];
 		assert(reconstruct_styled_rows(message, reconstructed,
 		                               sizeof(reconstructed)));
+		assert(strstr(reconstructed, "@warning") == NULL);
+		assert(strstr(reconstructed, "@directive") == NULL);
+		assert(strstr(reconstructed, "@syntax") == NULL);
 		const char *expected_warning = NULL;
 		switch (definition->diagnostic_id) {
 		case CE_OPERAND_FEEDBACK_MOV_OUTPUT_BUFFER_AS_SOURCE:
-			expected_warning = "INVALID SOURCE OPERAND";
-			assert(strstr(reconstructed, "write-only") != NULL);
+			expected_warning = locale == 0 ? "INVALID SOURCE OPERAND" :
+				"OPERANDO DE ORIGEN INVÁLIDO";
+			assert(strstr(reconstructed, locale == 0 ? "cannot provide a source value" :
+			               "solo escritura") != NULL);
+			assert(strstr(reconstructed, locale == 0 ?
+			               "To write rax to [ob]:" :
+			               "Para escribir rax en [ob]:") != NULL);
 			assert(strstr(reconstructed, "MOV [ob], rax") != NULL);
 			break;
 		case CE_OPERAND_FEEDBACK_MOV_INPUT_BUFFER_AS_DESTINATION:
-			expected_warning = "INVALID DESTINATION OPERAND";
-			assert(strstr(reconstructed, "read-only") != NULL);
+			expected_warning = locale == 0 ? "INVALID DESTINATION OPERAND" :
+				"OPERANDO DE DESTINO INVÁLIDO";
+			assert(strstr(reconstructed, locale == 0 ? "cannot receive a destination value" :
+			               "solo lectura") != NULL);
+			assert(strstr(reconstructed, locale == 0 ?
+			               "Read [ib] into a Register:" :
+			               "Carga [ib] en un Registro:") != NULL);
 			assert(strstr(reconstructed, "MOV rax, [ib]") != NULL);
 			break;
 		case CE_OPERAND_FEEDBACK_MOV_BUFFER_TO_BUFFER:
-			expected_warning = "DIRECT BUFFER MOV NOT ALLOWED";
-			assert(strstr(reconstructed, "transfer [ib] to [ob]") != NULL);
+			expected_warning = locale == 0 ? "COMBINATION NOT ALLOWED" :
+				"COMBINACIÓN NO PERMITIDA";
+			assert(strstr(reconstructed, locale == 0 ? "cannot copy directly between buffers" :
+			               "no puede copiar directamente entre buffers") != NULL);
+			assert(strstr(reconstructed, locale == 0 ?
+			               "Move through a Register:" :
+			               "Mueve el valor mediante un Registro:") != NULL);
 			assert(strstr(reconstructed, "MOV rax, [ib]") != NULL);
 			assert(strstr(reconstructed, "MOV [ob], rax") != NULL);
 			break;
 		case CE_OPERAND_FEEDBACK_INCOMPATIBLE_OPERAND_GENERIC:
-			expected_warning = "OPERAND COMBINATION NOT ALLOWED";
-			assert(strstr(reconstructed, "selected position") != NULL);
+			expected_warning = locale == 0 ?
+				"OPERAND COMBINATION NOT ALLOWED" :
+				"COMBINACIÓN DE OPERANDOS NO PERMITIDA";
+			assert(strstr(reconstructed, locale == 0 ?
+			               "selected position" : "posición seleccionada") != NULL);
+			assert(strstr(reconstructed, locale == 0 ?
+			               "Select a compatible operand." :
+			               "Selecciona un operando compatible.") != NULL);
 			break;
 		default:
 			assert(false);
@@ -1248,6 +1302,8 @@ static void test_operand_feedback_styled_layout(void)
 		tx_bottom_msg(&options, TX_MSG_CLICKANY);
 		assert(definition->header == TX_INS_FEEDBACK);
 		tx_free_styled_text(message);
+		}
+		of_destroy(repository);
 	}
 	SDL_Rect large_box = dw_get_iface_big_center_box();
 	SDL_Rect header_box = dw_get_iface_header_box(large_box);
@@ -1270,10 +1326,59 @@ static void test_operand_feedback_styled_layout(void)
 	tx_destroy_global_msgs();
 	tx_init_global_msgs();
 	assert(tx_get_header_texture(TX_INS_FEEDBACK) != NULL);
-	tx_destroy_global_msgs();
-	assert(ifb_init("data/operand_feedback.cfg"));
+	SDL_Rect feedback_box = dw_get_iface_big_center_box();
+	SDL_Rect localized_header_box = dw_get_iface_header_box(feedback_box);
+	int localized_header_height = dw_get_h_iface_header_txt();
+	for (l10n_language_t language = L10N_ENGLISH;
+	     language <= L10N_SPANISH; language++) {
+		l10n_result_t label = l10n_lookup_key_for_language(
+			language, L10N_KEY_DIALOG_INSTRUCTION_FEEDBACK_HEADING);
+		assert(label.status == L10N_OK && label.text != NULL);
+		texture_t *localized_header = dw_create_text_tex(label.text, C_GREY);
+		assert(localized_header != NULL);
+		int localized_width = ax_get_texture_w_fit_h(
+			localized_header_height, localized_header);
+		assert(localized_width > 0 && localized_width <= localized_header_box.w);
+		dw_draw_iface_box(feedback_box, localized_header);
+		dw_free_texture(localized_header);
+	}
+	assert(ifb_init("data/operand_feedback.cfg",
+	                "data/operand_feedback_es.cfg"));
+	ce_diagnostic_t diagnostic = {
+		.result = CE_INCOMPATIBLE_OPERAND,
+		.feedback_id =
+			CE_OPERAND_FEEDBACK_MOV_INPUT_BUFFER_AS_DESTINATION
+	};
+	assert(ifb_open(&diagnostic));
+	assert(ifb_is_active());
+	ifb_draw();
+	tx_text_box_options_t feedback_options = {
+		.position = TX_CENTER_BOX,
+		.large_box = true,
+		.large_text = false
+	};
+	SDL_Rect spanish_hint_bounds;
+	assert(tx_get_bottom_msg_bounds(
+		&feedback_options, TX_MSG_CLICKANY, &spanish_hint_bounds));
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(!ifb_update(false));
+	assert(ifb_is_active());
+	ifb_draw();
+	SDL_Rect english_hint_bounds;
+	assert(tx_get_bottom_msg_bounds(
+		&feedback_options, TX_MSG_CLICKANY, &english_hint_bounds));
+	assert(english_hint_bounds.w < spanish_hint_bounds.w);
+	assert(ifb_is_active());
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(!ifb_update(false));
+	assert(ifb_is_active());
+	ifb_draw();
+	assert(tx_get_bottom_msg_bounds(
+		&feedback_options, TX_MSG_CLICKANY, &spanish_hint_bounds));
+	assert(ifb_is_active());
 	ifb_destroy();
-	of_destroy(repository);
+	tx_destroy_global_msgs();
+	l10n_shutdown();
 }
 
 int main(void)

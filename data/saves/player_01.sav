@@ -70,7 +70,9 @@ code_end
 unlocked = true
 code_begin
 MOV rax, [ib]
+line 02
 MOV [ob], rax
+JMP 01
 code_end
 
 [level 09]

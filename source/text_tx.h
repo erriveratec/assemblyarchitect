@@ -77,7 +77,12 @@ bool tx_get_text_box_rects(const tx_text_box_options_t *options,
 						   SDL_Rect *box, SDL_Rect *content,
 						   int *text_height);
 
+/* Initializes the shared messages and refreshes the localized dismissal hint
+ * when the committed localization revision changes. */
 void tx_init_global_msgs(void);
+/* Stages and commits the localized shared-message set for the active revision.
+ * A true retry flag permits one explicit retry of a previously failed revision. */
+bool tx_refresh_global_msgs(bool retry_failed_revision);
 /* Frees shared dismissal-message and header textures; safe to call repeatedly. */
 void tx_destroy_global_msgs(void);
 void tx_text_box(int pos, int msg_id, int header);
@@ -147,6 +152,10 @@ void tx_draw_styled_text_pulsed(SDL_Rect content, int text_height,
 
 void tx_draw_styled_text_box_message(const tx_text_box_options_t *options,
 									const tx_styled_text_t *message, int header);
+/* Uses a caller-owned header texture while preserving the same box layout. */
+void tx_draw_styled_text_box_message_with_header(
+	const tx_text_box_options_t *options, const tx_styled_text_t *message,
+	texture_t *header);
 /* NULL-safe; releases every fragment texture and the owned row storage. */
 void tx_free_styled_text(tx_styled_text_t *message);
 /* Applies a render alpha modifier to every owned fragment texture. */

@@ -378,7 +378,10 @@ test-escape-menu-localization: | $(TEST_BUILD_DIR)
 	./$(ESCAPE_MENU_LOCALIZATION_TEST_EXEC)
 
 validate-localization: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) tests/localization_validate.c $(S_DIR)/localization_l10n.c $(S_DIR)/utf8_u8.c -o $(TEST_BUILD_DIR)/localization_validate
+	$(CC) $(CFLAGS) tests/localization_validate.c \
+	    $(S_DIR)/localization_l10n.c $(S_DIR)/gameplay/operand_feedback_of.c \
+	    $(S_DIR)/utf8_u8.c -o $(TEST_BUILD_DIR)/localization_validate \
+	    $(SDL_INCLUDES) -F$(FRAMEWORK_DIR)
 	./$(TEST_BUILD_DIR)/localization_validate data/locales/en.cfg data/locales/es.cfg
 
 test-utf8-validation: | $(TEST_BUILD_DIR)

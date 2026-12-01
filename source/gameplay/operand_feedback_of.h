@@ -31,6 +31,11 @@ of_repository_t *of_load_file(const char *path, char *error, size_t error_size);
 /* Stream variant used by deterministic parser tests; it does not close stream. */
 of_repository_t *of_load_stream(
 	FILE *stream, const char *source_name, char *error, size_t error_size);
+/* Requires complete diagnostic coverage, matching behavior metadata, authored
+ * text roles, protected architecture terms, and byte-identical syntax lines. */
+bool of_validate_parity(
+	const of_repository_t *english, const of_repository_t *spanish,
+	char *error, size_t error_size);
 void of_destroy(of_repository_t *repository);
 size_t of_definition_count(const of_repository_t *repository);
 const of_definition_t *of_definition_at(

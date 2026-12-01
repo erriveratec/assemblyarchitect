@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "utf8_u8.h"
+
 enum { OF_MAX_DEFINITIONS = 32, OF_LINE_CAPACITY = 512 };
 
 struct of_repository_t {
@@ -213,6 +215,322 @@ static bool of_finish_section(
 	if (!text_seen || !has_text) {
 		return of_set_error(error, error_size, source, definition->name,
 		                    "text_begin", "missing or empty text block");
+	}
+	if (!u8_is_valid(definition->text, strlen(definition->text))) {
+		return of_set_error(error, error_size, source, definition->name,
+		                    "text_begin", "text is not valid UTF-8");
+	}
+	return true;
+}
+
+static bool of_text_contains(const char *text, const char *term)
+{
+	return strstr(text, term) != NULL;
+}
+
+static bool of_word_character(char character)
+{
+	return (character >= 'A' && character <= 'Z') ||
+	       (character >= 'a' && character <= 'z') ||
+	       (character >= '0' && character <= '9') || character == '_';
+}
+
+static bool of_contains_standalone_word(
+	const char *text, size_t text_length, const char *word)
+{
+	size_t word_length = strlen(word);
+	for (size_t offset = 0; offset + word_length <= text_length; offset++) {
+		if (memcmp(text + offset, word, word_length) != 0) continue;
+		bool left_boundary = offset == 0 ||
+			!of_word_character(text[offset - 1]);
+		bool right_boundary = offset + word_length == text_length ||
+			!of_word_character(text[offset + word_length]);
+		if (left_boundary && right_boundary) return true;
+	}
+	return false;
+}
+
+static bool of_directive_contains_word(const char *text, const char *word)
+{
+	const char *cursor = text;
+	while (*cursor != '\0') {
+		const char *line = cursor;
+		const char *end = strchr(line, '\n');
+		size_t length = end != NULL ? (size_t)(end - line) : strlen(line);
+		size_t start = 0;
+		while (start < length &&
+		       (line[start] == ' ' || line[start] == '\t')) {
+			start++;
+		}
+		if (length - start >= sizeof("@directive ") - 1 &&
+		    memcmp(line + start, "@directive ",
+		           sizeof("@directive ") - 1) == 0) {
+			start += sizeof("@directive ") - 1;
+			if (of_contains_standalone_word(
+				    line + start, length - start, word)) {
+				return true;
+			}
+		}
+		cursor = end != NULL ? end + 1 : line + length;
+	}
+	return false;
+}
+
+static bool of_validate_authored_text(
+	const of_definition_t *definition, const char *language,
+	char *error, size_t error_size)
+{
+	const char *cursor = definition->text;
+	unsigned int warnings = 0;
+	unsigned int directives = 0;
+	unsigned int explanations = 0;
+	const char *prefixes[] = {"@warning ", "@directive ", "@syntax "};
+	while (*cursor != '\0') {
+		const char *line = cursor;
+		const char *end = strchr(line, '\n');
+		size_t length = end != NULL ? (size_t)(end - line) : strlen(line);
+		size_t start = 0;
+		while (start < length &&
+		       (line[start] == ' ' || line[start] == '\t')) {
+			start++;
+		}
+		while (length > start &&
+		       (line[length - 1] == ' ' || line[length - 1] == '\t' ||
+		        line[length - 1] == '\r')) {
+			length--;
+		}
+		size_t content_length = length - start;
+		if (content_length > 0 && line[start] == '@') {
+			bool recognized = false;
+			for (size_t index = 0;
+			     index < sizeof(prefixes) / sizeof(prefixes[0]); index++) {
+				size_t prefix_length = strlen(prefixes[index]);
+				if (content_length >= prefix_length &&
+				    memcmp(line + start, prefixes[index], prefix_length) == 0) {
+					if (content_length == prefix_length) {
+						return of_set_error(
+							error, error_size, language, definition->name,
+							"text_begin", "authoring prefix has empty content");
+					}
+					if (index == 0) warnings++;
+					else if (index == 1) directives++;
+					recognized = true;
+					break;
+				}
+			}
+			if (!recognized) {
+				return of_set_error(
+					error, error_size, language, definition->name,
+					"text_begin", "unknown authoring prefix");
+			}
+		} else if (content_length > 0) {
+			explanations++;
+		}
+		cursor = end != NULL ? end + 1 : line + strlen(line);
+	}
+	if (warnings != 1 || directives != 1 || explanations == 0) {
+		return of_set_error(
+			error, error_size, language, definition->name, "text_begin",
+			"expected one warning, one directive, and explanatory prose");
+	}
+	bool spanish = strcmp(language, "es") == 0;
+	const char *register_term = spanish ? "Registro" : "Register";
+	const char *other_register_term = spanish ? "Register" : "Registro";
+	bool requires_register =
+		definition->diagnostic_id ==
+			CE_OPERAND_FEEDBACK_MOV_INPUT_BUFFER_AS_DESTINATION ||
+		definition->diagnostic_id ==
+			CE_OPERAND_FEEDBACK_MOV_BUFFER_TO_BUFFER;
+	if (requires_register &&
+	    !of_directive_contains_word(definition->text, register_term)) {
+		return of_set_error(
+			error, error_size, language, definition->name, "text_begin",
+			"directive must name the register category in the active language");
+	}
+	if (of_contains_standalone_word(
+		    definition->text, strlen(definition->text), other_register_term) ||
+	    (spanish && of_contains_standalone_word(
+			    definition->text, strlen(definition->text), "register"))) {
+		return of_set_error(
+			error, error_size, language, definition->name, "text_begin",
+			"register category must use the active language");
+	}
+	if (definition->diagnostic_id ==
+	        CE_OPERAND_FEEDBACK_MOV_OUTPUT_BUFFER_AS_SOURCE &&
+	    !of_text_contains(definition->text, "Output Buffer [ob]")) {
+		return of_set_error(error, error_size, language, definition->name,
+		                    "text_begin", "protected term 'Output Buffer [ob]' is missing");
+	}
+	if (definition->diagnostic_id ==
+	        CE_OPERAND_FEEDBACK_MOV_INPUT_BUFFER_AS_DESTINATION &&
+	    !of_text_contains(definition->text, "Input Buffer [ib]")) {
+		return of_set_error(error, error_size, language, definition->name,
+		                    "text_begin", "protected term 'Input Buffer [ib]' is missing");
+	}
+	if (definition->diagnostic_id ==
+	        CE_OPERAND_FEEDBACK_MOV_BUFFER_TO_BUFFER &&
+	    !of_text_contains(definition->text, "MOV")) {
+		return of_set_error(error, error_size, language, definition->name,
+		                    "text_begin", "protected term 'MOV' is missing");
+	}
+	return true;
+}
+
+static bool of_next_syntax(
+	const char **cursor, const char **syntax, size_t *syntax_length)
+{
+	while (**cursor != '\0') {
+		const char *line = *cursor;
+		const char *end = strchr(line, '\n');
+		size_t length = end != NULL ? (size_t)(end - line) : strlen(line);
+		size_t start = 0;
+		while (start < length &&
+		       (line[start] == ' ' || line[start] == '\t')) {
+			start++;
+		}
+		while (length > start &&
+		       (line[length - 1] == ' ' || line[length - 1] == '\t' ||
+		        line[length - 1] == '\r')) {
+			length--;
+		}
+		if (length - start >= sizeof("@syntax ") - 1 &&
+		    memcmp(line + start, "@syntax ", sizeof("@syntax ") - 1) == 0) {
+			*syntax = line + start + sizeof("@syntax ") - 1;
+			*syntax_length = length - start - (sizeof("@syntax ") - 1);
+			*cursor = end != NULL ? end + 1 : line + strlen(line);
+			return true;
+		}
+		*cursor = end != NULL ? end + 1 : line + strlen(line);
+	}
+	return false;
+}
+
+static bool of_validate_syntax_contract(
+	const of_definition_t *definition, const char *language,
+	char *error, size_t error_size)
+{
+	const char *single_output[] = {"MOV [ob], rax"};
+	const char *single_input[] = {"MOV rax, [ib]"};
+	const char *buffer_transfer[] = {
+		"MOV rax, [ib]",
+		"MOV [ob], rax"
+	};
+	const char *const *expected = NULL;
+	size_t expected_count = 0;
+	switch (definition->diagnostic_id) {
+	case CE_OPERAND_FEEDBACK_MOV_OUTPUT_BUFFER_AS_SOURCE:
+		expected = single_output;
+		expected_count = sizeof(single_output) / sizeof(single_output[0]);
+		break;
+	case CE_OPERAND_FEEDBACK_MOV_INPUT_BUFFER_AS_DESTINATION:
+		expected = single_input;
+		expected_count = sizeof(single_input) / sizeof(single_input[0]);
+		break;
+	case CE_OPERAND_FEEDBACK_MOV_BUFFER_TO_BUFFER:
+		expected = buffer_transfer;
+		expected_count = sizeof(buffer_transfer) / sizeof(buffer_transfer[0]);
+		break;
+	case CE_OPERAND_FEEDBACK_INCOMPATIBLE_OPERAND_GENERIC:
+		break;
+	default:
+		return of_set_error(error, error_size, language, definition->name,
+		                    "diagnostic", "unsupported diagnostic identifier");
+	}
+	const char *cursor = definition->text;
+	for (size_t index = 0; index < expected_count; index++) {
+		const char *syntax = NULL;
+		size_t length = 0;
+		if (!of_next_syntax(&cursor, &syntax, &length) ||
+		    strlen(expected[index]) != length ||
+		    memcmp(syntax, expected[index], length) != 0) {
+			return of_set_error(error, error_size, language, definition->name,
+			                    "syntax", "syntax differs from the executable correction");
+		}
+	}
+	const char *extra = NULL;
+	size_t extra_length = 0;
+	if (of_next_syntax(&cursor, &extra, &extra_length)) {
+		return of_set_error(error, error_size, language, definition->name,
+		                    "syntax", "unexpected extra syntax example");
+	}
+	return true;
+}
+
+bool of_validate_parity(
+	const of_repository_t *english, const of_repository_t *spanish,
+	char *error, size_t error_size)
+{
+	static const ce_operand_feedback_id_t expected_diagnostics[] = {
+		CE_OPERAND_FEEDBACK_MOV_OUTPUT_BUFFER_AS_SOURCE,
+		CE_OPERAND_FEEDBACK_MOV_INPUT_BUFFER_AS_DESTINATION,
+		CE_OPERAND_FEEDBACK_MOV_BUFFER_TO_BUFFER,
+		CE_OPERAND_FEEDBACK_INCOMPATIBLE_OPERAND_GENERIC
+	};
+	if (error != NULL && error_size > 0) error[0] = '\0';
+	if (english == NULL || spanish == NULL) {
+		return of_set_error(error, error_size, "operand feedback",
+		                    NULL, NULL, "both locale repositories are required");
+	}
+	if (english->count != sizeof(expected_diagnostics) /
+	                      sizeof(expected_diagnostics[0]) ||
+	    spanish->count != english->count) {
+		return of_set_error(error, error_size, "operand feedback",
+		                    NULL, "diagnostic", "incomplete locale diagnostic coverage");
+	}
+	if (strcmp(english->fallback_name, spanish->fallback_name) != 0) {
+		return of_set_error(error, error_size, "operand feedback",
+		                    NULL, "fallback", "locale fallback identities differ");
+	}
+	for (size_t index = 0; index < english->count; index++) {
+		const of_definition_t *en = &english->definitions[index];
+		const of_definition_t *es = &spanish->definitions[index];
+		if (en->diagnostic_id != expected_diagnostics[index] ||
+		    es->diagnostic_id != expected_diagnostics[index]) {
+			return of_set_error(error, error_size, "operand feedback",
+			                    es->name, "diagnostic",
+			                    "locale diagnostic coverage or order differs");
+		}
+		if (strcmp(en->name, es->name) != 0) {
+			return of_set_error(error, error_size, "operand feedback",
+			                    es->name, "section",
+			                    "locale section identities or order differ");
+		}
+		if (en->box != es->box || en->large_box != es->large_box ||
+		    en->large_text != es->large_text || en->header != es->header ||
+		    en->dismiss != es->dismiss) {
+			return of_set_error(error, error_size, "operand feedback",
+			                    en->name, "metadata",
+			                    "locale behavior metadata differs");
+		}
+		if (!of_validate_authored_text(en, "en", error, error_size) ||
+		    !of_validate_authored_text(es, "es", error, error_size)) {
+			return false;
+		}
+		if (!of_validate_syntax_contract(en, "en", error, error_size) ||
+		    !of_validate_syntax_contract(es, "es", error, error_size)) {
+			return false;
+		}
+		const char *en_cursor = en->text;
+		const char *es_cursor = es->text;
+		const char *en_syntax = NULL;
+		const char *es_syntax = NULL;
+		size_t en_length = 0;
+		size_t es_length = 0;
+		for (;;) {
+			bool en_has_syntax = of_next_syntax(
+				&en_cursor, &en_syntax, &en_length);
+			bool es_has_syntax = of_next_syntax(
+				&es_cursor, &es_syntax, &es_length);
+			if (en_has_syntax != es_has_syntax ||
+			    (en_has_syntax &&
+			     (en_length != es_length ||
+			      memcmp(en_syntax, es_syntax, en_length) != 0))) {
+				return of_set_error(error, error_size, "operand feedback",
+				                    en->name, "syntax",
+				                    "locale syntax examples differ");
+			}
+			if (!en_has_syntax) break;
+		}
 	}
 	return true;
 }

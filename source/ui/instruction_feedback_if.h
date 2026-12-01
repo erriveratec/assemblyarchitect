@@ -5,8 +5,9 @@
 
 #include "code_edit_ce.h"
 
-/* Loads configured Instruction Feedback definitions and their styled textures. */
-bool ifb_init(const char *configuration_path);
+/* Loads and validates both complete locale configs; localization must be active.
+ * Paths are copied so the UI can refresh transactionally after language changes. */
+bool ifb_init(const char *english_path, const char *spanish_path);
 /* Releases cached styled-text textures and the owned configuration repository. */
 void ifb_destroy(void);
 /* Opens the configured case for a rejected operand choice. */

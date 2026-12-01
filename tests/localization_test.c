@@ -502,7 +502,9 @@ static void test_typed_lookup(void)
 		"language.english", "language.spanish", "menu.escape.fullscreen",
 		"menu.escape.heading", "menu.escape.language", "menu.escape.quit",
 		"menu.escape.resume", "menu.escape.windowed", "menu.language.heading",
-		"message.ready", "navigation.back", "navigation.continue",
+		"message.ready", "message.click_anywhere",
+		"dialog.instruction_feedback.heading",
+		"navigation.back", "navigation.continue",
 		"screen.title.prompt", "screen.player.heading",
 		"screen.player.lore.executor", "screen.player.lore.operative",
 		"screen.player.lore.handler", "screen.sector.heading",
@@ -539,6 +541,11 @@ static void test_typed_lookup(void)
 	              "SYSTEM ALERT") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
 	              "Do you want to restart the current level?") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_INSTRUCTION_FEEDBACK_HEADING).text,
+		"INSTRUCTION FEEDBACK") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE).text,
+	              "CLICK ANYWHERE") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "YES") == 0);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
@@ -550,6 +557,11 @@ static void test_typed_lookup(void)
 	              "ALERTA DEL SISTEMA") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
 	              "¿Deseas reiniciar el nivel actual?") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_INSTRUCTION_FEEDBACK_HEADING).text,
+		"RETROALIMENTACIÓN") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE).text,
+	              "HAZ CLIC EN CUALQUIER LUGAR") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "SÍ") == 0);
 	assert(strcmp(l10n_lookup_key_for_language(

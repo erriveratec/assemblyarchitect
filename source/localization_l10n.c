@@ -25,6 +25,9 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_MENU_ESCAPE_WINDOWED] = "menu.escape.windowed",
 	[L10N_KEY_MENU_LANGUAGE_HEADING] = "menu.language.heading",
 	[L10N_KEY_MESSAGE_READY] = "message.ready",
+	[L10N_KEY_MESSAGE_CLICK_ANYWHERE] = "message.click_anywhere",
+	[L10N_KEY_DIALOG_INSTRUCTION_FEEDBACK_HEADING] =
+		"dialog.instruction_feedback.heading",
 	[L10N_KEY_NAVIGATION_BACK] = "navigation.back",
 	[L10N_KEY_NAVIGATION_CONTINUE] = "navigation.continue",
 	[L10N_KEY_SCREEN_TITLE_PROMPT] = "screen.title.prompt",

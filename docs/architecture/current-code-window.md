@@ -12,8 +12,8 @@ claim that every invariant is proven.
 | `source/control_flow_cf.{c,h}` | Production stable identity assignment, v1 positional target translation, target repair/resolution, validation and jump execution-state intervals; SDL operand presentation remains in `cw_*` |
 | `source/code_layout_cly.{c,h}` | Pure value-based rectangle, spacing, offset, row-position and strict-boundary hit calculations; some geometry remains in `cw_*` |
 | `source/code_edit_ce.{c,h}` | Explicit edit-session state, result-valued operand/line mutations, reusable result-valued deep cloning, and pending-operand queries used by production callers |
-| `source/gameplay/operand_feedback_of.{c,h}` | Strict CFG repository for stable operand-feedback diagnostics; owns parsed definition text and returns borrowed read-only definitions |
-| `source/ui/instruction_feedback_if.{c,h}` | Instruction Feedback controller; caches tutorial-styled text textures, captures modal pointer input, and preserves the pending edit session |
+| `source/gameplay/operand_feedback_of.{c,h}` | Strict locale-CFG repositories for stable operand-feedback diagnostics; validates exact diagnostic and behavior-metadata parity, protected terms, and syntax between locales |
+| `source/ui/instruction_feedback_if.{c,h}` | Instruction Feedback controller; owns localized styled messages and heading textures, refreshes them transactionally by localization revision, captures modal pointer input, and preserves the pending edit session |
 | `source/code_interaction_ci.{c,h}` | Pure ordered hit-result-to-action translation, used by the stage edit dispatcher |
 | `source/code_renderer_cr.{c,h}` | Line/operand/grouped-label/comma/line-number, challenge/code-box and stage-title presentation with explicit renderer texture ownership |
 | `source/code_window_cw.h` | Public `cw_*` compatibility surface, SDL rectangles, borrowed line pointers; MAX_CODE_LINES 99 |
@@ -50,8 +50,10 @@ execution jump transitions use `control_flow_cf` directly.
 `cl_is_op_compatible` for the final validity decision, then classifies a rejected
 candidate by instruction, slot, attempted operand, and selected counterpart.
 Stages pass selected operands through that API and open feedback only for
-`CE_INCOMPATIBLE_OPERAND`. The feedback repository resolves stable diagnostic
-IDs from `data/operand_feedback.cfg`; it does not duplicate compatibility rules.
+`CE_INCOMPATIBLE_OPERAND`. The feedback repositories resolve stable diagnostic IDs from
+`data/operand_feedback.cfg` and `data/operand_feedback_es.cfg`; parity validation
+keeps their duplicated behavior metadata aligned. They do not duplicate
+compatibility rules.
 
 Stages call editing, sorting, drawing, and cleanup. Level initialization creates
 the program, configures assets, and loads saved code. Storage calls
@@ -90,19 +92,26 @@ cover empty slots, state transitions and exactly-once replacement cleanup.
 
 The stage diagnostic adapter also consumes every attempted operand: successful
 selection transfers it to the line; rejection destroys only the candidate and
-leaves the selected operand and active CE session unchanged. The feedback
-repository owns its parsed strings and is loaded once after font setup. The UI
-controller borrows repository definitions and owns cached styled-text rows and
-their SDL textures until shutdown; dismissal only clears the active definition.
-It does not own or mutate code lines, operands, or the CE session.
+leaves the selected operand and active CE session unchanged. Each feedback repository owns its parsed strings. The UI controller builds and
+validates both locale repositories, stages only the active language's styled
+messages and localized header, then swaps a complete set when the localization
+revision changes. On a failed refresh, the prior messages and active diagnostic
+remain intact; a failed revision is not retried per frame, while a later
+revision or new presentation can retry. The UI controller owns cached styled
+rows and SDL textures until shutdown; dismissal only clears the active
+diagnostic. It does not own or mutate code lines, operands, or the CE session.
 
 During a normal level frame, result and reset/escape UI retain priority. An active
 Instruction Feedback modal captures pointer events before gameplay dispatch,
 renders after level/tutorial guidance, and remains below run-result and system
 menus. The closing left-press is consumed with held-release suppression; right
 presses are consumed but do not dismiss, matching tutorial mouse-press behavior.
-The large centered box, styled directives, and `TX_MSG_CLICKANY` dismissal hint
-reuse the tutorial text APIs and logical-canvas geometry.
+The large centered box and styled directives reuse the tutorial text APIs and
+logical-canvas geometry. The shared `text_tx` owner localizes
+`TX_MSG_CLICKANY` through its typed catalog key and refreshes the owned hint
+texture by localization revision. The feedback owner stages its new assets
+before requesting the hint refresh, so a failed shared-text refresh leaves the
+active modal on its previous coherent language set.
 
 `ce_clone_line` returns an independent line owned by the caller. On failure it
 returns an explicit status, leaves the output NULL, and destroys all successfully
