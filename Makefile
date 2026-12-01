@@ -82,6 +82,8 @@ UTF8_TEXT_TEST_EXEC = $(TEST_BUILD_DIR)/utf8_text_test
 UTF8_TEXT_TEST_SOURCE = tests/utf8_text_test.c
 SECTOR_SELECTION_LAYOUT_TEST_EXEC = $(TEST_BUILD_DIR)/sector_selection_layout_test
 SECTOR_SELECTION_LAYOUT_TEST_SOURCE = tests/sector_selection_layout_test.c
+RESET_MENU_LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/reset_menu_localization_test
+RESET_MENU_LOCALIZATION_TEST_SOURCE = tests/reset_menu_localization_test.c
 TEST_EXECS := \
 	$(UTF8_VALIDATION_TEST_EXEC) \
 	$(UTF8_TEXT_TEST_EXEC) \
@@ -116,6 +118,7 @@ TEST_EXECS := \
 	$(CODE_LINE_CLONE_TEST_EXEC) \
 	$(OPERAND_FEEDBACK_TEST_EXEC) \
 	$(INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC)
+TEST_EXECS += $(RESET_MENU_LOCALIZATION_TEST_EXEC)
 TEST_TARGETS := $(addprefix test-,$(subst _,-,$(patsubst %_test,%,$(notdir $(TEST_EXECS)))))
 LEGACY_ROOT_TEST_EXECS := \
 	$(notdir $(TEST_EXECS)) \
@@ -196,6 +199,7 @@ test: $(TEST_TARGETS)
 
 .PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
 .PHONY: test-sector-selection-layout
+.PHONY: test-reset-menu-localization
 
 .PHONY: test-assets
 test-assets:
@@ -393,6 +397,12 @@ test-sector-selection-layout: | $(TEST_BUILD_DIR)
 	    -o $(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(SECTOR_SELECTION_LAYOUT_TEST_EXEC)
+
+test-reset-menu-localization: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $(RESET_MENU_LOCALIZATION_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/ui/rest_menu_rm.c,$(TEST_SOURCES)) -o $(RESET_MENU_LOCALIZATION_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(RESET_MENU_LOCALIZATION_TEST_EXEC)
 
 ############################
 # App bundle target

@@ -39,7 +39,11 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_SCREEN_SECTOR_NAME_COMPUTATION] = "screen.sector.name.computation",
 	[L10N_KEY_SCREEN_SECTOR_NAME_BRANCHING] = "screen.sector.name.branching",
 	[L10N_KEY_SCREEN_SECTOR_NAME_ADVANCED] = "screen.sector.name.advanced",
-	[L10N_KEY_SCREEN_LEVEL_HEADING] = "screen.level.heading"
+	[L10N_KEY_SCREEN_LEVEL_HEADING] = "screen.level.heading",
+	[L10N_KEY_DIALOG_RESET_HEADING] = "dialog.reset.heading",
+	[L10N_KEY_DIALOG_RESET_QUESTION] = "dialog.reset.question",
+	[L10N_KEY_COMMON_NO] = "common.no",
+	[L10N_KEY_COMMON_YES] = "common.yes"
 };
 
 _Static_assert(sizeof(l10n_keys) / sizeof(l10n_keys[0]) == L10N_KEY_COUNT,

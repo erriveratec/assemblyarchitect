@@ -47,7 +47,9 @@ static bool initialize_game_assets(void)
 	if (!em_init_escape_menu()) {
 		return false;
 	}
-	rm_init_rst_menu();
+	if (!rm_init_rst_menu()) {
+		return false;
+	}
 	sb_init_ret_btn();
 	sb_init_rst_btn();
 	tx_init_global_msgs();
@@ -89,6 +91,7 @@ int main(int argc, char *args[])
 	load_media();
 	sv_save_init_default();
 	if (!initialize_game_assets()) {
+		rm_destroy_rst_menu();
 		em_destroy_escape_menu();
 		l10n_shutdown();
 		return FAIL;
@@ -278,6 +281,7 @@ int main(int argc, char *args[])
 	tx_destroy_global_msgs();
 	im_destroy_imm_assets();
 	cw_destroy_renderer_assets();
+	rm_destroy_rst_menu();
 	em_destroy_escape_menu();
 	l10n_shutdown();
 }

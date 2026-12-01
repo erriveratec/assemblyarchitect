@@ -902,7 +902,7 @@ void dw_free_texture(texture_t *texture)
  *	Void
  */
 texture_array_t *dw_create_text_tex_array_by_h(int w, int h, SDL_Color c,
-                                               char *t)
+                                               const char *t)
 {
 	if (w <= 0 || h <= 0 || t == NULL || t[0] == '\0') {
 		return NULL;

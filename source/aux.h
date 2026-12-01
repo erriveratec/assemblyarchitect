@@ -54,7 +54,7 @@ char *ax_number_to_string_prepend_zero(int number);
 char *ax_number_to_hex_string_two_digits(int number);
 int ax_get_movement_delta(int v1, int v2, int max_delta);
 /* Pixel height; returns 0 for invalid UTF-8 or failed measurement. */
-int ax_get_wrapped_text_height(int w, int h, char *t);
+int ax_get_wrapped_text_height(int w, int h, const char *t);
 float get_scale_fit_height(int h, texture_t *texture);
 float get_scale_fit_width(int w, texture_t *texture);
 /* Pixel width; returns 0 for invalid input or failed measurement. */

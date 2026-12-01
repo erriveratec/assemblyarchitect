@@ -496,7 +496,8 @@ static void test_typed_lookup(void)
 		"screen.sector.label", "screen.sector.name.architecture",
 		"screen.sector.name.jump_flow", "screen.sector.name.computation",
 		"screen.sector.name.branching", "screen.sector.name.advanced",
-		"screen.level.heading"
+		"screen.level.heading", "dialog.reset.heading",
+		"dialog.reset.question", "common.no", "common.yes"
 	};
 	assert(sizeof(expected) / sizeof(expected[0]) == L10N_KEY_COUNT);
 	assert(l10n_key_name((l10n_key_t)-1) == NULL);
@@ -513,11 +514,23 @@ static void test_typed_lookup(void)
 		allocations_before_failure = -1;
 	}
 	assert(strcmp(l10n_lookup_key(L10N_KEY_MENU_ESCAPE_HEADING).text, "ESC MENU") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_HEADING).text,
+	              "SYSTEM ALERT") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
+	              "Do you want to restart the current level?") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "YES") == 0);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	for (int i = 0; i < L10N_KEY_COUNT; i++) {
 		assert(l10n_lookup_key((l10n_key_t)i).status == L10N_OK);
 	}
 	assert(strcmp(l10n_lookup_key(L10N_KEY_MENU_ESCAPE_HEADING).text, "MENÚ DE PAUSA") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_HEADING).text,
+	              "ALERTA DEL SISTEMA") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
+	              "¿Deseas reiniciar el nivel actual?") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "SÍ") == 0);
 	assert(strcmp(l10n_lookup_key_for_language(
 		L10N_ENGLISH, L10N_KEY_NAVIGATION_CONTINUE).text, "Continue") == 0);
 	assert(strcmp(l10n_lookup_key_for_language(

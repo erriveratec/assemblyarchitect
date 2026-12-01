@@ -48,6 +48,30 @@ static bool expect_background_pointer;
 static bool reset_menu_active;
 static int result_update_calls;
 static int background_checks;
+static bool reset_confirmation_result;
+static bool reset_button_click;
+static bool reset_save_expected;
+static int code_clear_calls;
+static int stage_code_reload_calls;
+static int level_asset_init_calls;
+static int tutorial_reload_calls;
+static int level_asset_update_calls;
+static int save_level_calls;
+static int register_reset_calls;
+static int input_reset_calls;
+static int output_reset_calls;
+static int flag_reset_calls;
+static int expected_output_reset_calls;
+static int win_condition_reset_calls;
+static int execution_reset_calls;
+static int reset_operation_calls;
+
+static void test_clear_code_list(void);
+static void test_init_stage_code(int level_id);
+static void test_init_level_assets(int level_id);
+static bool test_load_tutorial(int level_id);
+static void test_update_level_assets(int level_id);
+static bool test_reset_menu_buttons(bool active);
 
 static bool check_background_pointer(void)
 {
@@ -93,7 +117,7 @@ static void inject_pointer(bool pressed)
 
 static void test_reset_operation(void);
 static void test_unlock(int player_id, int level_id);
-static void test_forbid_save(int player_id, int level_id);
+static void test_save_level(int player_id, int level_id);
 
 static fx_electron_t *test_electron_create(SDL_Renderer *renderer, int width,
                                          int height, const char *path)
@@ -150,14 +174,14 @@ static void test_hold_line(code_line_t *line)
 #define sb_chk_click_stage_btn() (check_background_pointer(), step_clicked)
 #define identify_clicked_stage_button() STEP
 #define sb_chk_hov_rst_ret_btns() false
-#define sb_chk_rel_rst_btn() check_background_pointer()
+#define sb_chk_rel_rst_btn() (check_background_pointer(), reset_button_click)
 #define ms_left_pressed() false
 #define ms_left_released() false
 #define ms_consume_left_press() ((void)0)
 #define ms_reset_mouse_values() ((void)0)
 #define rm_chk_rst_menu_state() reset_menu_active
-#define rm_chk_rst_menu_btns(active) false
-#define rm_set_rst_menu(active) ((void)0)
+#define rm_chk_rst_menu_btns(active) test_reset_menu_buttons(active)
+#define rm_set_rst_menu(active) ((void)(reset_menu_active = (active)))
 #define rm_render_rst_menu(active) ((void)0)
 #define em_get_escape_state() false
 #define em_render_escape_menu(active) ((void)0)
@@ -176,25 +200,26 @@ static void test_hold_line(code_line_t *line)
 #define mc_destroy_avatar_textures() ((void)++destroy_calls)
 #define mc_draw_avatar() ((void)0)
 #define wc_is_satisfied() (satisfied)
-#define wc_reset_expected_output() ((void)0)
+#define wc_reset_expected_output() ((void)++expected_output_reset_calls)
 #define wc_reset_condition() ((void)(satisfied = false))
 #define wc_destroy_expected_output() ((void)0)
 #define bf_set_win_condition() ((void)++win_condition_calls)
-#define bf_reset_win_condition() ((void)0)
-#define bf_reset_input_list() ((void)0)
-#define bf_reset_output_list() ((void)0)
+#define bf_reset_win_condition() ((void)++win_condition_reset_calls)
+#define bf_reset_input_list() ((void)++input_reset_calls)
+#define bf_reset_output_list() ((void)++output_reset_calls)
 #define bf_reset_input_list_x_pos() ((void)0)
 #define bf_destroy_buffer_lists() ((void)0)
 #define bf_draw_buffers(limit) ((void)0)
-#define rg_reset_register_values() ((void)0)
+#define rg_reset_register_values() ((void)++register_reset_calls)
 #define rg_reset_ibox() ((void)0)
 #define rg_reset_obox() ((void)0)
-#define rg_reset_rflags() ((void)0)
+#define rg_reset_rflags() ((void)++flag_reset_calls)
 #define rg_destroy_register_list() ((void)0)
 #define rg_destroy_value_boxes() ((void)0)
 #define rg_draw_registers test_draw_registers
 #define oh_clear() ((void)0)
-#define cw_reset_code_execution() ((void)0)
+#define cw_reset_code_execution() ((void)++execution_reset_calls)
+#define cw_clear_code_list() test_clear_code_list()
 #define cw_destroy_code_window_assets() ((void)0)
 #define cw_sort_code() ((void)0)
 #define cw_is_operand_pending() false
@@ -220,12 +245,57 @@ static void test_hold_line(code_line_t *line)
 #define ax_set_fast_move_delta(fast) ((void)0)
 #define ax_set_arrow_mdelta(fast) ((void)0)
 #define fl_enable_next_level test_unlock
-#define fl_save_level test_forbid_save
+#define fl_save_level test_save_level
+#define lv_init_stage_code(level_id) test_init_stage_code(level_id)
+#define lv_init_level_assets(level_id) test_init_level_assets(level_id)
+#define lv_upd_level_assets(level_id) test_update_level_assets(level_id)
+#define tr_load_level(level_id) test_load_tutorial(level_id)
 #include "../source/stages.c"
+
+static void test_clear_code_list(void)
+{
+	code_clear_calls++;
+}
+
+static void test_init_stage_code(int level_id)
+{
+	assert(level_id == LV_LEVEL_13);
+	stage_code_reload_calls++;
+}
+
+static void test_init_level_assets(int level_id)
+{
+	assert(level_id == LV_LEVEL_13);
+	level_asset_init_calls++;
+}
+
+static bool test_load_tutorial(int level_id)
+{
+	assert(level_id == LV_LEVEL_13);
+	tutorial_reload_calls++;
+	return true;
+}
+
+static void test_update_level_assets(int level_id)
+{
+	assert(level_id == LV_LEVEL_13);
+	level_asset_update_calls++;
+}
+
+static bool test_reset_menu_buttons(bool active)
+{
+	if (!active || !reset_confirmation_result) {
+		return false;
+	}
+	reset_confirmation_result = false;
+	reset_menu_active = false;
+	return true;
+}
 
 static void test_reset_operation(void)
 {
 	operation = NO_OPERATION;
+	reset_operation_calls++;
 }
 
 static void test_unlock(int player_id, int level_id)
@@ -236,11 +306,11 @@ static void test_unlock(int player_id, int level_id)
 	unlocked_level = level_id;
 }
 
-static void test_forbid_save(int player_id, int level_id)
+static void test_save_level(int player_id, int level_id)
 {
-	(void)player_id;
-	(void)level_id;
-	assert(false && "Navigation must not save level code");
+	assert(reset_save_expected && "Unexpected level save outside reset test");
+	assert(player_id == g_player && level_id == LV_LEVEL_13);
+	save_level_calls++;
 }
 
 static int expected_sector(int level_id)
@@ -276,7 +346,60 @@ static void reset_fixture(void)
 	reset_menu_active = false;
 	result_update_calls = 0;
 	background_checks = 0;
+	reset_confirmation_result = false;
+	reset_button_click = false;
+	reset_save_expected = false;
+	code_clear_calls = 0;
+	stage_code_reload_calls = 0;
+	level_asset_init_calls = 0;
+	tutorial_reload_calls = 0;
+	level_asset_update_calls = 0;
+	save_level_calls = 0;
+	register_reset_calls = 0;
+	input_reset_calls = 0;
+	output_reset_calls = 0;
+	flag_reset_calls = 0;
+	expected_output_reset_calls = 0;
+	win_condition_reset_calls = 0;
+	execution_reset_calls = 0;
+	reset_operation_calls = 0;
 	g_player = 2;
+}
+
+static void test_confirm_reset_reinitializes_level(void)
+{
+	reset_fixture();
+	level_flags_t flags = {
+		.play = true,
+		.stop = true,
+		.stop_enabled = true,
+		.fast = true,
+		.step = true,
+		.step_fst = true,
+		.non_stop = true
+	};
+	operation = MC_WIN;
+	run_ended = true;
+	satisfied = true;
+	reset_menu_active = true;
+	reset_confirmation_result = true;
+	reset_save_expected = true;
+	rst_btn_hdl(LV_LEVEL_13, &flags);
+	reset_save_expected = false;
+
+	assert(!reset_menu_active && !reset_confirmation_result);
+	assert(!flags.play && !flags.stop && !flags.stop_enabled && !flags.fast);
+	assert(!flags.step && !flags.step_fst && !flags.non_stop);
+	assert(reset_calls == 1 && reset_operation_calls == 1);
+	assert(operation == NO_OPERATION && !run_ended && !satisfied);
+	assert(register_reset_calls == 1);
+	assert(input_reset_calls == 1 && output_reset_calls == 1);
+	assert(flag_reset_calls == 1);
+	assert(expected_output_reset_calls == 1 && win_condition_reset_calls == 1);
+	assert(execution_reset_calls == 1 && result_reset_calls == 1);
+	assert(code_clear_calls == 1 && stage_code_reload_calls == 1);
+	assert(save_level_calls == 1 && level_asset_update_calls == 1);
+	assert(level_asset_init_calls == 1 && tutorial_reload_calls == 1);
 }
 
 static void assert_exit(int level_id, int destination)
@@ -540,6 +663,7 @@ static void test_result_pointer_priority(void)
 
 int main(void)
 {
+	test_confirm_reset_reinitializes_level();
 	test_destination_helpers();
 	test_continue_and_return();
 	test_back_and_nonwinning_continue();

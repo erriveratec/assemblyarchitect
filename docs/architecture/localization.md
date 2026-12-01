@@ -81,6 +81,14 @@ The main view is built transactionally when Back is selected, so it reflects
 the current fullscreen state without prebuilding hidden assets. Interface
 buttons own their label textures.
 
+The reset dialog owns its heading, wrapped question, buttons, and visibility.
+It builds those assets transactionally during initialization and refreshes
+lazily when opened, checked for input, or rendered after the localization
+revision changes. Refresh preserves visibility and button enabled/hover state;
+a failed revision keeps the prior coherent assets and is retried when the
+dialog is opened again or a later revision is observed. Reset-dialog teardown
+runs before localization shutdown.
+
 The title prompt, player-selection heading and lore, sector-selection heading
 and names, and the implemented level-selection screens cache their localized
 assets by revision and refresh them through their owning screen. Replacement

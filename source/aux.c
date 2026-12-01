@@ -633,7 +633,7 @@ int get_text_width(char *text, float scale)
  * Return:
  *	Returns the height value of the box
  */
-int ax_get_wrapped_text_height(int w, int h, char *t)
+int ax_get_wrapped_text_height(int w, int h, const char *t)
 {
 	if (w <= 0 || h <= 0 || t == NULL) {
 		return 0;
