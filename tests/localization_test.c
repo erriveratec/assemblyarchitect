@@ -504,12 +504,12 @@ static void test_typed_lookup(void)
 		assert(l10n_lookup_key((l10n_key_t)i).status == L10N_OK);
 		allocations_before_failure = -1;
 	}
-	assert(strcmp(l10n_lookup_key(L10N_KEY_MENU_ESCAPE_HEADING).text, "PAUSED") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_MENU_ESCAPE_HEADING).text, "ESC MENU") == 0);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	for (int i = 0; i < L10N_KEY_COUNT; i++) {
 		assert(l10n_lookup_key((l10n_key_t)i).status == L10N_OK);
 	}
-	assert(strcmp(l10n_lookup_key(L10N_KEY_MENU_ESCAPE_HEADING).text, "PAUSA") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_MENU_ESCAPE_HEADING).text, "MENÚ DE PAUSA") == 0);
 	l10n_shutdown();
 
 	fixture_t en = catalog_fixture("data/locales/en.cfg", NULL, NULL);

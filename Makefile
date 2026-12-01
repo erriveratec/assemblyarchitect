@@ -74,6 +74,8 @@ INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC = $(TEST_BUILD_DIR)/instruction_feedback_mo
 INSTRUCTION_FEEDBACK_MODAL_TEST_SOURCE = tests/instruction_feedback_modal_test.c
 LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/localization_test
 LOCALIZATION_TEST_SOURCE = tests/localization_test.c
+ESCAPE_MENU_LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/escape_menu_localization_test
+ESCAPE_MENU_LOCALIZATION_TEST_SOURCE = tests/escape_menu_localization_test.c
 UTF8_VALIDATION_TEST_EXEC = $(TEST_BUILD_DIR)/utf8_validation_test
 UTF8_VALIDATION_TEST_SOURCE = tests/utf8_validation_test.c
 UTF8_TEXT_TEST_EXEC = $(TEST_BUILD_DIR)/utf8_text_test
@@ -82,6 +84,7 @@ TEST_EXECS := \
 	$(UTF8_VALIDATION_TEST_EXEC) \
 	$(UTF8_TEXT_TEST_EXEC) \
 	$(LOCALIZATION_TEST_EXEC) \
+	$(ESCAPE_MENU_LOCALIZATION_TEST_EXEC) \
 	$(TUTORIAL_TEXT_TEST_EXEC) \
 	$(OPERAND_HIGHLIGHTS_TEST_EXEC) \
 	$(LEVEL_CONFIG_HOVER_TEST_EXEC) \
@@ -188,7 +191,7 @@ test: $(TEST_TARGETS)
 	test-highlight-animation-sync test-modal-pointer-capture test-run-result-render-order \
 	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry
 
-.PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text
+.PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
 
 .PHONY: test-assets
 test-assets:
@@ -359,6 +362,12 @@ test-instruction-feedback-modal: | $(TEST_BUILD_DIR)
 test-localization: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) $(LOCALIZATION_TEST_SOURCE) $(S_DIR)/utf8_u8.c -o $(LOCALIZATION_TEST_EXEC)
 	./$(LOCALIZATION_TEST_EXEC)
+
+test-escape-menu-localization: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $(ESCAPE_MENU_LOCALIZATION_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/ui/escape_menu_em.c,$(TEST_SOURCES)) -o $(ESCAPE_MENU_LOCALIZATION_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(ESCAPE_MENU_LOCALIZATION_TEST_EXEC)
 
 validate-localization: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) tests/localization_validate.c $(S_DIR)/localization_l10n.c $(S_DIR)/utf8_u8.c -o $(TEST_BUILD_DIR)/localization_validate

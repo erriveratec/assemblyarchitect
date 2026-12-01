@@ -742,7 +742,7 @@ texture_t *dw_load_texture(const char *path)
  * Return:
  * 	Pointer to the texture object.
  */
-texture_t *dw_create_text_tex(char *texture_text, SDL_Color text_color)
+texture_t *dw_create_text_tex(const char *texture_text, SDL_Color text_color)
 {
 	if (texture_text == NULL || texture_text[0] == '\0' ||
 	    g_font == NULL || g_renderer == NULL ||

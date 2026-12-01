@@ -49,6 +49,16 @@ registered representative code keys. Future tutorial and level references
 should be gathered from their definitions and validated alongside the static
 registry against these same catalogs, rather than stored in a second
 localization system. Those data keys are not yet implemented or validated.
-Validation is included in `make verify`. It does not imply UTF-8 rendering
-support: the existing SDL_ttf rendering and measurement paths still require
-migration.
+Validation is included in `make verify`.
+
+The shared SDL text-texture path validates UTF-8 before rendering, and text
+measurement uses SDL_ttf's UTF-8 APIs. Typewriter progression advances at UTF-8
+code-point boundaries. Escape-menu strings are borrowed only while constructing
+textures; the menu retains the resulting textures, not catalog pointers.
+
+Cached localized text is refreshed explicitly by its owning UI module after a
+language change. The escape menu owns its heading and button assets;
+`em_refresh_escape_menu_text` rebuilds them transactionally from the current
+language and display mode without changing menu visibility or geometry.
+Interface buttons own their label textures. Other cached screens are not
+automatically refreshed.

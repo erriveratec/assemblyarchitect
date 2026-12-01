@@ -17,7 +17,7 @@
 #include "text_tx.h"
 #include "utf8_u8.h"
 
-static texture_t *test_create_text_tex(char *text, SDL_Color color);
+static texture_t *test_create_text_tex(const char *text, SDL_Color color);
 static int test_size_utf8(TTF_Font *font, const char *text, int *width,
                           int *height);
 static int test_play_channel(int channel, Mix_Chunk *chunk, int loops);
@@ -43,7 +43,7 @@ static char last_render[2048];
 static int size_utf8_calls;
 static int sound_calls;
 
-static texture_t *test_create_text_tex(char *text, SDL_Color color)
+static texture_t *test_create_text_tex(const char *text, SDL_Color color)
 {
 	render_calls++;
 	if (text == NULL || !u8_is_valid(text, strlen(text))) {
