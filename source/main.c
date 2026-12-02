@@ -1,5 +1,6 @@
 #include <stdbool.h>
 #include <assert.h>
+#include <stdio.h>
 #include "mouse_ms.h"
 #include "sdl_config.h"
 #include "aux.h"
@@ -25,6 +26,7 @@
 #include "ui/screens/select_level_sl.h"
 #include "media/audio_au.h"
 #include "localization_l10n.h"
+#include "level_text_lt.h"
 
 #define BG_COLOR_BLACK 0x000000FF
 #define BG_COLOR_RED 0xFF0000FF
@@ -88,6 +90,24 @@ int main(int argc, char *args[])
 		close_sdl();
 		return FAIL;
 	}
+	if (LV_SECTOR_2_START != LT_IMPLEMENTED_LEVEL_COUNT) {
+		fprintf(stderr, "Level-text coverage does not match implemented sectors\n");
+		l10n_shutdown();
+		close_sdl();
+		return FAIL;
+	}
+	char level_text_english_path[512], level_text_spanish_path[512];
+	ax_get_resource_path(level_text_english_path,
+	                     sizeof(level_text_english_path),
+	                     "data/level_text/en.cfg");
+	ax_get_resource_path(level_text_spanish_path,
+	                     sizeof(level_text_spanish_path),
+	                     "data/level_text/es.cfg");
+	if (!lt_init(level_text_english_path, level_text_spanish_path)) {
+		l10n_shutdown();
+		close_sdl();
+		return FAIL;
+	}
 	SDL_PixelFormat *format = g_screen->format;
 
 	au_init_audio();
@@ -99,6 +119,8 @@ int main(int argc, char *args[])
 		ifb_destroy();
 		rm_destroy_rst_menu();
 		em_destroy_escape_menu();
+		cw_destroy_code_window_assets();
+		lt_shutdown();
 		l10n_shutdown();
 		return FAIL;
 	}
@@ -286,9 +308,11 @@ int main(int argc, char *args[])
 	ifb_destroy();
 	tx_destroy_global_msgs();
 	im_destroy_imm_assets();
+	cw_destroy_code_window_assets();
 	cw_destroy_renderer_assets();
 	rm_destroy_rst_menu();
 	em_destroy_escape_menu();
+	lt_shutdown();
 	l10n_shutdown();
 }
 

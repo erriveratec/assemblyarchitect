@@ -29,6 +29,7 @@ void cw_create_code_list(void);
 void cw_set_scroll_box(SDL_Rect r);
 void cw_set_code_box(SDL_Rect r);
 void cw_set_challenge_text(const char *text);
+bool cw_set_challenge_level(int level_id);
 void cw_set_challenge_highlight(bool enabled);
 void cw_set_code_box_highlight(bool enabled);
 void cw_set_stage_name(char *text);

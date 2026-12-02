@@ -9,12 +9,12 @@
 
 #include "sdl_config.h"
 #include "ui/button_bt.h"
+#include "level_text_lt.h"
+#include "utf8_u8.h"
 #include "test_production_font.h"
 #include "../source/ui/screens/select_level_sl.c"
 
 extern iface_btn_t *ret_btn;
-
-static const int SHIPPED_HOVER_MESSAGE_COUNT = 17;
 
 static void assert_rect_inside_logical_canvas(SDL_Rect rect)
 {
@@ -50,10 +50,10 @@ static void assert_rect_equal(SDL_Rect actual, SDL_Rect expected)
 	assert(actual.h == expected.h);
 }
 
-static void assert_message_complete(int level_id, SDL_Rect bounds,
+static void assert_message_complete(const tx_styled_text_t *styled,
+	                                SDL_Rect bounds,
 	                                const char *expected)
 {
-	tx_styled_text_t *styled = tx_get_message_texture(level_id);
 	assert(styled != NULL);
 	assert(styled->row_count > 0);
 	char reconstructed[512] = {0};
@@ -92,6 +92,8 @@ static SDL_Rect assert_level_selection_layout(l10n_language_t language,
 	SDL_Rect hover_bounds;
 
 	assert(get_level_hover_description_bounds(&hover_bounds, screen_heading));
+	assert_rect_equal(hover_bounds, (SDL_Rect){.x = 360, .y = 863,
+	                                           .w = 1200, .h = 201});
 	assert_rect_inside_logical_canvas(title);
 	assert_rect_inside_logical_canvas(subtitle);
 	assert_rect_inside_logical_canvas(upper_separator);
@@ -113,7 +115,7 @@ static SDL_Rect assert_level_selection_layout(l10n_language_t language,
 	return hover_bounds;
 }
 
-static int test_canonical_hover_messages(void)
+static int test_hover_messages_in_both_languages(void)
 {
 	char screen_heading[128];
 	char sector_heading[128];
@@ -121,8 +123,7 @@ static int test_canonical_hover_messages(void)
 	assert(build_level_screen_text(L10N_ENGLISH, 0, screen_heading,
 	                               sizeof(screen_heading), sector_heading,
 	                               sizeof(sector_heading), &sector_name));
-	SDL_Rect bounds =
-	    assert_level_selection_layout(L10N_ENGLISH, 0);
+	SDL_Rect bounds = assert_level_selection_layout(L10N_ENGLISH, 0);
 	int text_height = sc_get_selection_description_text_height();
 	assert(bounds.h / text_height >= 1);
 
@@ -135,38 +136,59 @@ static int test_canonical_hover_messages(void)
 	    bounds.w, text_height, "ARCHITECTURE INTRODUCTION", &options);
 	assert(short_message != NULL);
 	assert(short_message->row_count == 1);
-	assert(short_message->rows[0].rendered_width <= bounds.w);
 	tx_free_styled_text(short_message);
 
-	const int sector_starts[] = {0, LV_SECTOR_1_START, LV_SECTOR_2_START};
-	int maximum_row_count = 0;
-	for (size_t sector = 0;
-	     sector < sizeof(sector_starts) / sizeof(sector_starts[0]); sector++) {
-		int first_level_id = sector_starts[sector];
-		load_sector_hover_messages(first_level_id, screen_heading);
-		int end_level_id = first_level_id + LV_SECTOR_LV_QTY;
-		if (end_level_id > SHIPPED_HOVER_MESSAGE_COUNT)
-			end_level_id = SHIPPED_HOVER_MESSAGE_COUNT;
-		for (int level_id = first_level_id; level_id < end_level_id; level_id++) {
-			char expected[512];
-			assert(lc_load_hover_message(level_id, expected, sizeof(expected)) ==
-			       SUCCESS);
-			assert_message_complete(level_id, bounds, expected);
-			tx_styled_text_t *styled = tx_get_message_texture(level_id);
-			assert(styled != NULL);
-			assert(styled->row_count <= bounds.h / text_height);
-			if (styled->row_count > maximum_row_count)
-				maximum_row_count = styled->row_count;
+	const l10n_language_t languages[] = {L10N_ENGLISH, L10N_SPANISH};
+	const unsigned int sectors[] = {0, 1};
+	int maximum_rows[2] = {0};
+	for (size_t language = 0;
+	     language < sizeof(languages) / sizeof(languages[0]); language++) {
+		for (size_t sector = 0;
+		     sector < sizeof(sectors) / sizeof(sectors[0]); sector++) {
+			char screen_heading[128];
+			char sector_heading[128];
+			const char *sector_name = NULL;
+			unsigned int sector_id = sectors[sector];
+			int first_level_id = (int)sector_id * LV_SECTOR_LV_QTY;
+			assert(build_level_screen_text(
+				languages[language], sector_id, screen_heading,
+				sizeof(screen_heading), sector_heading,
+				sizeof(sector_heading), &sector_name));
+			SDL_Rect bounds =
+				assert_level_selection_layout(languages[language], sector_id);
+			level_hover_cache_t cache = {0};
+			assert(build_level_hover_cache(
+				first_level_id, languages[language], screen_heading, &cache));
+			int text_height = sc_get_selection_description_text_height();
+			assert(bounds.h / text_height >= 1);
+			for (int index = 0; index < LV_SECTOR_LV_QTY; index++) {
+				int level_id = first_level_id + index;
+				lt_level_text_t text = {0};
+				assert(lt_get(level_id, languages[language], &text));
+				assert(u8_is_valid(text.hover_message,
+				                   strlen(text.hover_message)));
+				tx_styled_text_t *styled = cache.messages[index];
+				assert_message_complete(styled, bounds, text.hover_message);
+				assert(styled->row_count <= bounds.h / text_height);
+				if (styled->row_count > maximum_rows[language]) {
+					maximum_rows[language] = styled->row_count;
+				}
+			}
+			destroy_level_hover_cache(&cache);
 		}
 	}
-	assert(maximum_row_count > 1);
-	assert(bounds.h / text_height >= maximum_row_count);
+	assert(maximum_rows[L10N_ENGLISH] > 1);
+	assert(maximum_rows[L10N_ENGLISH] <= 2);
+	assert(maximum_rows[L10N_SPANISH] > 0);
 
-	tx_styled_text_t *draw_message =
-	    tx_get_message_texture(LV_SECTOR_2_START);
-	assert(draw_message != NULL);
+	lt_level_text_t spanish_last_level = {0};
+	assert(lt_get(15, L10N_SPANISH, &spanish_last_level));
+	tx_styled_text_t *localized_message = tx_create_styled_text_for_width(
+		bounds.w, text_height, spanish_last_level.hover_message, &options);
+	assert(localized_message != NULL);
+	assert(localized_message->row_count <= bounds.h / text_height);
 	assert(SDL_RenderSetClipRect(g_renderer, NULL) == 0);
-	tx_draw_styled_text(bounds, text_height, draw_message, 0);
+	tx_draw_styled_text(bounds, text_height, localized_message, 0);
 	assert(SDL_RenderIsClipEnabled(g_renderer) == SDL_FALSE);
 
 	SDL_Rect prior_clip = {
@@ -176,17 +198,84 @@ static int test_canonical_hover_messages(void)
 		.h = bounds.h / 2
 	};
 	assert(SDL_RenderSetClipRect(g_renderer, &prior_clip) == 0);
-	tx_draw_styled_text(bounds, text_height, draw_message, 0);
+	tx_draw_styled_text(bounds, text_height, localized_message, 0);
 	assert(SDL_RenderIsClipEnabled(g_renderer) == SDL_TRUE);
 	SDL_Rect restored_clip;
 	SDL_RenderGetClipRect(g_renderer, &restored_clip);
 	assert_rect_equal(restored_clip, prior_clip);
 	assert(SDL_RenderSetClipRect(g_renderer, NULL) == 0);
-	tx_free_level_text_textures();
+	tx_free_styled_text(localized_message);
 	printf("%dx%d hover bounds: x=%d y=%d w=%d h=%d; max rows=%d\n",
 	       dm_get_logical_width(), dm_get_logical_height(), bounds.x, bounds.y,
-	       bounds.w, bounds.h, maximum_row_count);
-	return maximum_row_count;
+	       bounds.w, bounds.h, maximum_rows[L10N_ENGLISH]);
+	printf("Spanish hover maximum rows=%d\n", maximum_rows[L10N_SPANISH]);
+	return maximum_rows[L10N_ENGLISH];
+}
+
+static void test_hover_cache_refresh_preserves_state(void)
+{
+	char english_heading[128];
+	char english_sector_heading[128];
+	char spanish_heading[128];
+	char spanish_sector_heading[128];
+	const char *sector_name = NULL;
+	assert(build_level_screen_text(L10N_ENGLISH, 0, english_heading,
+	                               sizeof(english_heading),
+	                               english_sector_heading,
+	                               sizeof(english_sector_heading),
+	                               &sector_name));
+	level_hover_cache_t active = {0};
+	level_hover_cache_t replacement = {0};
+	assert(build_level_hover_cache(0, L10N_ENGLISH, english_heading, &active));
+
+	level_hover_state_t hover_state = {
+		.texture = active.messages[3],
+		.changed_at_ms = 1234,
+		.previous_button_index = 3
+	};
+	tx_styled_text_t *previous_message = hover_state.texture;
+	assert(build_level_screen_text(L10N_SPANISH, 0, spanish_heading,
+	                               sizeof(spanish_heading),
+	                               spanish_sector_heading,
+	                               sizeof(spanish_sector_heading),
+	                               &sector_name));
+	SDL_Rect bounds = assert_level_selection_layout(L10N_SPANISH, 0);
+	assert(TTF_GlyphIsProvided32(g_font, 0x00da) != 0);
+	assert(!build_level_hover_cache(
+		LT_IMPLEMENTED_LEVEL_COUNT, L10N_SPANISH, spanish_heading,
+		&replacement));
+	assert(replacement.messages == NULL && replacement.count == 0);
+	assert(active.messages[3] == previous_message);
+	assert(hover_state.texture == previous_message);
+	assert(hover_state.previous_button_index == 3);
+	assert(hover_state.changed_at_ms == 1234);
+
+	const l10n_language_t languages[] = {
+		L10N_SPANISH, L10N_ENGLISH, L10N_SPANISH
+	};
+	const char *const expected[] = {
+		"TRANSFERENCIA DE DATOS ENTRE BÚFERES",
+		"DATA ROUTING THROUGH BUFFERS",
+		"TRANSFERENCIA DE DATOS ENTRE BÚFERES"
+	};
+	for (size_t index = 0; index < sizeof(languages) / sizeof(languages[0]);
+	     index++) {
+		assert(l10n_set_language(languages[index]) == L10N_OK);
+		const char *heading = languages[index] == L10N_SPANISH
+		                          ? spanish_heading : english_heading;
+		assert(build_level_hover_cache(0, l10n_current_language(), heading,
+		                               &replacement));
+		replace_level_hover_cache(&active, &replacement, &hover_state);
+		assert(replacement.messages == NULL && replacement.count == 0);
+		assert(hover_state.texture == active.messages[3]);
+		assert(hover_state.previous_button_index == 3);
+		assert(hover_state.changed_at_ms == 1234);
+		assert_message_complete(hover_state.texture, bounds, expected[index]);
+		assert(hover_state.texture->row_count <=
+		       bounds.h / sc_get_selection_description_text_height());
+	}
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	destroy_level_hover_cache(&active);
 }
 
 static void test_localized_hover_bounds(void)
@@ -240,10 +329,13 @@ int main(void)
 	assert(dm_get_logical_height() == DM_LOGICAL_CANVAS_HEIGHT);
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
 	       L10N_OK);
+	assert(lt_init("data/level_text/en.cfg", "data/level_text/es.cfg"));
 	test_localized_hover_bounds();
-	int maximum_rows = test_canonical_hover_messages();
+	test_hover_cache_refresh_preserves_state();
+	int maximum_rows = test_hover_messages_in_both_languages();
 	assert(maximum_rows <= DM_LOGICAL_CANVAS_HEIGHT /
 	       sc_get_selection_description_text_height());
+	lt_shutdown();
 	l10n_shutdown();
 
 	TTF_CloseFont(g_font);

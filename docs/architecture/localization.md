@@ -51,11 +51,26 @@ checks the registry for invalid or duplicate names, validates each catalog
 against it, and separately reports parity differences in key order. Missing
 registered keys fail even when absent from both catalogs; unknown keys fail
 even when present in both. The shipped catalogs currently contain only the
-registered representative code keys. Future tutorial and level references
-should be gathered from their definitions and validated alongside the static
-registry against these same catalogs, rather than stored in a second
-localization system. Those data keys are not yet implemented or validated.
-Validation is included in `make verify`.
+registered representative code keys.
+
+Level-selection hover and challenge prose are authored as data rather than
+code-owned UI keys. `level_text_lt` owns the strict English/Spanish catalogs in
+`data/level_text/en.cfg` and `data/level_text/es.cfg` for implemented levels
+0–15. Each ordered section contains only `hover_message` and `challenge`;
+the canonical `data/levels/<id>/level.cfg` files retain mechanics and no prose.
+The repository validates complete coverage, UTF-8 and parser limits, fixed
+buffer names, translated architecture terminology, and level-specific numeric
+contracts before publishing either locale. Generic `buffers` is prose and is
+translated as `búferes`, unlike the protected complete buffer names. Lookups
+are borrowed until `lt_shutdown`. `main` loads and shuts down this repository
+with localization.
+Level-selection screens own prebuilt styled hover rows and refresh them
+transactionally by localization revision while preserving the hovered button
+and typewriter state. The code-window owner resolves challenge prose by level
+ID and refreshes its styled challenge by revision; a failed replacement leaves
+the previous challenge and program state intact. This is separate from the
+typed `localization_l10n` key registry. Validation is included in
+`make validate-localization` and `make verify`.
 
 The shared SDL text-texture path validates UTF-8 before rendering, and text
 measurement uses SDL_ttf's UTF-8 APIs. Typewriter progression advances at UTF-8

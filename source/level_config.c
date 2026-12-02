@@ -20,8 +20,6 @@
 #define LINE_SIZE 512
 
 typedef struct level_config_t {
-	char challenge[LINE_SIZE];
-	char hover_message[LINE_SIZE];
 	char instructions[128];
 	char registers[128];
 	char input_type[32];
@@ -284,7 +282,6 @@ static void apply_level(int level_id, level_config_t *config)
 	}
 
 	cw_set_stage_name(title);
-	cw_set_challenge_text(config->challenge);
 	iw_create_instruction_list();
 	add_instructions(config->instructions);
 	create_register_list();
@@ -301,12 +298,7 @@ static void apply_level(int level_id, level_config_t *config)
 static void parse_level_config_property(level_config_t *config, char *key,
                                         char *value)
 {
-	if (strcmp(key, "challenge") == 0)
-		snprintf(config->challenge, sizeof(config->challenge), "%s", value);
-	else if (strcmp(key, "hover_message") == 0)
-		snprintf(config->hover_message, sizeof(config->hover_message), "%s",
-		         value);
-	else if (strcmp(key, "instructions") == 0)
+	if (strcmp(key, "instructions") == 0)
 		snprintf(config->instructions, sizeof(config->instructions), "%s", value);
 	else if (strcmp(key, "registers") == 0)
 		snprintf(config->registers, sizeof(config->registers), "%s", value);
@@ -418,27 +410,6 @@ static int parse_level_config(int level_id, level_config_t *out_config)
 		fprintf(stderr, "level.cfg: level %d section not found\n", level_id);
 		return FAIL;
 	}
-	return SUCCESS;
-}
-
-int lc_load_hover_message(int level_id, char *buffer, size_t buffer_size)
-{
-	if (buffer != NULL && buffer_size > 0)
-		buffer[0] = '\0';
-	if (buffer == NULL || buffer_size == 0 || level_id < 0 ||
-	    level_id >= LV_LEVEL_QUANTITY)
-		return FAIL;
-
-	level_config_t config;
-	if (parse_level_config(level_id, &config) != SUCCESS)
-		return FAIL;
-	if (config.hover_message[0] == '\0') {
-		fprintf(stderr, "level.cfg: level %d is missing hover_message\n",
-		        level_id);
-		return FAIL;
-	}
-
-	snprintf(buffer, buffer_size, "%s", config.hover_message);
 	return SUCCESS;
 }
 

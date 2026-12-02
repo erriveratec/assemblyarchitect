@@ -25,6 +25,7 @@
 #include "gameplay/operand_feedback_of.h"
 #include "ui/instruction_feedback_if.h"
 #include "localization_l10n.h"
+#include "level_text_lt.h"
 #include "test_production_font.h"
 
 #define g_challenge_text cw_get_challenge_text_for_testing()
@@ -1381,6 +1382,90 @@ static void test_operand_feedback_styled_layout(void)
 	l10n_shutdown();
 }
 
+static void test_level_challenge_localization(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	assert(lt_init("data/level_text/en.cfg", "data/level_text/es.cfg"));
+	SDL_Rect stage_box = cw_get_stage_code_box();
+	cw_set_code_box(stage_box);
+	cw_set_scroll_box(stage_box);
+	cw_reset_challenge_text_factory();
+
+	assert(cw_set_challenge_level(12));
+	char english_text[512];
+	assert(reconstruct_styled_rows(g_challenge_text, english_text,
+	                               sizeof(english_text)));
+	assert(strstr(english_text, "A + 10, B + 9, C + 8, D + 7") != NULL);
+	tx_styled_text_t *english_challenge = g_challenge_text;
+	const code_program_t *program = cw_get_code_program();
+	int challenge_level = cw_get_challenge_level_for_testing();
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	cw_set_challenge_text_factory(test_challenge_text_factory);
+	fail_challenge_creation = true;
+	int calls_before_failure = challenge_factory_calls;
+	assert(!cw_refresh_challenge_text_for_testing());
+	assert(g_challenge_text == english_challenge);
+	assert(cw_get_challenge_level_for_testing() == challenge_level);
+	assert(cw_get_code_program() == program);
+	assert(challenge_factory_calls == calls_before_failure + 1);
+	assert(cw_refresh_challenge_text_for_testing());
+	assert(challenge_factory_calls == calls_before_failure + 1);
+
+	fail_challenge_creation = false;
+	cw_reset_challenge_text_factory();
+	assert(cw_set_challenge_level(12));
+	char spanish_text[512];
+	assert(reconstruct_styled_rows(g_challenge_text, spanish_text,
+	                               sizeof(spanish_text)));
+	assert(strstr(spanish_text, "A + 10, B + 9, C + 8, D + 7") != NULL);
+	assert(strstr(spanish_text, "Input Buffer [ib]") != NULL);
+	assert(cw_get_code_program() == program);
+
+	const l10n_language_t languages[] = {L10N_ENGLISH, L10N_SPANISH};
+	int maximum_rows[2] = {0};
+	int text_height = ty_message_height();
+	for (size_t language = 0;
+	     language < sizeof(languages) / sizeof(languages[0]); language++) {
+		assert(l10n_set_language(languages[language]) == L10N_OK);
+		for (int level_id = 0; level_id < LT_IMPLEMENTED_LEVEL_COUNT;
+		     level_id++) {
+			lt_level_text_t expected = {0};
+			assert(lt_get(level_id, languages[language], &expected));
+			assert(cw_set_challenge_level(level_id));
+			char reconstructed[512];
+			assert(reconstruct_styled_rows(g_challenge_text, reconstructed,
+			                               sizeof(reconstructed)));
+			assert(strcmp(reconstructed, expected.challenge) == 0);
+			SDL_Rect container = cw_get_stage_code_box();
+			cw_set_scroll_box(container);
+			SDL_Rect content = cw_get_text_box_rect();
+			assert(content.w ==
+			       container.w - 2 * um_padding_horizontal_with_border());
+			assert(content.h == g_challenge_text->row_count * text_height);
+			assert(content.x >= container.x && content.y >= container.y);
+			assert((int64_t)content.x + content.w <=
+			       (int64_t)container.x + container.w);
+			assert((int64_t)content.y + content.h <=
+			       (int64_t)container.y + container.h);
+			for (int row = 0; row < g_challenge_text->row_count; row++) {
+				assert(g_challenge_text->rows[row].rendered_width <=
+				       content.w);
+			}
+			if (g_challenge_text->row_count > maximum_rows[language]) {
+				maximum_rows[language] = g_challenge_text->row_count;
+			}
+		}
+	}
+	printf("Challenge maximum rows: English=%d Spanish=%d\n",
+	       maximum_rows[L10N_ENGLISH], maximum_rows[L10N_SPANISH]);
+
+	cw_set_challenge_text("");
+	lt_shutdown();
+	l10n_shutdown();
+}
+
 int main(void)
 {
 	assert(SDL_Init(0) == 0);
@@ -1403,6 +1488,7 @@ int main(void)
 	test_pulsed_challenge_geometry();
 	test_blank_wrap_and_overflow();
 	test_operand_feedback_styled_layout();
+	test_level_challenge_localization();
 
 	TTF_CloseFont(g_font);
 	SDL_DestroyRenderer(g_renderer);

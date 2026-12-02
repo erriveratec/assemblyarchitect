@@ -36,6 +36,7 @@ Before a significant change, read:
 - `code_layout_cly`: pure code-window geometry
 - `code_renderer_cr`: code-window presentation
 - `code_window_cw`: SDL-aware orchestration and remaining compatibility adapters
+- `level_text_lt`: validated English/Spanish level hover and challenge prose, separate from mechanics
 - `localization_l10n`: immutable translation catalogs, language state and fallback;
   see [localization](architecture/localization.md)
 

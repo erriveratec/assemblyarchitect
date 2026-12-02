@@ -143,6 +143,10 @@ void init_level(int level_id)
 	rg_set_register_box(register_bounds);
 
 	fl_file_initialize_level(level_id);
+	if (!cw_set_challenge_level(level_id)) {
+		fprintf(stderr, "Unable to initialize challenge text for level %d\n",
+		        level_id);
+	}
 
 	// must go after level loading
 	rg_init_flag_and_vboxes();

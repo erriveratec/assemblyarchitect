@@ -25,6 +25,8 @@ typedef tx_styled_text_t *(*cw_challenge_text_factory_t)(
 void cw_set_challenge_text_factory(cw_challenge_text_factory_t factory);
 void cw_reset_challenge_text_factory(void);
 tx_styled_text_t *cw_get_challenge_text_for_testing(void);
+bool cw_refresh_challenge_text_for_testing(void);
+int cw_get_challenge_level_for_testing(void);
 #endif
 
 static inline bool cw_is_active_operand_replacement_slot(

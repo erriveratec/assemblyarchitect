@@ -89,8 +89,21 @@ makefile = File.read('Makefile')
 require_check(makefile.include?('DATA_DIRS = sound fonts data img') &&
               makefile.include?('cp -R $$dir $(APP_RESOURCES)/'),
               'App bundle must package the fonts resource directory')
-%w[data/operand_feedback.cfg data/operand_feedback_es.cfg].each do |path|
-  require_check(File.file?(path), "Missing operand-feedback locale file #{path}")
+%w[
+  data/operand_feedback.cfg
+  data/operand_feedback_es.cfg
+  data/level_text/en.cfg
+  data/level_text/es.cfg
+].each do |path|
+  require_check(File.file?(path), "Missing required locale resource #{path}")
+end
+(0..16).each do |level_id|
+  path = format('data/levels/%02d/level.cfg', level_id)
+  config = File.read(path)
+  require_check(
+    !config.match?(/^\s*(hover_message|challenge)\s*=/),
+    "Level prose must remain outside canonical mechanics: #{path}"
+  )
 end
 visual_baseline_policy = File.read('docs/governance/visual-baseline-policy.md')
 require_check(visual_baseline_policy.match?(/PxPlus\s+IBM VGA 8x16/) &&

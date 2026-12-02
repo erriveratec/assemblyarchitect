@@ -293,7 +293,7 @@ test-operand-highlights: | $(TEST_BUILD_DIR)
 	./$(OPERAND_HIGHLIGHTS_TEST_EXEC)
 
 test-level-config-hover: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(LEVEL_CONFIG_HOVER_TEST_SOURCE) $(TEST_SOURCES) -o $(LEVEL_CONFIG_HOVER_TEST_EXEC) \
+	$(CC) $(CFLAGS) -DLEVEL_TEXT_TESTING $(LEVEL_CONFIG_HOVER_TEST_SOURCE) $(TEST_SOURCES) -o $(LEVEL_CONFIG_HOVER_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(LEVEL_CONFIG_HOVER_TEST_EXEC)
 
@@ -380,9 +380,11 @@ test-escape-menu-localization: | $(TEST_BUILD_DIR)
 validate-localization: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) tests/localization_validate.c \
 	    $(S_DIR)/localization_l10n.c $(S_DIR)/gameplay/operand_feedback_of.c \
-	    $(S_DIR)/utf8_u8.c -o $(TEST_BUILD_DIR)/localization_validate \
+	    $(S_DIR)/level_text_lt.c $(S_DIR)/utf8_u8.c \
+	    -o $(TEST_BUILD_DIR)/localization_validate \
 	    $(SDL_INCLUDES) -F$(FRAMEWORK_DIR)
-	./$(TEST_BUILD_DIR)/localization_validate data/locales/en.cfg data/locales/es.cfg
+	./$(TEST_BUILD_DIR)/localization_validate data/locales/en.cfg data/locales/es.cfg \
+	    data/level_text/en.cfg data/level_text/es.cfg
 
 test-utf8-validation: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) $(UTF8_VALIDATION_TEST_SOURCE) $(S_DIR)/utf8_u8.c -o $(UTF8_VALIDATION_TEST_EXEC)

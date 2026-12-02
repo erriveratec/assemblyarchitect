@@ -28,6 +28,8 @@
 #include "ui/escape_menu_em.h"
 #include "ui/ui_metrics_um.h"
 #include "ui/typography_ty.h"
+#include "level_text_lt.h"
+#include "localization_l10n.h"
 
 
 #define NOT_FOUND -1
@@ -62,6 +64,9 @@ typedef struct code_window_state_t {
 	cr_assets_t renderer_assets;
 	tx_styled_text_t *challenge_text;
 	texture_t *stage_name;
+	int challenge_level_id;
+	uint64_t challenge_revision;
+	uint64_t challenge_failed_revision;
 	uint64_t next_label_identity;
 	Uint32 code_box_width;
 	Uint32 code_box_y;
@@ -78,7 +83,8 @@ typedef struct code_window_state_t {
 
 static code_window_state_t g_code_window = {
 	.code_box_width = 355,
-	.code_box_y = 50
+	.code_box_y = 50,
+	.challenge_level_id = -1
 };
 
 #define CODE_BOX_W (g_code_window.code_box_width)
@@ -103,6 +109,62 @@ static tx_styled_text_t *cw_create_challenge_text(
 	return tx_create_styled_text_for_width(width, text_height, text, options);
 }
 
+static tx_styled_text_t *cw_invoke_challenge_text_factory(
+	int width, int text_height, const char *text,
+	const tx_styled_text_options_t *options);
+static int cw_get_code_text_width(void);
+
+static tx_styled_text_t *cw_build_challenge_text(const char *text)
+{
+	if (text == NULL || text[0] == '\0') return NULL;
+	const tx_styled_text_options_t options = {
+		.highlight_arch_tokens = false,
+		.parse_authoring_prefixes = false,
+		.body_color = C_SILVERGREY
+	};
+	return cw_invoke_challenge_text_factory(
+		cw_get_code_text_width(), ty_message_height(), text, &options);
+}
+
+static void cw_commit_challenge_text(tx_styled_text_t *replacement)
+{
+	tx_styled_text_t *previous = g_challenge_text;
+	g_challenge_text = replacement;
+	tx_free_styled_text(previous);
+	if (g_scroll_box.w > 0 && g_scroll_box.h > 0) {
+		cw_set_scroll_box(g_scroll_box);
+	}
+}
+
+static bool cw_refresh_challenge_text(void)
+{
+	if (g_code_window.challenge_level_id < 0) return true;
+	uint64_t revision = l10n_revision();
+	if (revision == 0 || revision == g_code_window.challenge_revision ||
+	    revision == g_code_window.challenge_failed_revision) {
+		return true;
+	}
+	g_code_window.challenge_failed_revision = revision;
+	lt_level_text_t text = {0};
+	if (!lt_get(g_code_window.challenge_level_id, l10n_current_language(),
+	            &text)) {
+		SDL_Log("Could not resolve challenge text for level %d",
+		        g_code_window.challenge_level_id);
+		return false;
+	}
+	tx_styled_text_t *replacement = cw_build_challenge_text(text.challenge);
+	if (replacement == NULL) {
+		SDL_Log("Could not refresh challenge text for level %d at localization revision %llu",
+		        g_code_window.challenge_level_id,
+		        (unsigned long long)revision);
+		return false;
+	}
+	cw_commit_challenge_text(replacement);
+	g_code_window.challenge_revision = revision;
+	g_code_window.challenge_failed_revision = 0;
+	return true;
+}
+
 #ifdef CW_CHALLENGE_TEXT_TESTING
 static cw_challenge_text_factory_t g_challenge_text_factory =
 	cw_create_challenge_text;
@@ -121,6 +183,16 @@ void cw_reset_challenge_text_factory(void)
 tx_styled_text_t *cw_get_challenge_text_for_testing(void)
 {
 	return g_challenge_text;
+}
+
+bool cw_refresh_challenge_text_for_testing(void)
+{
+	return cw_refresh_challenge_text();
+}
+
+int cw_get_challenge_level_for_testing(void)
+{
+	return g_code_window.challenge_level_id;
 }
 
 static tx_styled_text_t *cw_invoke_challenge_text_factory(
@@ -1163,6 +1235,9 @@ void cw_destroy_code_window_assets(void)
 	g_code_window.program = NULL;
 	g_code_window.next_label_identity = 0;
 	g_code_window.pending_scroll_y = 0;
+	g_code_window.challenge_level_id = -1;
+	g_code_window.challenge_revision = 0;
+	g_code_window.challenge_failed_revision = 0;
 }
 
 void cw_destroy_renderer_assets(void)
@@ -1365,22 +1440,41 @@ bool cw_calculate_challenge_frame_rect(
 void cw_set_challenge_text(const char *text)
 {
 	assert(NULL != text && "The text pointer is NULL");
-	tx_free_styled_text(g_challenge_text);
-	g_challenge_text = NULL;
 	if (text[0] == '\0') {
+		cw_commit_challenge_text(NULL);
+		g_code_window.challenge_level_id = -1;
+		g_code_window.challenge_revision = 0;
+		g_code_window.challenge_failed_revision = 0;
 		return;
 	}
-	int w = cw_get_code_text_width();
-	int h = ty_message_height();
-	const tx_styled_text_options_t options = {
-		.highlight_arch_tokens = false,
-		.parse_authoring_prefixes = false,
-		.body_color = C_SILVERGREY
-	};
-	g_challenge_text = cw_invoke_challenge_text_factory(w, h, text, &options);
-	if (g_challenge_text == NULL) {
+	tx_styled_text_t *replacement = cw_build_challenge_text(text);
+	if (replacement == NULL) {
 		fprintf(stderr, "Unable to create styled challenge text\n");
+		return;
 	}
+	cw_commit_challenge_text(replacement);
+	g_code_window.challenge_level_id = -1;
+	g_code_window.challenge_revision = 0;
+	g_code_window.challenge_failed_revision = 0;
+}
+
+bool cw_set_challenge_level(int level_id)
+{
+	lt_level_text_t text = {0};
+	if (!lt_get(level_id, l10n_current_language(), &text)) {
+		SDL_Log("Could not resolve challenge text for level %d", level_id);
+		return false;
+	}
+	tx_styled_text_t *replacement = cw_build_challenge_text(text.challenge);
+	if (replacement == NULL) {
+		SDL_Log("Could not create challenge text for level %d", level_id);
+		return false;
+	}
+	cw_commit_challenge_text(replacement);
+	g_code_window.challenge_level_id = level_id;
+	g_code_window.challenge_revision = l10n_revision();
+	g_code_window.challenge_failed_revision = 0;
+	return true;
 }
 
 void cw_set_challenge_highlight(bool enabled)
@@ -1605,6 +1699,7 @@ static void adjust_code_box_position(void)
  */
 void cw_draw_code_window(void)
 {
+	(void)cw_refresh_challenge_text();
 	code_box_height_adjust();
 	if (in_code_window()) {
 		adjust_code_box_position();
