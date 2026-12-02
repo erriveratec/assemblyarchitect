@@ -16,7 +16,8 @@ SDL_Rect vb_get_size(void);
 SDL_Rect vb_get_text_size(void);
 int vb_get_vertical_offset(void);
 void vb_copy(vb_value_box_t *dst, vb_value_box_t src, bool copy_position);
-/* Display bounds may be larger than the canonical bounds used to transport values. */
+/* Replaces dst's owned texture and copies value/type/visibility from src.
+ * Centers canonical bounds on src->box; null src or dst is a no-op. */
 void vb_copy_for_transport(vb_value_box_t *dst, const vb_value_box_t *src);
 void vb_draw(vb_value_box_t *box, SDL_Color color);
 

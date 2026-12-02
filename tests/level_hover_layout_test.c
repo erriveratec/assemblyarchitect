@@ -1,16 +1,46 @@
 #include <assert.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <SDL.h>
 #include <SDL_ttf.h>
 
 #include "sdl_config.h"
+#include "ui/button_bt.h"
 #include "test_production_font.h"
 #include "../source/ui/screens/select_level_sl.c"
 
+extern iface_btn_t *ret_btn;
+
 static const int SHIPPED_HOVER_MESSAGE_COUNT = 17;
+
+static void assert_rect_inside_logical_canvas(SDL_Rect rect)
+{
+	assert(rect.w > 0 && rect.h > 0);
+	assert(rect.x >= 0 && rect.y >= 0);
+	assert((int64_t)rect.x + rect.w <= dm_get_logical_width());
+	assert((int64_t)rect.y + rect.h <= dm_get_logical_height());
+}
+
+static void assert_rectangles_disjoint(SDL_Rect first, SDL_Rect second)
+{
+	assert((int64_t)first.x + first.w <= second.x ||
+	       (int64_t)second.x + second.w <= first.x ||
+	       (int64_t)first.y + first.h <= second.y ||
+	       (int64_t)second.y + second.h <= first.y);
+}
+
+static void assert_no_return_control_overlap(SDL_Rect bounds)
+{
+	assert(ret_btn == NULL);
+	iface_btn_t return_button = {0};
+	ret_btn = &return_button;
+	sb_handle_screen_resize();
+	assert_rectangles_disjoint(bounds, return_button.r);
+	ret_btn = NULL;
+}
 
 static void assert_rect_equal(SDL_Rect actual, SDL_Rect expected)
 {
@@ -41,23 +71,60 @@ static void assert_message_complete(int level_id, SDL_Rect bounds,
 	assert(strcmp(reconstructed, expected) == 0);
 }
 
+static SDL_Rect assert_level_selection_layout(l10n_language_t language,
+	                                         unsigned int sector_id)
+{
+	char screen_heading[128];
+	char sector_heading[128];
+	const char *sector_name = NULL;
+	assert(build_level_screen_text(language, sector_id, screen_heading,
+	                               sizeof(screen_heading), sector_heading,
+	                               sizeof(sector_heading), &sector_name));
+	assert(sector_name != NULL);
+
+	SDL_Rect title = sc_get_selection_title_bounds(sector_heading);
+	SDL_Rect subtitle = get_sector_subtitle_box(screen_heading, sector_name);
+	SDL_Rect upper_separator = get_subtitle_separator(screen_heading);
+	SDL_Rect first_button = get_level_button_box(screen_heading);
+	SDL_Rect second_button = first_button;
+	second_button.y += get_sel_level_offset_y();
+	SDL_Rect lower_separator = get_sector_0_lower_separator(screen_heading);
+	SDL_Rect hover_bounds;
+
+	assert(get_level_hover_description_bounds(&hover_bounds, screen_heading));
+	assert_rect_inside_logical_canvas(title);
+	assert_rect_inside_logical_canvas(subtitle);
+	assert_rect_inside_logical_canvas(upper_separator);
+	assert_rect_inside_logical_canvas(first_button);
+	assert_rect_inside_logical_canvas(second_button);
+	assert_rect_inside_logical_canvas(lower_separator);
+	assert_rect_inside_logical_canvas(hover_bounds);
+
+	assert_rectangles_disjoint(title, subtitle);
+	assert_rectangles_disjoint(subtitle, upper_separator);
+	assert_rectangles_disjoint(upper_separator, first_button);
+	assert_rectangles_disjoint(first_button, second_button);
+	assert_rectangles_disjoint(second_button, lower_separator);
+	assert_rectangles_disjoint(lower_separator, hover_bounds);
+	assert_no_return_control_overlap(hover_bounds);
+	assert(hover_bounds.y >= lower_separator.y + lower_separator.h +
+	       (int)SECTOR_TITLE_SEPARATOR);
+
+	return hover_bounds;
+}
+
 static int test_canonical_hover_messages(void)
 {
-	SDL_Rect bounds;
-	assert(get_level_hover_description_bounds(&bounds));
-	assert(bounds.w > 0 && bounds.h > 0);
-	assert(bounds.x >= 0 && bounds.y >= 0);
-	assert((int64_t)bounds.x + bounds.w <= dm_get_logical_width());
-	assert((int64_t)bounds.y + bounds.h <= dm_get_logical_height());
+	char screen_heading[128];
+	char sector_heading[128];
+	const char *sector_name = NULL;
+	assert(build_level_screen_text(L10N_ENGLISH, 0, screen_heading,
+	                               sizeof(screen_heading), sector_heading,
+	                               sizeof(sector_heading), &sector_name));
+	SDL_Rect bounds =
+	    assert_level_selection_layout(L10N_ENGLISH, 0);
 	int text_height = sc_get_selection_description_text_height();
 	assert(bounds.h / text_height >= 1);
-	SDL_Rect separator = get_sector_0_lower_separator();
-	SDL_Rect first_button = get_level_button_box();
-	int second_row_bottom = first_button.y + get_sel_level_offset_y() +
-	                        first_button.h;
-	assert(second_row_bottom <= separator.y);
-	assert((int64_t)bounds.y >= (int64_t)separator.y + separator.h +
-				   (int)SECTOR_TITLE_SEPARATOR);
 
 	tx_styled_text_options_t options = {
 		.highlight_arch_tokens = false,
@@ -76,7 +143,7 @@ static int test_canonical_hover_messages(void)
 	for (size_t sector = 0;
 	     sector < sizeof(sector_starts) / sizeof(sector_starts[0]); sector++) {
 		int first_level_id = sector_starts[sector];
-		load_sector_hover_messages(first_level_id);
+		load_sector_hover_messages(first_level_id, screen_heading);
 		int end_level_id = first_level_id + LV_SECTOR_LV_QTY;
 		if (end_level_id > SHIPPED_HOVER_MESSAGE_COUNT)
 			end_level_id = SHIPPED_HOVER_MESSAGE_COUNT;
@@ -122,15 +189,38 @@ static int test_canonical_hover_messages(void)
 	return maximum_row_count;
 }
 
-static void test_canonical_hover_bounds(void)
+static void test_localized_hover_bounds(void)
 {
-	SDL_Rect bounds;
-	assert(get_level_hover_description_bounds(&bounds));
-	assert(bounds.h >= sc_get_selection_description_text_height());
-	assert(bounds.x >= 0 && bounds.y >= 0);
-	assert((int64_t)bounds.x + bounds.w <= dm_get_logical_width());
-	assert((int64_t)bounds.y + bounds.h <= dm_get_logical_height());
+	char english_heading[128];
+	char english_sector_heading[128];
+	char spanish_heading[128];
+	char spanish_sector_heading[128];
+	const char *english_sector_name = NULL;
+	const char *spanish_sector_name = NULL;
+	assert(build_level_screen_text(L10N_ENGLISH, 0, english_heading,
+	                               sizeof(english_heading),
+	                               english_sector_heading,
+	                               sizeof(english_sector_heading),
+	                               &english_sector_name));
+	assert(build_level_screen_text(L10N_SPANISH, 0, spanish_heading,
+	                               sizeof(spanish_heading),
+	                               spanish_sector_heading,
+	                               sizeof(spanish_sector_heading),
+	                               &spanish_sector_name));
+	assert(strcmp(english_heading, spanish_heading) != 0);
+	assert(strcmp(english_sector_name, spanish_sector_name) != 0);
 
+	const l10n_language_t languages[] = {L10N_ENGLISH, L10N_SPANISH};
+	const unsigned int sectors[] = {0, 1};
+	for (size_t language = 0;
+	     language < sizeof(languages) / sizeof(languages[0]); language++) {
+		for (size_t sector = 0;
+		     sector < sizeof(sectors) / sizeof(sectors[0]); sector++) {
+			SDL_Rect bounds = assert_level_selection_layout(
+			    languages[language], sectors[sector]);
+			assert(bounds.h >= sc_get_selection_description_text_height());
+		}
+	}
 }
 
 int main(void)
@@ -148,10 +238,13 @@ int main(void)
 
 	assert(dm_get_logical_width() == DM_LOGICAL_CANVAS_WIDTH);
 	assert(dm_get_logical_height() == DM_LOGICAL_CANVAS_HEIGHT);
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	test_localized_hover_bounds();
 	int maximum_rows = test_canonical_hover_messages();
 	assert(maximum_rows <= DM_LOGICAL_CANVAS_HEIGHT /
 	       sc_get_selection_description_text_height());
-	test_canonical_hover_bounds();
+	l10n_shutdown();
 
 	TTF_CloseFont(g_font);
 	SDL_DestroyRenderer(g_renderer);
