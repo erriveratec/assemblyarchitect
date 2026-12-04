@@ -387,7 +387,7 @@ validate-localization: | $(TEST_BUILD_DIR)
 	    -o $(TEST_BUILD_DIR)/localization_validate \
 	    $(SDL_INCLUDES) -F$(FRAMEWORK_DIR)
 	./$(TEST_BUILD_DIR)/localization_validate data/locales/en.cfg data/locales/es.cfg \
-	    data/level_text/en.cfg data/level_text/es.cfg
+	    data/levels
 
 test-utf8-validation: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) $(UTF8_VALIDATION_TEST_SOURCE) $(S_DIR)/utf8_u8.c -o $(UTF8_VALIDATION_TEST_EXEC)

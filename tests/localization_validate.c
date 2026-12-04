@@ -5,12 +5,12 @@
 
 int main(int argc, char **argv)
 {
-	if (argc != 5) {
-		fprintf(stderr, "usage: localization_validate ENGLISH SPANISH LEVEL_TEXT_EN LEVEL_TEXT_ES\n");
+	if (argc != 4) {
+		fprintf(stderr, "usage: localization_validate ENGLISH SPANISH LEVELS_ROOT\n");
 		return 2;
 	}
 	bool valid = l10n_validate_files(argv[1], argv[2], stderr);
-	if (!lt_validate_files(argv[3], argv[4], stderr)) {
+	if (!lt_validate_files(argv[3], stderr)) {
 		valid = false;
 	}
 	char error[512];

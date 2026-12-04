@@ -2,7 +2,9 @@
 #define TUTORIAL_TR_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "draw_dw.h"
+#include "localization_l10n.h"
 #include "text_tx.h"
 
 #define TUTORIAL_STEP_NAME_LENGTH 64
@@ -59,10 +61,21 @@ typedef enum tutorial_highlight_t {
 
 #define TUTORIAL_MAX_ARROWS 4
 
+typedef enum tutorial_text_representation_t {
+    TUTORIAL_TEXT_NONE,
+    TUTORIAL_TEXT_LEGACY,
+    TUTORIAL_TEXT_MULTILINGUAL
+} tutorial_text_representation_t;
+
 typedef struct tutorial_step_t {
     char name[TUTORIAL_STEP_NAME_LENGTH];
     char text[TUTORIAL_STEP_TEXT_LENGTH];
+    char *localized_text[2];
+    tutorial_text_representation_t text_representation;
     tx_styled_text_t *text_message;
+    uint64_t text_revision;
+    uint64_t text_failed_revision;
+    l10n_language_t text_language;
     int priority;
     tutorial_box_t box;
     bool large_box;

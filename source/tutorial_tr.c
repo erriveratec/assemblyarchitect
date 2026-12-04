@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -19,6 +20,7 @@
 #include "tutorial_tr.h"
 #include "tutorial_tr_internal.h"
 #include "game_mechanics_mc.h"
+#include "utf8_u8.h"
 
 #define TUTORIAL_PATH_FORMAT "data/levels/%02d/tutorial.cfg"
 #define TUTORIAL_MAX_STEPS 32
@@ -26,6 +28,19 @@
 static tutorial_step_t        g_steps[TUTORIAL_MAX_STEPS];
 static int                    g_step_count;
 static const tutorial_step_t *g_current_step = NULL;
+
+static tutorial_step_t *find_step(const char *name);
+static bool tr_refresh_step_text(tutorial_step_t *step);
+
+static void tr_destroy_steps(tutorial_step_t *steps, int count)
+{
+	if (steps == NULL || count < 0 || count > TUTORIAL_MAX_STEPS) return;
+	for (int index = 0; index < count; index++) {
+		tx_free_styled_text(steps[index].text_message);
+		free(steps[index].localized_text[0]);
+		free(steps[index].localized_text[1]);
+	}
+}
 
 static int tr_get_edit_exception(const tutorial_step_t *step,
                                  const cs_context_t    *context)
@@ -177,6 +192,8 @@ const tutorial_step_t *tr_update(const cs_context_t *context)
 
 	if (step != g_current_step) {
 		g_current_step = step;
+		tutorial_step_t *mutable_step = find_step(step->name);
+		if (mutable_step != NULL) mutable_step->text_failed_revision = 0;
 		tr_initialize_step_arrows(step);
 	}
 
@@ -612,11 +629,7 @@ void tr_clear(void)
 	sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, FAST, false);
 	rg_set_zero_flag_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
 	iw_set_highlight_instructions(0);
-	for (int index = 0; index < g_step_count; index++) {
-		tx_free_styled_text(g_steps[index].text_message);
-
-		g_steps[index].text_message = NULL;
-	}
+	tr_destroy_steps(g_steps, g_step_count);
 
 	memset(g_steps, 0, sizeof(g_steps));
 
@@ -802,6 +815,72 @@ static tx_text_box_options_t get_text_box_options(const tutorial_step_t *step)
 	return options;
 }
 
+static const char *tr_text_for_language(const tutorial_step_t *step,
+                                        l10n_language_t language)
+{
+	if (step == NULL) return NULL;
+	if (step->text_representation == TUTORIAL_TEXT_LEGACY) {
+		return step->text[0] != '\0' ? step->text : NULL;
+	}
+	if (step->text_representation != TUTORIAL_TEXT_MULTILINGUAL ||
+	    (language != L10N_ENGLISH && language != L10N_SPANISH)) {
+		return NULL;
+	}
+	return step->localized_text[(size_t)language];
+}
+
+static bool tr_create_step_text_message(tutorial_step_t *step,
+                                        l10n_language_t language,
+                                        uint64_t revision)
+{
+	const char *text = tr_text_for_language(step, language);
+	if (step == NULL || text == NULL) return false;
+	tx_text_box_options_t text_box = get_text_box_options(step);
+	tx_text_layout_info_t layout = {0};
+	tx_styled_text_t *replacement =
+	    tx_create_styled_text_box_message(&text_box, text, &layout);
+	if (replacement == NULL) return false;
+	if (layout.overflowed) {
+		fprintf(stderr,
+		        "tutorial step '%s' text overflows: requires %d rows, "
+		        "box supports %d, %d row%s clipped\n",
+		        step->name, layout.required_rows, layout.visible_rows,
+		        layout.overflow_rows,
+		        layout.overflow_rows == 1 ? "" : "s");
+	}
+	tx_free_styled_text(step->text_message);
+	step->text_message = replacement;
+	step->text_revision = revision;
+	step->text_failed_revision = 0;
+	step->text_language = language;
+	return true;
+}
+
+static bool tr_refresh_step_text(tutorial_step_t *step)
+{
+	if (step == NULL || step->text_representation == TUTORIAL_TEXT_NONE) {
+		return true;
+	}
+	l10n_language_t language =
+	    step->text_representation == TUTORIAL_TEXT_LEGACY
+	        ? L10N_ENGLISH
+	        : l10n_current_language();
+	uint64_t revision = l10n_revision();
+	if (step->text_message != NULL && step->text_revision == revision &&
+	    step->text_language == language) {
+		return true;
+	}
+	if (revision == step->text_failed_revision) return false;
+	step->text_failed_revision = revision;
+	if (!tr_create_step_text_message(step, language, revision)) {
+		fprintf(stderr,
+		        "tutorial step '%s': localized text presentation refresh failed\n",
+		        step->name);
+		return false;
+	}
+	return true;
+}
+
 static int get_header(tutorial_header_t header) { return TX_NONE + header; }
 
 void tr_render_step(const char *name)
@@ -811,6 +890,7 @@ void tr_render_step(const char *name)
 		return;
 	}
 
+	(void)tr_refresh_step_text(step);
 	tx_text_box_options_t text_box = get_text_box_options(step);
 	tx_draw_styled_text_box_message(&text_box, step->text_message,
 	                                get_header(step->header));
@@ -832,14 +912,166 @@ void tr_render_step(const char *name)
 	}
 }
 
-static bool tr_parse_tutorial_stream(FILE *file, const char *source_name)
+#define TUTORIAL_MULTILINGUAL_TEXT_CAPACITY 8192
+
+typedef enum tutorial_text_block_t {
+	TUTORIAL_TEXT_BLOCK_NONE,
+	TUTORIAL_TEXT_BLOCK_LEGACY,
+	TUTORIAL_TEXT_BLOCK_ENGLISH,
+	TUTORIAL_TEXT_BLOCK_SPANISH
+} tutorial_text_block_t;
+
+static int tr_parse_text_marker(const char *text, bool *is_begin,
+                                tutorial_text_block_t *block)
 {
-	if (file == NULL || source_name == NULL) return false;
+	if (text == NULL || is_begin == NULL || block == NULL) return -1;
+	if (strcmp(text, "text_begin") == 0) {
+		*is_begin = true;
+		*block = TUTORIAL_TEXT_BLOCK_LEGACY;
+		return 1;
+	}
+	if (strcmp(text, "text_end") == 0) {
+		*is_begin = false;
+		*block = TUTORIAL_TEXT_BLOCK_LEGACY;
+		return 1;
+	}
+	if (strncmp(text, "text.", 5) != 0) return 0;
+	size_t length = strlen(text);
+	bool begin = length > 6 &&
+	             strcmp(text + length - 6, "_begin") == 0;
+	bool end = length > 4 &&
+	           strcmp(text + length - 4, "_end") == 0;
+	if (!begin && !end) return -1;
+	size_t suffix_length = begin ? 6 : 4;
+	size_t language_length = length - 5 - suffix_length;
+	if (language_length != 2) return -1;
+	const char *language = text + 5;
+	if (strncmp(language, "en", 2) == 0) {
+		*block = TUTORIAL_TEXT_BLOCK_ENGLISH;
+	} else if (strncmp(language, "es", 2) == 0) {
+		*block = TUTORIAL_TEXT_BLOCK_SPANISH;
+	} else {
+		return -1;
+	}
+	*is_begin = begin;
+	return 1;
+}
+
+static bool tr_is_behavior_key_line(const char *line)
+{
+	char key[128];
+	const char *equals = strchr(line, '=');
+	if (equals == NULL) return false;
+	size_t length = (size_t)(equals - line);
+	if (length >= sizeof(key)) return false;
+	memcpy(key, line, length);
+	key[length] = '\0';
+	char *trimmed = trim(key);
+	if (strncmp(trimmed, "when.", 5) == 0 ||
+	    strncmp(trimmed, "effects.", 8) == 0) {
+		return true;
+	}
+	static const char *const keys[] = {
+		"box", "box_size", "text_size", "header", "dismiss", "priority",
+		"arrow", "arrows", "highlight", "highlight_instruction"
+	};
+	for (size_t index = 0; index < sizeof(keys) / sizeof(keys[0]); index++) {
+		if (strcmp(trimmed, keys[index]) == 0) return true;
+	}
+	return false;
+}
+
+static bool tr_validate_tutorial_text(const char *text, size_t length)
+{
+	if (text == NULL || length == 0 || !u8_is_valid(text, length)) {
+		return false;
+	}
+	for (size_t index = 0; index < length; index++) {
+		unsigned char character = (unsigned char)text[index];
+		if ((character < 0x20 &&
+		     character != '\n' && character != '\t') ||
+		    character == 0x7f) {
+			return false;
+		}
+	}
+	const char *line = text;
+	while (line < text + length) {
+		const char *line_end = memchr(line, '\n',
+		                              (size_t)(text + length - line));
+		size_t line_length = line_end != NULL
+		                         ? (size_t)(line_end - line)
+		                         : (size_t)(text + length - line);
+		while (line_length > 0 &&
+		       (*line == ' ' || *line == '\t')) {
+			line++;
+			line_length--;
+		}
+		if (line_length > 0 && *line == '@') {
+			static const char *const prefixes[] = {
+				"@syntax ", "@directive ", "@warning "
+			};
+			bool recognized = false;
+			for (size_t index = 0;
+			     index < sizeof(prefixes) / sizeof(prefixes[0]); index++) {
+				size_t prefix_length = strlen(prefixes[index]);
+				if (line_length > prefix_length &&
+				    strncmp(line, prefixes[index], prefix_length) == 0) {
+					const char *content = line + prefix_length;
+					while (content < line + line_length &&
+					       (*content == ' ' || *content == '\t')) {
+						content++;
+					}
+					recognized = content < line + line_length;
+					break;
+				}
+			}
+			if (!recognized) return false;
+		}
+		if (line_end == NULL) break;
+		line = line_end + 1;
+	}
+	return true;
+}
+
+static bool tr_append_text_line(char *buffer, size_t *used,
+                               size_t *line_count, const char *line,
+                               size_t line_length)
+{
+	if (buffer == NULL || used == NULL || line_count == NULL ||
+	    line == NULL) {
+		return false;
+	}
+	size_t separator = *line_count == 0 ? 0 : 1;
+	if (*used > TUTORIAL_MULTILINGUAL_TEXT_CAPACITY - separator ||
+	    line_length >= TUTORIAL_MULTILINGUAL_TEXT_CAPACITY -
+	                       *used - separator) {
+		return false;
+	}
+	if (separator != 0) buffer[(*used)++] = '\n';
+	memcpy(buffer + *used, line, line_length);
+	*used += line_length;
+	buffer[*used] = '\0';
+	(*line_count)++;
+	return true;
+}
+
+static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
+                                     tutorial_step_t *steps,
+                                     int *parsed_step_count)
+{
+	if (file == NULL || source_name == NULL || steps == NULL ||
+	    parsed_step_count == NULL) {
+		return false;
+	}
+	*parsed_step_count = 0;
 	char             line[512];
 	tutorial_step_t *step         = NULL;
-	bool             reading_text = false;
+	tutorial_text_block_t reading_text = TUTORIAL_TEXT_BLOCK_NONE;
 	bool             arrow_key_seen = false;
 	size_t           text_line_count = 0;
+	size_t           text_length = 0;
+	char             text_buffer[TUTORIAL_MULTILINGUAL_TEXT_CAPACITY];
+	text_buffer[0] = '\0';
 
 	while (fgets(line, sizeof(line), file) != NULL) {
 		if (strchr(line, '\n') == NULL && !feof(file)) {
@@ -852,37 +1084,38 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name)
 		raw_line[raw_length] = '\0';
 		line[raw_length] = '\0';
 		char *text = trim(line);
-		size_t text_length = strlen(text);
+		size_t trimmed_length = strlen(text);
 		char *closing_bracket = strchr(text, ']');
 
-		if (!reading_text && text_length > 0 &&
+		if (!reading_text && trimmed_length > 0 &&
 		    (text[0] == '#' || text[0] == ';')) {
 			continue;
 		}
 		if (!reading_text && text[0] == '[' &&
-		    !(text_length >= 2 && closing_bracket == text + text_length - 1)) {
+		    !(trimmed_length >= 2 &&
+		      closing_bracket == text + trimmed_length - 1)) {
 			fprintf(stderr, "%s: malformed section header\n", source_name);
 			goto invalid;
 		}
-		if (text_length >= 2 && text[0] == '[' &&
-		    closing_bracket == text + text_length - 1 &&
+		if (trimmed_length >= 2 && text[0] == '[' &&
+		    closing_bracket == text + trimmed_length - 1 &&
 		    strcmp(text, "[tutorial]") != 0) {
-			if (reading_text) {
+			if (reading_text != TUTORIAL_TEXT_BLOCK_NONE) {
 				fprintf(stderr,
 				        "%s step '%s' "
-				        "is missing text_end\n",
+				        "is missing its text block end delimiter\n",
 				        source_name, step != NULL ? step->name : "unknown");
 				goto invalid;
 			}
 
-			if (g_step_count == TUTORIAL_MAX_STEPS) {
+			if (*parsed_step_count == TUTORIAL_MAX_STEPS) {
 				fprintf(stderr, "%s: exceeds maximum step count\n", source_name);
 				goto invalid;
 			}
 
-			step = &g_steps[g_step_count++];
+			step = &steps[(*parsed_step_count)++];
+			memset(step, 0, sizeof(*step));
 			sscanf(text, "[%63[^]]]", step->name);
-			step->text_message                 = NULL;
 			step->priority                     = 0;
 			step->large_box                    = false;
 			step->large_text                   = false;
@@ -916,87 +1149,135 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name)
 			step->highlight_targets          = 0;
 			step->highlight_instruction_mask = 0;
 			step->active                     = true;
-			reading_text                     = false;
 			continue;
 		}
 
 		if (step == NULL) {
+			if (trimmed_length > 0 && text[0] == 't') {
+				bool is_begin = false;
+				tutorial_text_block_t block = TUTORIAL_TEXT_BLOCK_NONE;
+				if (tr_parse_text_marker(text, &is_begin, &block) != 0) {
+					fprintf(stderr, "%s: tutorial text block appears outside a step\n",
+					        source_name);
+					goto invalid;
+				}
+			}
 			continue;
 		}
 
-		if (strcmp(text, "text_begin") == 0) {
-			if (reading_text) {
+		bool is_begin = false;
+		tutorial_text_block_t marker_block = TUTORIAL_TEXT_BLOCK_NONE;
+		int marker_status = tr_parse_text_marker(text, &is_begin, &marker_block);
+		if (marker_status < 0) {
+			fprintf(stderr,
+			        "%s step '%s': unknown or malformed tutorial text language block\n",
+			        source_name, step->name);
+			goto invalid;
+		}
+		if (reading_text != TUTORIAL_TEXT_BLOCK_NONE) {
+			if (marker_status == 1) {
+				if (is_begin) {
+					fprintf(stderr,
+					        "%s step '%s': nested or mixed tutorial text block\n",
+					        source_name, step->name);
+					goto invalid;
+				}
+				if (marker_block != reading_text) {
+					fprintf(stderr,
+					        "%s step '%s': mismatched tutorial text end delimiter\n",
+					        source_name, step->name);
+					goto invalid;
+				}
+				if (!tr_validate_tutorial_text(text_buffer, text_length)) {
+					fprintf(stderr,
+					        "%s step '%s': %s tutorial text is empty, invalid UTF-8, or has invalid markup\n",
+					        source_name, step->name,
+					        reading_text == TUTORIAL_TEXT_BLOCK_LEGACY
+					            ? "legacy" : "multilingual");
+					goto invalid;
+				}
+				if (reading_text == TUTORIAL_TEXT_BLOCK_LEGACY) {
+					if (text_length >= sizeof(step->text)) {
+						fprintf(stderr,
+						        "%s step '%s': legacy text exceeds %zu bytes\n",
+						        source_name, step->name,
+						        sizeof(step->text) - 1);
+						goto invalid;
+					}
+					memcpy(step->text, text_buffer, text_length + 1);
+				} else {
+					size_t language =
+					    reading_text == TUTORIAL_TEXT_BLOCK_ENGLISH ? 0 : 1;
+					step->localized_text[language] =
+					    malloc(text_length + 1);
+					if (step->localized_text[language] == NULL) {
+						fprintf(stderr,
+						        "%s step '%s': localized text allocation failed\n",
+						        source_name, step->name);
+						goto invalid;
+					}
+					memcpy(step->localized_text[language], text_buffer,
+					       text_length + 1);
+				}
+				reading_text = TUTORIAL_TEXT_BLOCK_NONE;
+				text_length = 0;
+				text_line_count = 0;
+				text_buffer[0] = '\0';
+				continue;
+			}
+			if (tr_is_behavior_key_line(text)) {
 				fprintf(stderr,
-				        "%s step '%s' "
-				        "contains nested text_begin\n",
+				        "%s step '%s': behavior key is not allowed inside tutorial text\n",
 				        source_name, step->name);
 				goto invalid;
 			}
-			reading_text = true;
+			if (!tr_append_text_line(text_buffer, &text_length,
+			                         &text_line_count, raw_line, raw_length)) {
+				fprintf(stderr,
+				        "%s step '%s': tutorial text exceeds %d bytes\n",
+				        source_name, step->name,
+				        TUTORIAL_MULTILINGUAL_TEXT_CAPACITY - 1);
+				goto invalid;
+			}
+			continue;
+		}
+		if (marker_status == 1) {
+			if (!is_begin) {
+				fprintf(stderr,
+				        "%s step '%s': tutorial text end delimiter without a matching begin\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+			if (marker_block == TUTORIAL_TEXT_BLOCK_LEGACY) {
+				if (step->text_representation != TUTORIAL_TEXT_NONE) {
+					fprintf(stderr,
+					        "%s step '%s': duplicate or mixed legacy/tutorial text representation\n",
+					        source_name, step->name);
+					goto invalid;
+				}
+				step->text_representation = TUTORIAL_TEXT_LEGACY;
+			} else {
+				if (step->text_representation == TUTORIAL_TEXT_LEGACY) {
+					fprintf(stderr,
+					        "%s step '%s': legacy and multilingual tutorial text cannot be mixed\n",
+					        source_name, step->name);
+					goto invalid;
+				}
+				step->text_representation = TUTORIAL_TEXT_MULTILINGUAL;
+				size_t language =
+				    marker_block == TUTORIAL_TEXT_BLOCK_ENGLISH ? 0 : 1;
+				if (step->localized_text[language] != NULL) {
+					fprintf(stderr,
+					        "%s step '%s': duplicate %s tutorial text block\n",
+					        source_name, step->name,
+					        language == 0 ? "English" : "Spanish");
+					goto invalid;
+				}
+			}
+			reading_text = marker_block;
 			text_line_count = 0;
-			continue;
-		}
-
-		if (strcmp(text, "text_end") == 0) {
-			if (!reading_text) {
-				fprintf(stderr,
-				        "%s step '%s' "
-				        "contains text_end without text_begin\n",
-				        source_name, step->name);
-				goto invalid;
-			}
-
-			reading_text = false;
-
-			if (step->text[0] == '\0') {
-				fprintf(stderr,
-				        "%s step '%s' "
-				        "contains empty text\n",
-				        source_name, step->name);
-				goto invalid;
-			}
-
-			tx_text_box_options_t text_box = get_text_box_options(step);
-			tx_text_layout_info_t layout = {0};
-			step->text_message =
-			    tx_create_styled_text_box_message(&text_box, step->text, &layout);
-
-			if (step->text_message == NULL) {
-				fprintf(stderr,
-				        "%s: error: step '%s' "
-				        "could not create text texture\n",
-				        source_name, step->name);
-				goto invalid;
-			}
-			if (layout.overflowed) {
-				fprintf(stderr,
-				        "%s: warning: step '%s' text "
-				        "overflows: requires %d rows, box supports %d, %d "
-				        "row%s clipped\n",
-				        source_name, step->name, layout.required_rows,
-				        layout.visible_rows, layout.overflow_rows,
-				        layout.overflow_rows == 1 ? "" : "s");
-			}
-
-			continue;
-		}
-
-		if (reading_text) {
-			size_t used = strlen(step->text);
-			size_t separator_length = text_line_count == 0 ? 0 : 1;
-			if (used + separator_length + raw_length >= sizeof(step->text)) {
-				fprintf(stderr,
-				        "%s step '%s' text exceeds %zu bytes\n",
-				        source_name, step->name, sizeof(step->text) - 1);
-				goto invalid;
-			}
-
-			if (separator_length != 0) {
-				step->text[used++] = '\n';
-			}
-			memcpy(step->text + used, raw_line, raw_length);
-			step->text[used + raw_length] = '\0';
-			text_line_count++;
+			text_length = 0;
+			text_buffer[0] = '\0';
 			continue;
 		}
 
@@ -1191,20 +1472,58 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name)
 		}
 	}
 
-	if (reading_text) {
+	if (reading_text != TUTORIAL_TEXT_BLOCK_NONE) {
 		fprintf(stderr,
-		        "%s step '%s' "
-		        "is missing text_end at end of file\n",
+		        "%s step '%s': tutorial text is missing its end delimiter\n",
 		        source_name, step != NULL ? step->name : "unknown");
 		goto invalid;
 	}
 
-	return g_step_count > 0;
+	if (*parsed_step_count == 0) return false;
+	for (int index = 0; index < *parsed_step_count; index++) {
+		step = &steps[index];
+		if (step->text_representation == TUTORIAL_TEXT_MULTILINGUAL) {
+			if (step->localized_text[0] == NULL) {
+				fprintf(stderr,
+				        "%s step '%s': missing English multilingual tutorial text block\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+			if (step->localized_text[1] == NULL) {
+				fprintf(stderr,
+				        "%s step '%s': missing Spanish multilingual tutorial text block\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+		}
+		if (step->text_representation == TUTORIAL_TEXT_NONE) continue;
+		l10n_language_t language =
+		    step->text_representation == TUTORIAL_TEXT_LEGACY
+		        ? L10N_ENGLISH
+		        : l10n_current_language();
+		if (!tr_create_step_text_message(step, language, l10n_revision())) {
+			fprintf(stderr,
+			        "%s step '%s': %s tutorial text presentation could not be created\n",
+			        source_name, step->name,
+			        step->text_representation == TUTORIAL_TEXT_LEGACY
+			            ? "legacy" : "multilingual");
+			goto invalid;
+		}
+	}
+	return true;
 
 invalid:
 	fprintf(stderr, "%s: invalid tutorial metadata\n", source_name);
-	tr_clear();
 	return false;
+}
+
+static void tr_commit_steps(tutorial_step_t *steps, int step_count)
+{
+	tr_clear();
+	memcpy(g_steps, steps, (size_t)step_count * sizeof(steps[0]));
+	memset(steps, 0, (size_t)step_count * sizeof(steps[0]));
+	g_step_count = step_count;
+	g_current_step = NULL;
 }
 
 bool tr_load_level(int level_id)
@@ -1214,18 +1533,39 @@ bool tr_load_level(int level_id)
 	snprintf(relative_path, sizeof(relative_path), TUTORIAL_PATH_FORMAT,
 	         level_id);
 	ax_get_resource_path(path, sizeof(path), relative_path);
-	FILE *file = fopen(path, "r");
-	if (file == NULL) return false;
-	tr_clear();
-	bool loaded = tr_parse_tutorial_stream(file, path);
-	fclose(file);
+	FILE *file = fopen(path, "rb");
+	if (file == NULL) {
+		fprintf(stderr, "%s: could not open tutorial resource\n", path);
+		return false;
+	}
+	tutorial_step_t parsed[TUTORIAL_MAX_STEPS] = {0};
+	int parsed_step_count = 0;
+	bool loaded = tr_parse_tutorial_stream(
+	    file, path, parsed, &parsed_step_count);
+	if (fclose(file) != 0 && loaded) {
+		fprintf(stderr, "%s: tutorial resource close failed\n", path);
+		loaded = false;
+	}
+	if (loaded) {
+		tr_commit_steps(parsed, parsed_step_count);
+	} else {
+		tr_destroy_steps(parsed, parsed_step_count);
+	}
 	return loaded;
 }
 
 #ifdef TR_TUTORIAL_TESTING
 bool tr_load_tutorial_stream_for_testing(FILE *file, const char *fixture_name)
 {
-	tr_clear();
-	return tr_parse_tutorial_stream(file, fixture_name);
+	tutorial_step_t parsed[TUTORIAL_MAX_STEPS] = {0};
+	int parsed_step_count = 0;
+	bool loaded = tr_parse_tutorial_stream(
+	    file, fixture_name, parsed, &parsed_step_count);
+	if (loaded) {
+		tr_commit_steps(parsed, parsed_step_count);
+	} else {
+		tr_destroy_steps(parsed, parsed_step_count);
+	}
+	return loaded;
 }
 #endif

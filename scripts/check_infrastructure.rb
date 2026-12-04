@@ -92,19 +92,25 @@ require_check(makefile.include?('DATA_DIRS = sound fonts data img') &&
 %w[
   data/operand_feedback.cfg
   data/operand_feedback_es.cfg
-  data/level_text/en.cfg
-  data/level_text/es.cfg
 ].each do |path|
   require_check(File.file?(path), "Missing required locale resource #{path}")
 end
-(0..16).each do |level_id|
+(0..15).each do |level_id|
   path = format('data/levels/%02d/level.cfg', level_id)
   config = File.read(path)
   require_check(
     !config.match?(/^\s*(hover_message|challenge)\s*=/),
     "Level prose must remain outside canonical mechanics: #{path}"
   )
+  text_path = format('data/levels/%02d/text.cfg', level_id)
+  require_check(File.file?(text_path),
+                "Missing level-local prose resource #{text_path}")
 end
+require_check(!File.exist?('data/level_text'),
+              'Obsolete global level-text resources remain')
+require_check(Dir.glob('data/levels/*/text.cfg').sort ==
+                (0..15).map { |level_id| format('data/levels/%02d/text.cfg', level_id) },
+              'Level-local prose must cover exactly the implemented levels')
 visual_baseline_policy = File.read('docs/governance/visual-baseline-policy.md')
 require_check(visual_baseline_policy.match?(/PxPlus\s+IBM VGA 8x16/) &&
               !visual_baseline_policy.include?('DOSVGA437'),

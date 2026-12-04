@@ -24,7 +24,8 @@ claim that every invariant is proven.
 | `source/storage/save_sv.c`, `source/file_fl.c` | Text saves, level configuration, code serialization and storage delegation |
 | `source/game_mechanics_mc.c` | Execution, register/buffer transfers, jump dispatch |
 | `source/gameplay/code_state_cs.c` | Held-line and code-state queries for tutorial/interaction decisions |
-| `source/level_text_lt.{c,h}` | Strict English/Spanish repository for level-selection hover and challenge prose; canonical mechanics remain in level configuration |
+| `source/level_text_lt.{c,h}` | Strict English/Spanish repository loaded from each implemented level's `text.cfg`; canonical mechanics remain in `level.cfg` |
+| `source/tutorial_tr.{c,h}` | Tutorial metadata and owned legacy/bilingual text; staged loading and transactional localized presentation cache |
 
 The current working tree consolidates the program, edit session, renderer assets,
 challenge/stage assets, label allocator, code/scroll/text rectangles,
@@ -64,12 +65,16 @@ through `control_flow_cf`. Tutorials, operand highlights, arrows, and code state
 use owning model/edit modules for migrated reads, while geometry and hit acquisition
 still use controller adapters.
 
-`level_text_lt` parses both catalogs before application initialization and returns
-borrowed prose by stable level ID. `level_config` owns canonical level mechanics;
-level-selection screens own localized styled hover caches, and `code_window_cw`
-owns the currently rendered challenge text and refreshes it by localization
-revision. A failed text refresh preserves the prior visible presentation and
-does not mutate mechanics, program, or save state.
+`level_text_lt` parses every implemented level's adjacent `text.cfg` before
+application initialization and returns borrowed prose by stable level ID.
+`level_config` owns canonical level mechanics; level-selection screens own
+localized styled hover caches, and `code_window_cw` owns the currently rendered
+challenge text and refreshes it by localization revision. A failed text refresh
+preserves the prior visible presentation and does not mutate mechanics, program,
+or save state. `tutorial_tr` owns parsed tutorial step text, including
+language-specific strings for migrated steps and the styled presentation cache.
+Legacy tutorial blocks remain supported and are presented as English; parsing
+is staged, and cached presentation changes only after a replacement is built.
 
 Right-click cloning routes through `cw_clone_rclicked_line` to
 `ce_clone_line`. The edit-layer API owns rollback and editable-state derivation;

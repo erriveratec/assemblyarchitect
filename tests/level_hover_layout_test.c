@@ -329,7 +329,7 @@ int main(void)
 	assert(dm_get_logical_height() == DM_LOGICAL_CANVAS_HEIGHT);
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
 	       L10N_OK);
-	assert(lt_init("data/level_text/en.cfg", "data/level_text/es.cfg"));
+	assert(lt_init("data/levels"));
 	test_localized_hover_bounds();
 	test_hover_cache_refresh_preserves_state();
 	int maximum_rows = test_hover_messages_in_both_languages();

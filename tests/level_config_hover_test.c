@@ -3,19 +3,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "level_text_lt.h"
 #include "utf8_u8.h"
-
-static char fixture_english[] = "/tmp/assembly-level-text-en-XXXXXX";
-static char fixture_spanish[] = "/tmp/assembly-level-text-es-XXXXXX";
-
-static void remove_fixtures(void)
-{
-	unlink(fixture_english);
-	unlink(fixture_spanish);
-}
 
 static char *read_file(const char *path, size_t *length)
 {
@@ -63,228 +55,280 @@ static char *replace_once(const char *source, const char *needle,
 	return result;
 }
 
-static void assert_invalid_pair(const char *english, size_t english_length,
-                                const char *spanish, size_t spanish_length)
+static void level_text_path(char *path, size_t size, const char *root,
+                            int level_id)
 {
-	write_file(fixture_english, english, english_length);
-	write_file(fixture_spanish, spanish, spanish_length);
-	assert(!lt_validate_files(fixture_english, fixture_spanish, NULL));
+	int length = snprintf(path, size, "%s/%02d/text.cfg", root, level_id);
+	assert(length >= 0 && (size_t)length < size);
 }
 
-static void assert_invalid_english(const char *base_english,
-                                   const char *base_spanish,
-                                   const char *needle,
-                                   const char *replacement)
+static char *create_fixture_root(void)
 {
-	size_t english_length = 0;
-	char *english = replace_once(base_english, needle, replacement,
-	                             &english_length);
-	assert_invalid_pair(english, english_length, base_spanish,
-	                    strlen(base_spanish));
-	free(english);
+	char *root = malloc(64);
+	assert(root != NULL);
+	strcpy(root, "/tmp/assembly-level-text-XXXXXX");
+	assert(mkdtemp(root) != NULL);
+	for (int level_id = 0; level_id < LT_IMPLEMENTED_LEVEL_COUNT; level_id++) {
+		char directory[128];
+		int length = snprintf(directory, sizeof(directory), "%s/%02d",
+		                      root, level_id);
+		assert(length >= 0 && (size_t)length < sizeof(directory));
+		assert(mkdir(directory, 0700) == 0);
+
+		char source_path[128];
+		char destination_path[160];
+		length = snprintf(source_path, sizeof(source_path),
+		                  "data/levels/%02d/text.cfg", level_id);
+		assert(length >= 0 && (size_t)length < sizeof(source_path));
+		level_text_path(destination_path, sizeof(destination_path), root,
+		                level_id);
+		size_t source_length = 0;
+		char *source = read_file(source_path, &source_length);
+		write_file(destination_path, source, source_length);
+		free(source);
+	}
+	return root;
 }
 
-static void test_repository_lookup(const char *english_path,
-                                   const char *spanish_path)
+static void remove_fixture_root(char *root)
 {
-	assert(lt_validate_files(english_path, spanish_path, NULL));
-	assert(lt_init(english_path, spanish_path));
+	if (root == NULL) return;
+	for (int level_id = 0; level_id <= LT_IMPLEMENTED_LEVEL_COUNT; level_id++) {
+		char path[160];
+		char directory[128];
+		int length = snprintf(directory, sizeof(directory), "%s/%02d",
+		                      root, level_id);
+		assert(length >= 0 && (size_t)length < sizeof(directory));
+		level_text_path(path, sizeof(path), root, level_id);
+		unlink(path);
+		rmdir(directory);
+	}
+	char alias_directory[128];
+	int alias_length = snprintf(alias_directory, sizeof(alias_directory),
+	                            "%s/000", root);
+	assert(alias_length >= 0 && (size_t)alias_length < sizeof(alias_directory));
+	char alias_text_path[160];
+	alias_length = snprintf(alias_text_path, sizeof(alias_text_path),
+	                        "%s/text.cfg", alias_directory);
+	assert(alias_length >= 0 && (size_t)alias_length < sizeof(alias_text_path));
+	unlink(alias_text_path);
+	rmdir(alias_directory);
+	char overflow_directory[128];
+	alias_length = snprintf(
+		overflow_directory, sizeof(overflow_directory),
+		"%s/999999999999999999999999999999", root);
+	assert(alias_length >= 0 &&
+	       (size_t)alias_length < sizeof(overflow_directory));
+	char overflow_text_path[160];
+	alias_length = snprintf(overflow_text_path, sizeof(overflow_text_path),
+	                        "%s/text.cfg", overflow_directory);
+	assert(alias_length >= 0 &&
+	       (size_t)alias_length < sizeof(overflow_text_path));
+	unlink(overflow_text_path);
+	rmdir(overflow_directory);
+	assert(rmdir(root) == 0);
+	free(root);
+}
+
+static char *read_snapshot_value(const char *path, int wanted_level,
+                                 const char *wanted_field)
+{
+	FILE *file = fopen(path, "rb");
+	assert(file != NULL);
+	char line[1024];
+	int current_level = -1;
+	char *value = NULL;
+	while (fgets(line, sizeof(line), file) != NULL) {
+		line[strcspn(line, "\r\n")] = '\0';
+		if (sscanf(line, "[level %d]", &current_level) == 1) continue;
+		char *equals = strchr(line, '=');
+		if (current_level != wanted_level || equals == NULL) continue;
+		*equals = '\0';
+		char *field = line;
+		while (*field == ' ' || *field == '\t') field++;
+		char *field_end = field + strlen(field);
+		while (field_end > field &&
+		       (field_end[-1] == ' ' || field_end[-1] == '\t')) {
+			*--field_end = '\0';
+		}
+		if (strcmp(field, wanted_field) == 0) {
+			value = strdup(equals + 2);
+			assert(value != NULL);
+			break;
+		}
+	}
+	assert(fclose(file) == 0);
+	assert(value != NULL);
+	return value;
+}
+
+static void assert_migration_matches_snapshot(void)
+{
+	const char *snapshot_paths[] = {
+		"tests/fixtures/level_text_legacy/en.cfg",
+		"tests/fixtures/level_text_legacy/es.cfg"
+	};
+	const l10n_language_t languages[] = {L10N_ENGLISH, L10N_SPANISH};
+	for (int level_id = 0; level_id < LT_IMPLEMENTED_LEVEL_COUNT; level_id++) {
+		for (size_t locale = 0; locale < 2; locale++) {
+			lt_level_text_t actual = {0};
+			assert(lt_get(level_id, languages[locale], &actual));
+			char *hover = read_snapshot_value(
+				snapshot_paths[locale], level_id, "hover_message");
+			char *challenge = read_snapshot_value(
+				snapshot_paths[locale], level_id, "challenge");
+			assert(strcmp(actual.hover_message, hover) == 0);
+			assert(strcmp(actual.challenge, challenge) == 0);
+			assert(u8_is_valid(actual.hover_message,
+			                   strlen(actual.hover_message)));
+			assert(u8_is_valid(actual.challenge, strlen(actual.challenge)));
+			free(hover);
+			free(challenge);
+		}
+	}
+}
+
+static char *mutated_root(const char *needle, const char *replacement)
+{
+	char *root = create_fixture_root();
+	char path[160];
+	level_text_path(path, sizeof(path), root, 0);
+	size_t source_length = 0;
+	char *source = read_file(path, &source_length);
+	size_t changed_length = 0;
+	char *changed = replace_once(source, needle, replacement, &changed_length);
+	write_file(path, changed, changed_length);
+	free(changed);
+	free(source);
+	return root;
+}
+
+static void assert_rejected(char *root)
+{
+	assert(!lt_validate_files(root, NULL));
+	remove_fixture_root(root);
+}
+
+static void test_parser_rejections(void)
+{
+	assert_rejected(mutated_root(
+	    "en = ARCHITECTURE INTRODUCTION", "en = "));
+	assert_rejected(mutated_root(
+	    "en = ARCHITECTURE INTRODUCTION",
+	    "fr = ARCHITECTURE INTRODUCTION"));
+	assert_rejected(mutated_root(
+	    "en = ARCHITECTURE INTRODUCTION",
+	    "en = ARCHITECTURE INTRODUCTION\nen = duplicate"));
+	assert_rejected(mutated_root(
+	    "en = ARCHITECTURE INTRODUCTION\n",
+	    ""));
+	assert_rejected(mutated_root(
+	    "en = ARCHITECTURE INTRODUCTION",
+	    "title = ARCHITECTURE INTRODUCTION"));
+	assert_rejected(mutated_root(
+	    "[challenge]\n", "[challenge]\n[challenge]\n"));
+	assert_rejected(mutated_root(
+	    "en_end\n", "en_finish\n"));
+	assert_rejected(mutated_root(
+	    "es_begin\n", ""));
+	assert_rejected(mutated_root(
+	    "es_end\n", "es_end\nes_begin\nTexto duplicado\nes_end\n"));
+	assert_rejected(mutated_root(
+	    "INTRODUCCIÓN A LA ARQUITECTURA",
+	    "INTRODUCCI\xc3xN A LA ARQUITECTURA"));
+
+	char *root = create_fixture_root();
+	char path[160];
+	level_text_path(path, sizeof(path), root, 0);
+	assert(unlink(path) == 0);
+	assert_rejected(root);
+
+	root = create_fixture_root();
+	char directory[128];
+	int length = snprintf(directory, sizeof(directory), "%s/16", root);
+	assert(length >= 0 && (size_t)length < sizeof(directory));
+	assert(mkdir(directory, 0700) == 0);
+	level_text_path(path, sizeof(path), root, 16);
+	write_file(path, "not implemented\n", strlen("not implemented\n"));
+	assert_rejected(root);
+
+	root = create_fixture_root();
+	length = snprintf(directory, sizeof(directory), "%s/000", root);
+	assert(length >= 0 && (size_t)length < sizeof(directory));
+	assert(mkdir(directory, 0700) == 0);
+	char alias_path[160];
+	length = snprintf(alias_path, sizeof(alias_path), "%s/text.cfg", directory);
+	assert(length >= 0 && (size_t)length < sizeof(alias_path));
+	write_file(alias_path, "unimplemented alias\n",
+	           strlen("unimplemented alias\n"));
+	assert_rejected(root);
+
+	root = create_fixture_root();
+	length = snprintf(
+		directory, sizeof(directory), "%s/999999999999999999999999999999",
+		root);
+	assert(length >= 0 && (size_t)length < sizeof(directory));
+	assert(mkdir(directory, 0700) == 0);
+	length = snprintf(alias_path, sizeof(alias_path), "%s/text.cfg", directory);
+	assert(length >= 0 && (size_t)length < sizeof(alias_path));
+	write_file(alias_path, "numeric overflow\n", strlen("numeric overflow\n"));
+	assert_rejected(root);
+}
+
+static void test_multiline_and_repository_lifecycle(void)
+{
+	char *root = mutated_root(
+	    "Move the value from the Input Buffer [ib] to the Output Buffer [ob]",
+	    "Move the value from the Input Buffer [ib]\nthrough rax\nto the Output Buffer [ob]");
+	assert(lt_validate_files(root, NULL));
+	assert(lt_init(root));
 	lt_level_text_t text = {0};
 	assert(lt_get(0, L10N_ENGLISH, &text));
-	assert(strcmp(text.hover_message, "ARCHITECTURE INTRODUCTION") == 0);
-	assert(strstr(text.challenge, "Input Buffer [ib]") != NULL);
-	assert(lt_get(3, L10N_ENGLISH, &text));
-	assert(strcmp(text.hover_message, "DATA ROUTING THROUGH BUFFERS") == 0);
+	assert(strcmp(text.challenge,
+	              "Move the value from the Input Buffer [ib]\nthrough rax\nto the Output Buffer [ob]") == 0);
 	assert(lt_get(3, L10N_SPANISH, &text));
-	assert(strcmp(text.hover_message,
-	              "TRANSFERENCIA DE DATOS ENTRE BÚFERES") == 0);
-	assert(u8_is_valid(text.hover_message, strlen(text.hover_message)));
-	assert(strstr(text.challenge, "Input Buffer [ib]") != NULL);
-	assert(strstr(text.challenge, "Output Buffer [ob]") != NULL);
-	assert(lt_get(15, L10N_SPANISH, &text));
-	assert(strstr(text.hover_message, "RAMIFICACIONES") != NULL);
-	assert(strstr(text.challenge, "hasta encontrar 0") != NULL);
-	assert(u8_is_valid(text.challenge, strlen(text.challenge)));
-	assert(lt_get(8, L10N_ENGLISH, &text));
-	assert(strcmp(text.hover_message, "UNCONDITIONAL CONTROL FLOW") == 0);
-	assert(!lt_get(-1, L10N_ENGLISH, &text));
+	assert(strcmp(text.hover_message, "TRANSFERENCIA DE DATOS ENTRE BÚFERES") == 0);
+	assert(lt_get(-1, L10N_ENGLISH, &text) == false);
 	assert(!lt_get(LT_IMPLEMENTED_LEVEL_COUNT, L10N_SPANISH, &text));
-	assert(!lt_get(39, L10N_ENGLISH, &text));
 	assert(!lt_get(0, (l10n_language_t)2, &text));
 	lt_shutdown();
 	lt_shutdown();
+	remove_fixture_root(root);
 }
 
-static void test_parser_rejections(const char *base_english,
-                                   const char *base_spanish)
+static void test_allocation_failure_cleanup(void)
 {
-	assert_invalid_pair("", 0, base_spanish, strlen(base_spanish));
-	assert_invalid_english(
-		base_english, base_spanish,
-		"hover_message = ARCHITECTURE INTRODUCTION",
-		"hover_message = ");
-	assert_invalid_english(
-		base_english, base_spanish,
-		"challenge = Move the value from the Input Buffer [ib] to the Output Buffer [ob]",
-		"challenge = ");
-	assert_invalid_english(
-		base_english, base_spanish,
-		"hover_message = ARCHITECTURE INTRODUCTION",
-		"hover_message = ARCHITECTURE INTRODUCTION\ninput.count = 1");
-	assert_invalid_english(
-		base_english, base_spanish,
-		"hover_message = ARCHITECTURE INTRODUCTION",
-		"hover_message = ARCHITECTURE INTRODUCTION\nhover_message = duplicate");
-	assert_invalid_english(
-		base_english, base_spanish, "[level 0]", "[level 1]");
-	size_t modified_length = 0;
-	char *modified = malloc(strlen(base_english) + 32);
-	assert(modified != NULL);
-	snprintf(modified, strlen(base_english) + 32, "%s\n[level 0]\n", base_english);
-	assert_invalid_pair(modified, strlen(modified), base_spanish,
-	                    strlen(base_spanish));
-	free(modified);
-	assert_invalid_english(
-		base_english, base_spanish, "[level 15]",
-		"[level 16]");
-
-	modified = replace_once(base_english, "[level 15]",
-	                              "[level 39]", &modified_length);
-	assert_invalid_pair(modified, modified_length, base_spanish,
-	                    strlen(base_spanish));
-	free(modified);
-
-	size_t spanish_modified_length = 0;
-	modified = replace_once(
-		base_spanish, "hover_message = COMPOSICIÓN DE INSTRUCCIONES CON REGISTROS",
-		"hover_message = REGISTER-BASED INSTRUCTION COMPOSITION",
-		&spanish_modified_length);
-	assert_invalid_pair(base_english, strlen(base_english), modified,
-	                    spanish_modified_length);
-	free(modified);
-
-	modified = replace_once(
-		base_spanish, "TRANSFERENCIA DE DATOS ENTRE BÚFERES",
-		"TRANSFERENCIA DE DATOS ENTRE BUFFERS", &spanish_modified_length);
-	assert_invalid_pair(base_english, strlen(base_english), modified,
-	                    spanish_modified_length);
-	free(modified);
-
-	modified = replace_once(
-		base_spanish,
-		"Transfiere los valores de Input Buffer [ib] a Output Buffer [ob]",
-		"Transfiere los valores entre buffers de Input Buffer [ib] a Output Buffer [ob]",
-		&spanish_modified_length);
-	assert_invalid_pair(base_english, strlen(base_english), modified,
-	                    spanish_modified_length);
-	free(modified);
-
-	modified = replace_once(
-		base_spanish, "Input Buffer [ib]",
-		"Input Buffer [IB]", &spanish_modified_length);
-	assert_invalid_pair(base_english, strlen(base_english), modified,
-	                    spanish_modified_length);
-	free(modified);
-
-	const char *last_level = strstr(base_english, "[level 15]");
-	assert(last_level != NULL);
-	assert_invalid_pair(base_english, (size_t)(last_level - base_english),
-	                    base_spanish, strlen(base_spanish));
-
-	modified = replace_once(base_english, "[level 0]\n",
-	                        "[level 0]\nunknown = value\n",
-	                        &modified_length);
-	assert_invalid_pair(modified, modified_length, base_spanish,
-	                    strlen(base_spanish));
-	free(modified);
-
-	modified = replace_once(base_english, "ARCHITECTURE INTRODUCTION",
-	                        "ARCHITECTURE \xc3", &modified_length);
-	assert_invalid_pair(modified, modified_length, base_spanish,
-	                    strlen(base_spanish));
-	free(modified);
-
-	char *with_nul = malloc(strlen(base_english) + 2);
-	assert(with_nul != NULL);
-	size_t prefix = (size_t)(strstr(base_english, "INTRODUCTION") -
-	                         base_english);
-	memcpy(with_nul, base_english, prefix);
-	with_nul[prefix] = '\0';
-	memcpy(with_nul + prefix + 1, base_english + prefix,
-	       strlen(base_english) - prefix);
-	assert_invalid_pair(with_nul, strlen(base_english) + 1, base_spanish,
-	                    strlen(base_spanish));
-	free(with_nul);
-
-	char *overlong = malloc(strlen(base_english) + 1100);
-	assert(overlong != NULL);
-	size_t base_length = strlen(base_english);
-	memcpy(overlong, base_english, base_length);
-	memset(overlong + base_length, 'x', 1024);
-	overlong[base_length + 1024] = '\n';
-	overlong[base_length + 1025] = '\0';
-	assert_invalid_pair(overlong, base_length + 1025, base_spanish,
-	                    strlen(base_spanish));
-	free(overlong);
-
-	modified = replace_once(base_english, "[level 15]", "", &modified_length);
-	assert_invalid_pair(modified, modified_length, base_spanish,
-	                    strlen(base_spanish));
-	free(modified);
-
-	modified = replace_once(base_english, "[level 0]\n", "", &modified_length);
-	assert_invalid_pair(modified, modified_length, base_spanish,
-	                    strlen(base_spanish));
-	free(modified);
-
-	assert(!lt_validate_files("/tmp/assembly-level-text-missing",
-	                          base_spanish, NULL));
-
-	write_file(fixture_english, base_english, strlen(base_english) - 1);
-	write_file(fixture_spanish, base_spanish, strlen(base_spanish) - 1);
-	assert(lt_validate_files(fixture_english, fixture_spanish, NULL));
-}
-
-static void test_allocation_failure_cleanup(const char *english_path,
-                                            const char *spanish_path)
-{
+	char *root = create_fixture_root();
 	const size_t failure_points[] = {0, 31, 63};
 	for (size_t index = 0;
 	     index < sizeof(failure_points) / sizeof(failure_points[0]); index++) {
 		lt_shutdown();
 		lt_fail_allocation_after_for_testing(failure_points[index]);
-		assert(!lt_init(english_path, spanish_path));
+		assert(!lt_init(root));
 		lt_shutdown();
 		lt_shutdown();
 	}
 	lt_fail_allocation_after_for_testing(SIZE_MAX);
-	assert(lt_init(english_path, spanish_path));
+	assert(lt_init(root));
 	lt_shutdown();
+	remove_fixture_root(root);
 }
 
 int main(void)
 {
-	int english_fd = mkstemp(fixture_english);
-	int spanish_fd = mkstemp(fixture_spanish);
-	assert(english_fd >= 0 && spanish_fd >= 0);
-	assert(close(english_fd) == 0);
-	assert(close(spanish_fd) == 0);
-	assert(atexit(remove_fixtures) == 0);
+	assert(lt_validate_files("data/levels", stderr));
+	char *root = create_fixture_root();
+	assert(lt_init(root));
+	assert_migration_matches_snapshot();
+	lt_level_text_t text = {0};
+	assert(lt_get(8, L10N_ENGLISH, &text));
+	assert(strcmp(text.hover_message, "UNCONDITIONAL CONTROL FLOW") == 0);
+	lt_shutdown();
+	remove_fixture_root(root);
 
-	size_t english_length = 0;
-	size_t spanish_length = 0;
-	char *english = read_file("data/level_text/en.cfg", &english_length);
-	char *spanish = read_file("data/level_text/es.cfg", &spanish_length);
-	assert(english_length > 0 && spanish_length > 0);
-
-	test_repository_lookup("data/level_text/en.cfg",
-	                       "data/level_text/es.cfg");
-	test_parser_rejections(english, spanish);
-	test_allocation_failure_cleanup("data/level_text/en.cfg",
-	                                "data/level_text/es.cfg");
-
-	free(english);
-	free(spanish);
-	puts("level text parser and repository tests passed");
+	test_parser_rejections();
+	test_multiline_and_repository_lifecycle();
+	test_allocation_failure_cleanup();
+	puts("level-local text parser and migration tests passed");
 	return 0;
 }

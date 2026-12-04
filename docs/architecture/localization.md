@@ -54,16 +54,18 @@ even when present in both. The shipped catalogs currently contain only the
 registered representative code keys.
 
 Level-selection hover and challenge prose are authored as data rather than
-code-owned UI keys. `level_text_lt` owns the strict English/Spanish catalogs in
-`data/level_text/en.cfg` and `data/level_text/es.cfg` for implemented levels
-0–15. Each ordered section contains only `hover_message` and `challenge`;
-the canonical `data/levels/<id>/level.cfg` files retain mechanics and no prose.
-The repository validates complete coverage, UTF-8 and parser limits, fixed
-buffer names, translated architecture terminology, and level-specific numeric
-contracts before publishing either locale. Generic `buffers` is prose and is
-translated as `búferes`, unlike the protected complete buffer names. Lookups
-are borrowed until `lt_shutdown`. `main` loads and shuts down this repository
-with localization.
+code-owned UI keys. `level_text_lt` loads the English/Spanish text from
+`data/levels/00/text.cfg` through `data/levels/15/text.cfg`, beside each level's
+mechanics and tutorial. Each file has an ordered `[hover_message]` section with
+`en = ...` and `es = ...` values, followed by a `[challenge]` section with
+`en_begin`/`en_end` and `es_begin`/`es_end` blocks. Challenge blocks may contain
+multiple lines. The canonical `level.cfg` files retain mechanics and no prose.
+The loader validates complete coverage, rejects text for unimplemented levels,
+and checks UTF-8 and parser limits, fixed buffer names, translated architecture
+terminology, and level-specific numeric contracts before publishing content.
+Generic `buffers` is prose and is translated as `búferes`, unlike the protected
+complete buffer names. Lookups are borrowed until `lt_shutdown`. `main` loads
+and shuts down this repository with localization.
 Level-selection screens own prebuilt styled hover rows and refresh them
 transactionally by localization revision while preserving the hovered button
 and typewriter state. The code-window owner resolves challenge prose by level
@@ -71,6 +73,18 @@ ID and refreshes its styled challenge by revision; a failed replacement leaves
 the previous challenge and program state intact. This is separate from the
 typed `localization_l10n` key registry. Validation is included in
 `make validate-localization` and `make verify`.
+
+Tutorial configurations remain in each level's `tutorial.cfg`. A step may keep
+the legacy `text_begin`/`text_end` block or provide adjacent
+`text.en_begin`/`text.en_end` and `text.es_begin`/`text.es_end` blocks; a step
+must use exactly one representation. Legacy content is explicitly presented
+as English, while bilingual content selects from its owned English and Spanish
+strings. `tutorial_tr` stages file parsing before replacing the active tutorial
+and refreshes its styled text cache transactionally when the selected language
+revision changes. The migration is incremental: currently one of 86 textual
+steps across levels 00–16 is bilingual, and the remaining 85 retain the legacy
+format. This compatibility path is intentional until each legacy step receives
+reviewed Spanish content.
 
 The shared SDL text-texture path validates UTF-8 before rendering, and text
 measurement uses SDL_ttf's UTF-8 APIs. Typewriter progression advances at UTF-8

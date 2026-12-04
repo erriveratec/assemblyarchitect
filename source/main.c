@@ -99,14 +99,10 @@ int main(int argc, char *args[])
 		close_sdl();
 		return FAIL;
 	}
-	char level_text_english_path[512], level_text_spanish_path[512];
-	ax_get_resource_path(level_text_english_path,
-	                     sizeof(level_text_english_path),
-	                     "data/level_text/en.cfg");
-	ax_get_resource_path(level_text_spanish_path,
-	                     sizeof(level_text_spanish_path),
-	                     "data/level_text/es.cfg");
-	if (!lt_init(level_text_english_path, level_text_spanish_path)) {
+	char level_text_root[512];
+	ax_get_resource_path(level_text_root, sizeof(level_text_root),
+	                     "data/levels");
+	if (!lt_init(level_text_root)) {
 		l10n_shutdown();
 		close_sdl();
 		return FAIL;

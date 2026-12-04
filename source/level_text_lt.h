@@ -13,12 +13,11 @@ typedef struct lt_level_text_t {
 	const char *challenge;
 } lt_level_text_t;
 
-bool lt_init(const char *english_path, const char *spanish_path);
+bool lt_init(const char *levels_root);
 void lt_shutdown(void);
 /* Copies borrowed string pointers valid until lt_shutdown() into text. */
 bool lt_get(int level_id, l10n_language_t language, lt_level_text_t *text);
-bool lt_validate_files(const char *english_path, const char *spanish_path,
-                       FILE *diagnostics);
+bool lt_validate_files(const char *levels_root, FILE *diagnostics);
 
 #ifdef LEVEL_TEXT_TESTING
 void lt_fail_allocation_after_for_testing(size_t successful_allocations);
