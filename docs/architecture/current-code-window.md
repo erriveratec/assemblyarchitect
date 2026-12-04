@@ -74,7 +74,8 @@ preserves the prior visible presentation and does not mutate mechanics, program,
 or save state. `tutorial_tr` owns parsed tutorial step text, including
 language-specific strings for migrated steps and the styled presentation cache.
 Legacy tutorial blocks remain supported and are presented as English; parsing
-is staged, and cached presentation changes only after a replacement is built.
+is staged. A multilingual mouse-dismissed step owns its localized body and
+dismissal hint, and replaces both only after both are built successfully.
 
 Right-click cloning routes through `cw_clone_rclicked_line` to
 `ce_clone_line`. The edit-layer API owns rollback and editable-state derivation;

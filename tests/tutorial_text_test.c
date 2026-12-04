@@ -15,17 +15,26 @@
 #include "ui/typography_ty.h"
 #include "draw_dw.h"
 #include "aux.h"
+#include "arrow_ar.h"
+#include "buffers_bf.h"
 #include "sdl_config.h"
 #include "text_tx.h"
 #include "gameplay/highlight_animation_ha.h"
+#include "gameplay/interaction_rules_ir.h"
+#include "gameplay/win_condition_wc.h"
 #include "code_window_cw.h"
 #include "code_window_cw_internal.h"
+#include "game_mechanics_mc.h"
+#include "levels_lv.h"
+#include "mouse_ms.h"
+#include "registers_rg.h"
 #include "tutorial_tr.h"
 #include "tutorial_tr_internal.h"
 #include "gameplay/operand_feedback_of.h"
 #include "ui/instruction_feedback_if.h"
 #include "localization_l10n.h"
 #include "level_text_lt.h"
+#include "utf8_u8.h"
 #include "test_production_font.h"
 
 #define g_challenge_text cw_get_challenge_text_for_testing()
@@ -1587,15 +1596,16 @@ static void test_bilingual_production_tutorial_step(void)
 	assert(step->text_message == english_presentation);
 
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
-	const tutorial_step_t *legacy_step = tr_get_named_step("review_challenge");
-	assert(legacy_step != NULL &&
-	       legacy_step->text_representation == TUTORIAL_TEXT_LEGACY);
+	const tutorial_step_t *translated_step = tr_get_named_step("review_challenge");
+	assert(translated_step != NULL &&
+	       translated_step->text_representation == TUTORIAL_TEXT_MULTILINGUAL);
 	tr_render_step("review_challenge");
-	char legacy_rendered[512];
-	assert(reconstruct_styled_rows(legacy_step->text_message, legacy_rendered,
-	                               sizeof(legacy_rendered)));
-	assert(strstr(legacy_rendered,
-	              "The instruction sequence exceeds the execution limit") != NULL);
+	char translated_rendered[512];
+	assert(reconstruct_styled_rows(translated_step->text_message,
+	                               translated_rendered,
+	                               sizeof(translated_rendered)));
+	assert(strstr(translated_rendered,
+	              "La secuencia de instrucciones supera el límite de ejecución") != NULL);
 
 	tr_render_step("select_source_operand");
 	assert(reconstruct_styled_rows(step->text_message, rendered,
@@ -1631,10 +1641,1105 @@ static void test_bilingual_production_tutorial_step(void)
 	l10n_shutdown();
 }
 
+typedef struct tutorial_baseline_step_t {
+	tutorial_step_t behavior;
+	char english[TUTORIAL_STEP_TEXT_LENGTH];
+} tutorial_baseline_step_t;
+
+static void assert_same_tutorial_behavior(const tutorial_step_t *expected,
+                                          const tutorial_step_t *actual)
+{
+	assert(strcmp(expected->name, actual->name) == 0);
+#define ASSERT_TUTORIAL_FIELD(field) assert(expected->field == actual->field)
+	ASSERT_TUTORIAL_FIELD(priority);
+	ASSERT_TUTORIAL_FIELD(box);
+	ASSERT_TUTORIAL_FIELD(large_box);
+	ASSERT_TUTORIAL_FIELD(large_text);
+	ASSERT_TUTORIAL_FIELD(header);
+	ASSERT_TUTORIAL_FIELD(dismiss);
+	ASSERT_TUTORIAL_FIELD(arrow_count);
+	for (int index = 0; index < TUTORIAL_MAX_ARROWS; index++) {
+		assert(expected->arrow_ids[index] == actual->arrow_ids[index]);
+	}
+	ASSERT_TUTORIAL_FIELD(when_code_size);
+	ASSERT_TUTORIAL_FIELD(when_code_size_max);
+	ASSERT_TUTORIAL_FIELD(when_holding);
+	ASSERT_TUTORIAL_FIELD(when_held_instruction_id);
+	ASSERT_TUTORIAL_FIELD(when_held_instruction_not_id);
+	ASSERT_TUTORIAL_FIELD(when_operand_pending);
+	ASSERT_TUTORIAL_FIELD(when_operand_1_pending);
+	ASSERT_TUTORIAL_FIELD(when_operand_2_pending);
+	ASSERT_TUTORIAL_FIELD(when_first_operand_1_id);
+	ASSERT_TUTORIAL_FIELD(when_first_operand_2_id);
+	ASSERT_TUTORIAL_FIELD(when_last_operand_1_id);
+	ASSERT_TUTORIAL_FIELD(when_last_operand_2_id);
+	ASSERT_TUTORIAL_FIELD(when_last_line_state);
+	ASSERT_TUTORIAL_FIELD(when_code_sorted);
+	ASSERT_TUTORIAL_FIELD(when_play_state);
+	ASSERT_TUTORIAL_FIELD(when_won);
+	ASSERT_TUTORIAL_FIELD(when_operation_flag);
+	ASSERT_TUTORIAL_FIELD(when_operation_error);
+	ASSERT_TUTORIAL_FIELD(effect_code_editable);
+	ASSERT_TUTORIAL_FIELD(effect_code_editable_exception);
+	ASSERT_TUTORIAL_FIELD(effect_buffer_selectable);
+	ASSERT_TUTORIAL_FIELD(effect_register_selectable);
+	ASSERT_TUTORIAL_FIELD(effect_arrange_enabled);
+	ASSERT_TUTORIAL_FIELD(effect_delete_enabled);
+	ASSERT_TUTORIAL_FIELD(highlight_targets);
+	ASSERT_TUTORIAL_FIELD(highlight_instruction_mask);
+	ASSERT_TUTORIAL_FIELD(active);
+#undef ASSERT_TUTORIAL_FIELD
+}
+
+static int count_text_occurrences(const char *text, const char *token)
+{
+	int count = 0;
+	size_t length = strlen(token);
+	while ((text = strstr(text, token)) != NULL) {
+		count++;
+		text += length;
+	}
+	return count;
+}
+
+static void assert_protected_tutorial_text(const char *english,
+                                           const char *spanish)
+{
+	static const char *const tokens[] = {
+		"MOV", "rax", "rbx", "rcx", "rdx", "rdi", "[ib]", "[ob]",
+		"Input Buffer [ib]", "Output Buffer [ob]", "ADDRESS 00",
+		"ADDRESS 01", "@syntax ", "@directive ", "@warning "
+	};
+	for (size_t index = 0; index < sizeof(tokens) / sizeof(tokens[0]); index++) {
+		assert(count_text_occurrences(english, tokens[index]) ==
+		       count_text_occurrences(spanish, tokens[index]));
+	}
+	const char *english_syntax = english;
+	const char *spanish_syntax = spanish;
+	for (;;) {
+		english_syntax = strstr(english_syntax, "@syntax ");
+		spanish_syntax = strstr(spanish_syntax, "@syntax ");
+		assert((english_syntax == NULL) == (spanish_syntax == NULL));
+		if (english_syntax == NULL) break;
+		size_t english_length = strcspn(english_syntax, "\n");
+		size_t spanish_length = strcspn(spanish_syntax, "\n");
+		assert(english_length == spanish_length);
+		assert(strncmp(english_syntax, spanish_syntax, english_length) == 0);
+		english_syntax += english_length;
+		spanish_syntax += spanish_length;
+	}
+}
+
+static void test_tutorial_migration_against_baseline(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	int baseline_total = 0;
+	int baseline_legacy = 0;
+	int baseline_multilingual = 0;
+	for (int level_id = 0; level_id <= 1; level_id++) {
+		char fixture_path[128];
+		snprintf(fixture_path, sizeof(fixture_path),
+		         "tests/fixtures/tutorial_migration/%02d.cfg", level_id);
+		FILE *fixture = fopen(fixture_path, "rb");
+		assert(fixture != NULL);
+		assert(tr_load_tutorial_stream_for_testing(fixture, fixture_path));
+		assert(fclose(fixture) == 0);
+		int count = tr_get_step_count();
+		tutorial_baseline_step_t *baseline =
+		    calloc((size_t)count, sizeof(*baseline));
+		assert(baseline != NULL);
+		for (int index = 0; index < count; index++) {
+			const tutorial_step_t *step = tr_get_step(index);
+			assert(step != NULL);
+			baseline[index].behavior = *step;
+			const char *english;
+			if (step->text_representation == TUTORIAL_TEXT_LEGACY) {
+				baseline_legacy++;
+				english = step->text;
+			} else {
+				assert(step->text_representation ==
+				       TUTORIAL_TEXT_MULTILINGUAL);
+				baseline_multilingual++;
+				english = step->localized_text[L10N_ENGLISH];
+			}
+			assert(english != NULL &&
+			       strlen(english) < sizeof(baseline[index].english));
+			strcpy(baseline[index].english, english);
+		}
+		baseline_total += count;
+		assert(tr_load_level(level_id));
+		assert(tr_get_step_count() == count);
+		for (int index = 0; index < count; index++) {
+			const tutorial_step_t *step = tr_get_step(index);
+			assert(step != NULL);
+			assert_same_tutorial_behavior(&baseline[index].behavior, step);
+			assert(step->text_representation == TUTORIAL_TEXT_MULTILINGUAL);
+			assert(step->text[0] == '\0');
+			assert(step->localized_text[L10N_ENGLISH] != NULL);
+			assert(step->localized_text[L10N_SPANISH] != NULL);
+			assert(strcmp(step->localized_text[L10N_ENGLISH],
+			              baseline[index].english) == 0);
+			assert(step->localized_text[L10N_SPANISH][0] != '\0');
+			assert_protected_tutorial_text(
+			    step->localized_text[L10N_ENGLISH],
+			    step->localized_text[L10N_SPANISH]);
+		}
+		free(baseline);
+	}
+	assert(baseline_total == 29);
+	assert(baseline_legacy == 28);
+	assert(baseline_multilingual == 1);
+	printf("Tutorial migration baseline: %d steps, %d newly bilingual, "
+	       "%d previously bilingual\n",
+	       baseline_total, baseline_legacy, baseline_multilingual);
+	tr_clear();
+	l10n_shutdown();
+}
+
+static void assert_production_font_glyphs(const char *text)
+{
+	size_t length = strlen(text);
+	assert(u8_is_valid(text, length));
+	for (size_t offset = 0; offset < length;) {
+		size_t next = 0;
+		assert(u8_next_boundary(text, length, offset, &next));
+		unsigned char first = (unsigned char)text[offset];
+		uint32_t codepoint;
+		if (next - offset == 1) {
+			codepoint = first;
+		} else {
+			static const unsigned char masks[] = {0, 0, 0x1f, 0x0f, 0x07};
+			assert(next - offset <= 4);
+			codepoint = first & masks[next - offset];
+			for (size_t byte = offset + 1; byte < next; byte++) {
+				codepoint = (codepoint << 6) |
+				            ((unsigned char)text[byte] & 0x3f);
+			}
+		}
+		if (codepoint != '\n' && codepoint != '\t') {
+			assert(TTF_GlyphIsProvided32(g_font, codepoint) != 0);
+		}
+		offset = next;
+	}
+}
+
+static void test_tutorial_production_layout(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tx_init_global_msgs();
+	for (l10n_language_t language = L10N_ENGLISH;
+	     language <= L10N_SPANISH; language++) {
+		l10n_result_t hint = l10n_lookup_key_for_language(
+		    language, L10N_KEY_MESSAGE_CLICK_ANYWHERE);
+		assert(hint.status == L10N_OK && hint.text != NULL);
+		assert_production_font_glyphs(hint.text);
+	}
+	size_t longest_spanish = 0;
+	char longest_name[96] = {0};
+	int maximum_rows[2] = {0};
+	for (int level_id = 0; level_id <= 1; level_id++) {
+		assert(tr_load_level(level_id));
+		for (int index = 0; index < tr_get_step_count(); index++) {
+			const tutorial_step_t *step = tr_get_step(index);
+			assert(step != NULL &&
+			       step->text_representation == TUTORIAL_TEXT_MULTILINGUAL);
+			tx_text_box_options_t options =
+			    tr_get_text_box_options_for_testing(step);
+			SDL_Rect box;
+			SDL_Rect content;
+			int text_height = 0;
+			assert(tx_get_text_box_rects(
+			    &options, &box, &content, &text_height));
+			texture_t *header = tx_get_header_texture(TX_NONE + step->header);
+			if (step->header != TUTORIAL_HEADER_NONE) {
+				assert(header != NULL && header->texture != NULL);
+				SDL_Rect header_box = dw_get_iface_header_box(box);
+				int height = dw_get_h_iface_header_txt();
+				int width = ax_get_texture_w_fit_h(
+				    height, header);
+				assert(width > 0 && width <= header_box.w);
+				assert(height > 0 && height <= header_box.h);
+				assert(header_box.x >= box.x && header_box.y >= box.y);
+				assert(header_box.x + header_box.w <= box.x + box.w);
+				assert(header_box.y + header_box.h <= box.y + box.h);
+			}
+			int rows[2] = {0};
+			for (l10n_language_t language = L10N_ENGLISH;
+			     language <= L10N_SPANISH; language++) {
+				assert(l10n_set_language(language) == L10N_OK);
+				const char *text = step->localized_text[language];
+				assert_production_font_glyphs(text);
+				tx_text_layout_info_t layout = {0};
+				tx_styled_text_t *message =
+				    tx_create_styled_text_box_message(&options, text, &layout);
+				assert(message != NULL);
+				if (layout.overflowed) {
+					fprintf(stderr, "%02d/%s language %d requires %d rows; "
+					        "%d fit\n", level_id, step->name, language,
+					        layout.required_rows, layout.visible_rows);
+				}
+				assert(!layout.overflowed);
+				assert(message->row_count * text_height <= content.h);
+				for (int row = 0; row < message->row_count; row++) {
+					assert(message->rows[row].rendered_width <= content.w);
+				}
+				if (step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
+				    step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE) {
+					SDL_Rect hint;
+					assert(tx_get_bottom_msg_bounds(
+					    &options, TX_MSG_CLICKANY, &hint));
+					assert(hint.x >= box.x && hint.y >= box.y);
+					assert(hint.x + hint.w <= box.x + box.w);
+					assert(hint.y + hint.h <= box.y + box.h);
+					double body_bottom = content.y +
+					    (content.h + message->row_count * text_height) / 2.0;
+					assert(body_bottom <= hint.y);
+				}
+				rows[language] = message->row_count;
+				if (rows[language] > maximum_rows[language]) {
+					maximum_rows[language] = rows[language];
+				}
+				if (language == L10N_SPANISH &&
+				    strlen(text) > longest_spanish) {
+					longest_spanish = strlen(text);
+					snprintf(longest_name, sizeof(longest_name), "%02d/%s",
+					         level_id, step->name);
+				}
+				tx_free_styled_text(message);
+			}
+			printf("Tutorial layout %02d/%s: EN=%d ES=%d rows\n",
+			       level_id, step->name, rows[L10N_ENGLISH],
+			       rows[L10N_SPANISH]);
+		}
+	}
+	printf("Tutorial maximum rows: EN=%d ES=%d; longest Spanish: %s (%zu bytes)\n",
+	       maximum_rows[L10N_ENGLISH], maximum_rows[L10N_SPANISH],
+	       longest_name, longest_spanish);
+	tr_clear();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
+static void test_spanish_production_styles(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	assert(tr_load_level(0));
+	struct {
+		const char *step_name;
+		const char *prefix;
+		SDL_Color color;
+	} cases[] = {
+		{"review_challenge", "@directive ", C_AMBER},
+		{"objective", "@syntax ", C_TERMINAL_GREEN},
+		{"explain_missing_output", "@warning ", C_ORANGE}
+	};
+	for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index++) {
+		const tutorial_step_t *step = tr_get_named_step(cases[index].step_name);
+		assert(step != NULL);
+		const char *text = strstr(step->localized_text[L10N_SPANISH],
+		                          cases[index].prefix);
+		assert(text != NULL);
+		tx_styled_text_t *message = create_message(text);
+		assert(message->rows[0].fragment_count > 0);
+		assert(strchr(message->rows[0].test_text, '@') == NULL);
+		SDL_Color color = fragment_color(&message->rows[0].fragments[0]);
+		assert(color.r == cases[index].color.r &&
+		       color.g == cases[index].color.g &&
+		       color.b == cases[index].color.b);
+		tx_free_styled_text(message);
+	}
+	tr_clear();
+	l10n_shutdown();
+}
+
+static int tutorial_body_factory_calls;
+static int tutorial_hint_factory_calls;
+static int tutorial_hint_failure_call;
+static bool fail_tutorial_body;
+static bool fail_tutorial_hint;
+
+static tx_styled_text_t *test_tutorial_body_factory(
+	const tx_text_box_options_t *options, const char *text,
+	tx_text_layout_info_t *layout)
+{
+	tutorial_body_factory_calls++;
+	if (fail_tutorial_body) return NULL;
+	return tx_create_styled_text_box_message(options, text, layout);
+}
+
+static texture_array_t *test_tutorial_hint_factory(l10n_language_t language)
+{
+	tutorial_hint_factory_calls++;
+	if (fail_tutorial_hint ||
+	    tutorial_hint_factory_calls == tutorial_hint_failure_call) {
+		return NULL;
+	}
+	return tx_create_click_any_message_for_language(language);
+}
+
+static void reset_tutorial_factories(void)
+{
+	tr_set_text_factories_for_testing(NULL, NULL);
+	tutorial_body_factory_calls = 0;
+	tutorial_hint_factory_calls = 0;
+	tutorial_hint_failure_call = 0;
+	fail_tutorial_body = false;
+	fail_tutorial_hint = false;
+}
+
+static void assert_selected_tutorial_text(const tutorial_step_t *step,
+                                          l10n_language_t language)
+{
+	tx_text_box_options_t options = tr_get_text_box_options_for_testing(step);
+	tx_styled_text_t *expected = tx_create_styled_text_box_message(
+	    &options, step->localized_text[language], NULL);
+	assert(expected != NULL && step->text_message != NULL);
+	assert(step->text_language == language);
+	assert(step->text_message->row_count == expected->row_count);
+	for (int row = 0; row < expected->row_count; row++) {
+		assert(strcmp(step->text_message->rows[row].test_text,
+		              expected->rows[row].test_text) == 0);
+		assert(step->text_message->rows[row].rendered_width ==
+		       expected->rows[row].rendered_width);
+		assert(step->text_message->rows[row].fragment_count ==
+		       expected->rows[row].fragment_count);
+	}
+	bool needs_hint = step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
+	                  step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE;
+	assert((step->text_dismiss_hint != NULL) == needs_hint);
+	tx_free_styled_text(expected);
+}
+
+static void test_tutorial_without_localization_then_init(void)
+{
+	assert(l10n_revision() == 0);
+	ms_init_mouse();
+	assert(tr_load_level(0));
+	const tutorial_step_t *step = tr_get_named_step("welcome");
+	assert(step != NULL && step->text_message != NULL);
+	assert(step->text_dismiss_hint == NULL);
+	tr_render_step("welcome");
+	assert(step->text_dismiss_hint == NULL);
+
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tx_init_global_msgs();
+	tr_render_step("welcome");
+	assert(step->text_revision == l10n_revision());
+	assert_selected_tutorial_text(step, L10N_ENGLISH);
+	tr_clear();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
+static void test_all_tutorial_language_selection(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tx_init_global_msgs();
+	ms_init_mouse();
+	reset_tutorial_factories();
+	for (int level_id = 0; level_id <= 1; level_id++) {
+		assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+		assert(tr_load_level(level_id));
+		int count = tr_get_step_count();
+		unsigned int parse_count = tr_get_parse_count_for_testing();
+		tr_set_text_factories_for_testing(
+		    test_tutorial_body_factory, test_tutorial_hint_factory);
+		for (int index = 0; index < count; index++) {
+			const tutorial_step_t *step = tr_get_step(index);
+			tutorial_step_t behavior = *step;
+			const char *english = step->localized_text[L10N_ENGLISH];
+			const char *spanish = step->localized_text[L10N_SPANISH];
+			assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+			tr_render_step(step->name);
+			assert_selected_tutorial_text(step, L10N_ENGLISH);
+			assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+			tr_render_step(step->name);
+			assert(step->text_revision == l10n_revision());
+			assert_selected_tutorial_text(step, L10N_SPANISH);
+
+			uint64_t revision = l10n_revision();
+			tx_styled_text_t *body = step->text_message;
+			texture_array_t *hint = step->text_dismiss_hint;
+			int body_calls = tutorial_body_factory_calls;
+			int hint_calls = tutorial_hint_factory_calls;
+			assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+			assert(l10n_revision() == revision);
+			tr_render_step(step->name);
+			assert(step->text_message == body);
+			assert(step->text_dismiss_hint == hint);
+			assert(tutorial_body_factory_calls == body_calls);
+			assert(tutorial_hint_factory_calls == hint_calls);
+
+			assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+			tr_render_step(step->name);
+			assert_selected_tutorial_text(step, L10N_ENGLISH);
+			assert_same_tutorial_behavior(&behavior, step);
+			assert(tr_get_step_count() == count);
+			assert(tr_get_parse_count_for_testing() == parse_count);
+			assert(tr_get_named_step(step->name) == step);
+			assert(step->localized_text[L10N_ENGLISH] == english);
+			assert(step->localized_text[L10N_SPANISH] == spanish);
+			if (index == 0) {
+				tr_deactivate(step->name);
+			} else {
+				assert(!tr_is_active("welcome"));
+			}
+		}
+		reset_tutorial_factories();
+	}
+	tr_clear();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
+static void render_current_tutorial_on_black(void)
+{
+	assert(SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255) == 0);
+	assert(SDL_RenderClear(g_renderer) == 0);
+	tr_render_current();
+}
+
+static unsigned char *capture_tutorial_area(SDL_Rect area)
+{
+	assert(area.w > 0 && area.h > 0 && area.x >= 0 && area.y >= 0);
+	assert(area.x + area.w <= g_screen->w);
+	assert(area.y + area.h <= g_screen->h);
+	size_t pitch = (size_t)area.w * 4;
+	unsigned char *pixels = malloc(pitch * (size_t)area.h);
+	assert(pixels != NULL);
+	assert(SDL_RenderReadPixels(g_renderer, &area, SDL_PIXELFORMAT_RGBA32,
+	                            pixels, (int)pitch) == 0);
+	return pixels;
+}
+
+static void test_transactional_tutorial_refresh(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tx_init_global_msgs();
+	ms_init_mouse();
+	assert(tr_load_level(0));
+	const tutorial_step_t *step = tr_get_named_step("review_challenge");
+	assert(step != NULL);
+	tr_deactivate("welcome");
+	cs_context_t context = {.code_size = 0, .held_instruction_id = -1};
+	assert(tr_update(&context) == step);
+	tx_text_box_options_t options = tr_get_text_box_options_for_testing(step);
+	SDL_Rect box;
+	SDL_Rect hint_bounds;
+	assert(tx_get_text_box_rects(&options, &box, NULL, NULL));
+	assert(tx_get_bottom_msg_bounds(&options, TX_MSG_CLICKANY, &hint_bounds));
+	SDL_Rect hint_area = {
+		.x = box.x, .y = hint_bounds.y, .w = box.w, .h = hint_bounds.h
+	};
+	render_current_tutorial_on_black();
+	unsigned char *english_pixels = capture_tutorial_area(hint_area);
+	size_t pixel_bytes = (size_t)hint_area.w * (size_t)hint_area.h * 4;
+
+	reset_tutorial_factories();
+	tr_set_text_factories_for_testing(
+	    test_tutorial_body_factory, test_tutorial_hint_factory);
+	tutorial_hint_failure_call = 2;
+	tx_styled_text_t *committed_body = step->text_message;
+	texture_array_t *committed_hint = step->text_dismiss_hint;
+	assert(!tr_load_level(1));
+	assert(tutorial_body_factory_calls == 2);
+	assert(tutorial_hint_factory_calls == 2);
+	assert(tr_get_named_step("review_challenge") == step);
+	assert(step->text_message == committed_body);
+	assert(step->text_dismiss_hint == committed_hint);
+	assert(!tr_is_active("welcome"));
+	unsigned int parse_count = tr_get_parse_count_for_testing();
+	tutorial_hint_failure_call = 0;
+
+	uint64_t english_revision = step->text_revision;
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(tx_refresh_global_msgs(false));
+	fail_tutorial_body = true;
+	int body_calls = tutorial_body_factory_calls;
+	int hint_calls = tutorial_hint_factory_calls;
+	render_current_tutorial_on_black();
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls);
+	assert(step->text_message == committed_body);
+	assert(step->text_dismiss_hint == committed_hint);
+	assert(step->text_revision == english_revision);
+	assert(step->text_failed_revision == l10n_revision());
+	unsigned char *failed_pixels = capture_tutorial_area(hint_area);
+	assert(memcmp(english_pixels, failed_pixels, pixel_bytes) == 0);
+	free(failed_pixels);
+	render_current_tutorial_on_black();
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls);
+
+	fail_tutorial_body = false;
+	assert(tr_update(NULL) == NULL);
+	assert(tr_update(&context) == step);
+	render_current_tutorial_on_black();
+	assert(step->text_revision == l10n_revision());
+	assert_selected_tutorial_text(step, L10N_SPANISH);
+	committed_body = step->text_message;
+	committed_hint = step->text_dismiss_hint;
+	uint64_t spanish_revision = step->text_revision;
+	unsigned char *spanish_pixels = capture_tutorial_area(hint_area);
+	assert(memcmp(english_pixels, spanish_pixels, pixel_bytes) != 0);
+
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	assert(tx_refresh_global_msgs(false));
+	fail_tutorial_hint = true;
+	body_calls = tutorial_body_factory_calls;
+	hint_calls = tutorial_hint_factory_calls;
+	render_current_tutorial_on_black();
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
+	assert(step->text_message == committed_body);
+	assert(step->text_dismiss_hint == committed_hint);
+	assert(step->text_revision == spanish_revision);
+	assert(step->text_failed_revision == l10n_revision());
+	failed_pixels = capture_tutorial_area(hint_area);
+	assert(memcmp(spanish_pixels, failed_pixels, pixel_bytes) == 0);
+	free(failed_pixels);
+	render_current_tutorial_on_black();
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
+
+	fail_tutorial_hint = false;
+	assert(tr_update(NULL) == NULL);
+	assert(tr_update(&context) == step);
+	render_current_tutorial_on_black();
+	assert(step->text_revision == l10n_revision());
+	assert_selected_tutorial_text(step, L10N_ENGLISH);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	fail_tutorial_hint = true;
+	render_current_tutorial_on_black();
+	assert(step->text_language == L10N_ENGLISH);
+	assert(step->text_failed_revision == l10n_revision());
+	assert(tr_get_parse_count_for_testing() == parse_count);
+
+	free(english_pixels);
+	free(spanish_pixels);
+	tr_clear();
+	tr_clear();
+	reset_tutorial_factories();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
+static void test_missing_tutorial_hint_translation(void)
+{
+	char spanish_path[] = "/tmp/tutorial-hint-localization-XXXXXX";
+	int descriptor = mkstemp(spanish_path);
+	assert(descriptor >= 0);
+	FILE *catalog = fdopen(descriptor, "wb");
+	assert(catalog != NULL);
+	assert(fputs("language.english = Ingles\n", catalog) >= 0);
+	assert(fclose(catalog) == 0);
+	assert(l10n_init("data/locales/en.cfg", spanish_path) == L10N_OK);
+	tx_init_global_msgs();
+	ms_init_mouse();
+	assert(tr_load_level(0));
+	tr_deactivate("welcome");
+	cs_context_t context = {.code_size = 0, .held_instruction_id = -1};
+	const tutorial_step_t *step = tr_update(&context);
+	assert(step != NULL && strcmp(step->name, "review_challenge") == 0);
+	tx_styled_text_t *body = step->text_message;
+	texture_array_t *hint = step->text_dismiss_hint;
+	uint64_t english_revision = step->text_revision;
+	unsigned int parse_count = tr_get_parse_count_for_testing();
+	assert(body != NULL && hint != NULL);
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(l10n_lookup_key_for_language(
+	           L10N_SPANISH, L10N_KEY_MESSAGE_CLICK_ANYWHERE).status ==
+	       L10N_FALLBACK);
+	assert(tx_refresh_global_msgs(false));
+	render_current_tutorial_on_black();
+	assert(step->text_message == body && step->text_dismiss_hint == hint);
+	assert(step->text_language == L10N_ENGLISH);
+	assert(step->text_revision == english_revision);
+	assert(step->text_failed_revision == l10n_revision());
+	assert(tr_get_parse_count_for_testing() == parse_count);
+
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	render_current_tutorial_on_black();
+	assert(step->text_language == L10N_ENGLISH);
+	assert(step->text_revision == l10n_revision());
+	assert(step->text_failed_revision == 0);
+	tr_clear();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+	assert(unlink(spanish_path) == 0);
+}
+
+static void test_legacy_tutorial_stays_english(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	tx_init_global_msgs();
+	ms_init_mouse();
+	assert(tr_load_level(2));
+	const tutorial_step_t *step = tr_get_named_step("plan");
+	assert(step != NULL && step->text_representation == TUTORIAL_TEXT_LEGACY);
+	assert(step->text_dismiss_hint == NULL);
+	tr_render_step(step->name);
+	char rendered[512];
+	assert(reconstruct_styled_rows(step->text_message, rendered,
+	                               sizeof(rendered)));
+	assert(strstr(rendered, "A register retains its value across instructions") !=
+	       NULL);
+	assert(step->text_language == L10N_ENGLISH);
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	tr_render_step(step->name);
+	assert(step->text_language == L10N_ENGLISH);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	tr_render_step(step->name);
+	assert(step->text_language == L10N_ENGLISH);
+	assert(step->text_dismiss_hint == NULL);
+	tr_clear();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
+static btn_t *test_tutorial_code_button(const char *text, int row, int column)
+{
+	texture_t *texture = dw_create_text_tex(text, C_WHITE);
+	assert(texture != NULL);
+	SDL_Rect rect = cl_get_code_button_size();
+	rect.x = 100 + column * rect.w;
+	rect.y = 100 + row * rect.h;
+	btn_t *button = bt_create_btn(rect, texture);
+	assert(button != NULL);
+	return button;
+}
+
+static code_line_t *test_tutorial_code_line(int first, int second, int row)
+{
+	instruction_t *instruction = cl_create_instruction(
+	    MOV, test_tutorial_code_button("MOV", row, 0));
+	assert(instruction != NULL);
+	code_line_t *line = cl_create_code_line(instruction);
+	assert(line != NULL);
+	line->op1 = cl_create_operand(
+	    first, test_tutorial_code_button(get_operand_text(first), row, 1));
+	line->op2 = cl_create_operand(
+	    second, test_tutorial_code_button(get_operand_text(second), row, 2));
+	assert(line->op1 != NULL && line->op2 != NULL);
+	line->state = COMPLETE;
+	return line;
+}
+
+static void assert_same_rect(SDL_Rect expected, SDL_Rect actual)
+{
+	assert(expected.x == actual.x && expected.y == actual.y &&
+	       expected.w == actual.w && expected.h == actual.h);
+}
+
+static void assert_same_value_box(vb_value_box_t expected, vb_value_box_t actual)
+{
+	assert(expected.value == actual.value && expected.type == actual.type);
+	assert(expected.visible_box == actual.visible_box);
+	assert(expected.t == actual.t);
+	assert_same_rect(expected.box, actual.box);
+}
+
+static void assert_same_rules(ir_rules_t expected, const ir_rules_t *actual)
+{
+	assert(actual != NULL);
+	assert(expected.instruction_limit == actual->instruction_limit);
+	assert(expected.code_editable == actual->code_editable);
+	assert(expected.code_editable_exception == actual->code_editable_exception);
+	assert(expected.buffer_selectable == actual->buffer_selectable);
+	assert(expected.register_selectable == actual->register_selectable);
+	assert(expected.arrange_enabled == actual->arrange_enabled);
+	assert(expected.delete_enabled == actual->delete_enabled);
+}
+
+static void assert_same_context(cs_context_t expected, cs_context_t actual)
+{
+#define ASSERT_CONTEXT_FIELD(field) assert(expected.field == actual.field)
+	ASSERT_CONTEXT_FIELD(code_size);
+	ASSERT_CONTEXT_FIELD(instruction_limit);
+	ASSERT_CONTEXT_FIELD(operation_flag);
+	ASSERT_CONTEXT_FIELD(holding_instruction);
+	ASSERT_CONTEXT_FIELD(held_instruction_id);
+	ASSERT_CONTEXT_FIELD(code_sorted);
+	ASSERT_CONTEXT_FIELD(operand_pending);
+	ASSERT_CONTEXT_FIELD(operand_1_pending);
+	ASSERT_CONTEXT_FIELD(operand_2_pending);
+	ASSERT_CONTEXT_FIELD(playing);
+	ASSERT_CONTEXT_FIELD(won);
+	ASSERT_CONTEXT_FIELD(first_operand_1_id);
+	ASSERT_CONTEXT_FIELD(first_operand_2_id);
+	ASSERT_CONTEXT_FIELD(last_operand_1_id);
+	ASSERT_CONTEXT_FIELD(last_operand_2_id);
+	ASSERT_CONTEXT_FIELD(last_line_state);
+#undef ASSERT_CONTEXT_FIELD
+}
+
+static void assert_same_button(btn_t expected, const btn_t *actual)
+{
+	assert(actual != NULL && actual->t == expected.t);
+	assert_same_rect(expected.r, actual->r);
+	assert(expected.animated == actual->animated);
+	assert(expected.anim_dir == actual->anim_dir);
+	assert(expected.anim_state == actual->anim_state);
+	assert(expected.rect == actual->rect);
+	assert(expected.enabled == actual->enabled);
+	assert(expected.hovered == actual->hovered);
+}
+
+static int count_rendered_color(SDL_Color color)
+{
+	size_t bytes = (size_t)g_screen->pitch * (size_t)g_screen->h;
+	Uint32 *pixels = malloc(bytes);
+	assert(pixels != NULL);
+	assert(SDL_RenderReadPixels(g_renderer, NULL, g_screen->format->format,
+	                            pixels, g_screen->pitch) == 0);
+	int count = 0;
+	for (int y = 0; y < g_screen->h; y++) {
+		for (int x = 0; x < g_screen->w; x++) {
+			Uint8 red, green, blue, alpha;
+			SDL_GetRGBA(pixels[(size_t)y *
+			                   ((size_t)g_screen->pitch / sizeof(*pixels)) +
+			                   (size_t)x],
+			            g_screen->format, &red, &green, &blue, &alpha);
+			if (red == color.r && green == color.g && blue == color.b &&
+			    alpha == color.a) {
+				count++;
+			}
+		}
+	}
+	free(pixels);
+	return count;
+}
+
+static bool tutorial_highlight_progress(int arrow, float *progress)
+{
+	float limit = cw_get_challenge_highlight_limit();
+	assert(limit > 0.0f);
+	if (arrow == AR_IB) {
+		return bf_get_input_buffer_highlight_progress(progress, limit);
+	}
+	return cw_get_code_box_highlight_progress(progress, limit);
+}
+
+static void assert_runtime_tutorial_switches(const char *name, int arrow,
+                                             const ce_session_t *session,
+                                             SDL_Color arrow_color)
+{
+	cs_context_t context = cs_capture_context();
+	const tutorial_step_t *step = tr_update(&context);
+	if (step == NULL || strcmp(step->name, name) != 0) {
+		fprintf(stderr, "Expected tutorial step '%s', got '%s'\n", name,
+		        step != NULL ? step->name : "<none>");
+	}
+	assert(step != NULL && strcmp(step->name, name) == 0);
+	assert(step->arrow_count == 1 && step->arrow_ids[0] == arrow);
+	const ir_rules_t *effective = ir_get_current_rules();
+	if (arrow == AR_OP2) {
+		assert(!effective->code_editable &&
+		       effective->code_editable_exception == IR_OPERAND_2_LAST);
+		assert(!effective->delete_enabled);
+	} else if (arrow == AR_IB) {
+		assert(!effective->code_editable &&
+		       effective->code_editable_exception == IR_OPERAND_2_LAST);
+		assert(effective->buffer_selectable && !effective->register_selectable);
+	} else {
+		assert(arrow == AR_DEL);
+		assert(!effective->arrange_enabled && effective->delete_enabled);
+	}
+	tutorial_step_t behavior = *step;
+	unsigned int parse_count = tr_get_parse_count_for_testing();
+	const code_program_t *program = cw_get_code_program();
+	int count = cp_count(program);
+	assert(count > 0 && count <= 3);
+	code_line_t *lines[3] = {0};
+	code_line_t line_state[3];
+	instruction_t instructions[3];
+	operand_t first_operands[3];
+	operand_t second_operands[3];
+	btn_t instruction_buttons[3];
+	btn_t first_buttons[3];
+	btn_t second_buttons[3];
+	for (int index = 0; index < count; index++) {
+		lines[index] = cp_get(program, index);
+		assert(lines[index] != NULL && lines[index]->ins != NULL &&
+		       lines[index]->op1 != NULL && lines[index]->op2 != NULL);
+		line_state[index] = *lines[index];
+		instructions[index] = *lines[index]->ins;
+		first_operands[index] = *lines[index]->op1;
+		second_operands[index] = *lines[index]->op2;
+		instruction_buttons[index] = *lines[index]->ins->b;
+		first_buttons[index] = *lines[index]->op1->b;
+		second_buttons[index] = *lines[index]->op2->b;
+	}
+	ce_session_t session_before = *session;
+	code_line_t *held = get_hold_line();
+	code_line_t *pending = cw_get_code_line_pending_operand();
+	ir_rules_t rules = *ir_get_current_rules();
+	vb_value_box_t reg = rg_get_register_value_box_by_id(RAX);
+	vb_value_box_t flag = rg_get_flag_value_box_by_id(ZF);
+	List *input = get_input_list();
+	List *output = bf_get_output_list();
+	assert(input != NULL && output != NULL);
+	int input_count = List_count(input);
+	int output_count = List_count(output);
+	vb_value_box_t *input_value = List_first(input);
+	vb_value_box_t *output_value = List_first(output);
+	assert(input_value != NULL && output_value != NULL);
+	vb_value_box_t input_before = *input_value;
+	vb_value_box_t output_before = *output_value;
+	float progress;
+	assert(tutorial_highlight_progress(arrow, &progress));
+	float phase = ha_get_progress();
+	int arrow_pixels = -1;
+	const l10n_language_t languages[] = {
+		L10N_SPANISH, L10N_SPANISH, L10N_ENGLISH, L10N_SPANISH
+	};
+	for (size_t index = 0; index < sizeof(languages) / sizeof(languages[0]);
+	     index++) {
+		l10n_language_t previous_language = l10n_current_language();
+		uint64_t previous_revision = l10n_revision();
+		assert(l10n_set_language(languages[index]) == L10N_OK);
+		assert((l10n_revision() == previous_revision) ==
+		       (previous_language == languages[index]));
+		render_current_tutorial_on_black();
+		assert_selected_tutorial_text(step, languages[index]);
+		int current_arrow_pixels = count_rendered_color(arrow_color);
+		assert(current_arrow_pixels > 0);
+		if (arrow_pixels < 0) arrow_pixels = current_arrow_pixels;
+		assert(current_arrow_pixels == arrow_pixels);
+		assert(tr_get_named_step(name) == step);
+		assert(tr_get_matching_step(&context) == step);
+		assert(tr_get_parse_count_for_testing() == parse_count);
+		assert(!tr_is_active("welcome"));
+		assert_same_tutorial_behavior(&behavior, step);
+		assert(cw_get_code_program() == program && cp_count(program) == count);
+		for (int line_index = 0; line_index < count; line_index++) {
+			code_line_t *line = cp_get(program, line_index);
+			assert(line == lines[line_index]);
+			assert(line->ins == line_state[line_index].ins);
+			assert(line->op1 == line_state[line_index].op1);
+			assert(line->op2 == line_state[line_index].op2);
+			assert(line->state == line_state[line_index].state);
+			assert(line->label_identity == line_state[line_index].label_identity);
+			assert(line->ins->id == instructions[line_index].id);
+			assert(line->op1->id == first_operands[line_index].id);
+			assert(line->op2->id == second_operands[line_index].id);
+			assert(line->op1->jptr == first_operands[line_index].jptr);
+			assert(line->op2->jptr == second_operands[line_index].jptr);
+			assert(line->op1->target_label_identity ==
+			       first_operands[line_index].target_label_identity);
+			assert(line->op2->target_label_identity ==
+			       second_operands[line_index].target_label_identity);
+			assert_same_button(instruction_buttons[line_index], line->ins->b);
+			assert_same_button(first_buttons[line_index], line->op1->b);
+			assert_same_button(second_buttons[line_index], line->op2->b);
+		}
+		assert(session->state == session_before.state &&
+		       session->line == session_before.line);
+		assert(get_hold_line() == held);
+		assert(cw_get_code_line_pending_operand() == pending);
+		assert_same_rules(rules, ir_get_current_rules());
+		assert_same_context(context, cs_capture_context());
+		assert_same_value_box(reg, rg_get_register_value_box_by_id(RAX));
+		assert_same_value_box(flag, rg_get_flag_value_box_by_id(ZF));
+		assert(get_input_list() == input && bf_get_output_list() == output);
+		assert(List_count(input) == input_count && List_count(output) == output_count);
+		assert(List_first(input) == input_value && List_first(output) == output_value);
+		assert_same_value_box(input_before, *input_value);
+		assert_same_value_box(output_before, *output_value);
+		float current_progress;
+		assert(tutorial_highlight_progress(arrow, &current_progress));
+		assert(current_progress == progress && ha_get_progress() == phase);
+	}
+}
+
+static void test_approved_tutorial_guidance(void)
+{
+	assert(tr_load_level(0));
+	const tutorial_step_t *objective = tr_get_named_step("objective");
+	assert(objective != NULL);
+	assert(strcmp(objective->localized_text[L10N_SPANISH],
+	              "La ruta de datos completa debe ser\n\n"
+	              "@syntax [ib] -> rax -> [ob]") == 0);
+	tr_deactivate("welcome");
+	tr_deactivate("review_challenge");
+	cs_context_t objective_context = {
+		.code_size = 0, .held_instruction_id = -1
+	};
+	assert(tr_update(&objective_context) == objective);
+	assert(!ir_get_current_rules()->code_editable);
+	assert(objective->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS);
+
+	const tutorial_step_t *missing = tr_get_named_step("explain_missing_output");
+	assert(missing != NULL);
+	assert(strcmp(missing->localized_text[L10N_SPANISH],
+	              "@warning Ruta de salida incompleta\n\n"
+	              "rax contiene el valor transferido\n\n"
+	              "[ob] permanece vacío\n\n"
+	              "@directive Selecciona ATRÁS para volver al código y añadir otro MOV") == 0);
+	l10n_result_t back = l10n_lookup_key_for_language(
+	    L10N_SPANISH, L10N_KEY_NAVIGATION_BACK);
+	assert(back.status == L10N_OK && strcmp(back.text, "ATRÁS") == 0);
+	cs_context_t error_context = {
+		.code_size = 1, .operation_flag = OUTPUT_BUFFER_INCOMPLETE,
+		.held_instruction_id = -1
+	};
+	assert(tr_update(&error_context) == missing);
+	const ir_rules_t *rules = ir_get_current_rules();
+	assert(!rules->code_editable && rules->code_editable_exception == IR_NO_EXCEPTION);
+	assert(!rules->arrange_enabled);
+	assert(missing->arrow_count == 1 && missing->arrow_ids[0] == AR_ERROR);
+	assert((missing->highlight_targets & TUTORIAL_HIGHLIGHT_OUTPUT_BUFFER) != 0);
+	assert((missing->highlight_targets & TUTORIAL_HIGHLIGHT_REGISTERS) != 0);
+
+	assert(tr_load_level(1));
+	const tutorial_step_t *review = tr_get_named_step("review_challenge");
+	assert(review != NULL);
+	assert(strcmp(review->localized_text[L10N_SPANISH],
+	              "La secuencia de instrucciones supera el límite de ejecución\n\n"
+	              "@directive Revisa el objetivo: reducir la secuencia a dos instrucciones") == 0);
+	tr_deactivate("welcome");
+	cs_context_t review_context = {
+		.code_size = 3, .held_instruction_id = -1
+	};
+	assert(tr_update(&review_context) == review);
+	assert(!ir_get_current_rules()->code_editable);
+	assert(review->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS);
+	assert((review->highlight_targets & TUTORIAL_HIGHLIGHT_CHALLENGE) != 0);
+
+	const tutorial_step_t *completion = tr_get_named_step("completion");
+	assert(completion != NULL);
+	assert(strcmp(completion->localized_text[L10N_SPANISH],
+	              "Secuencia de instrucciones completada\n\n"
+	              "Has aprendido a eliminar instrucciones, reemplazar operandos "
+	              "y reordenar la secuencia") == 0);
+	cs_context_t completion_context = {
+		.code_size = 2, .operation_flag = MC_WIN, .won = true,
+		.held_instruction_id = -1, .first_operand_1_id = -1,
+		.first_operand_2_id = -1, .last_operand_1_id = -1,
+		.last_operand_2_id = -1, .last_line_state = -1
+	};
+	assert(tr_update(&completion_context) == completion);
+	rules = ir_get_current_rules();
+	assert(!rules->code_editable && rules->code_editable_exception == IR_NO_EXCEPTION);
+	assert(!rules->arrange_enabled && !rules->delete_enabled);
+}
+
+static void test_runtime_tutorial_state_preservation(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tx_init_global_msgs();
+	ms_init_mouse();
+	ha_reset();
+	ir_rules_t original_rules = *ir_get_base_rules();
+	ir_rules_t base_rules = {
+		.instruction_limit = 2, .code_editable = true,
+		.code_editable_exception = IR_NO_EXCEPTION,
+		.buffer_selectable = true, .register_selectable = true,
+		.arrange_enabled = true, .delete_enabled = true
+	};
+	ir_set_base_rules(&base_rules);
+	cw_create_code_list();
+	cw_init_code_window_texture();
+	code_program_t *program = cw_get_program_for_testing();
+	assert(program != NULL);
+	SDL_Rect stage = cw_get_stage_code_box();
+	cw_set_code_box(stage);
+	cw_set_scroll_box(stage);
+	cw_set_challenge_text("Inspect the sequence");
+	assert(cw_get_challenge_highlight_limit() > 0.0f);
+	code_line_t *first = test_tutorial_code_line(OB, RAX, 0);
+	code_line_t *last = test_tutorial_code_line(RAX, RAX, 1);
+	assert(cp_insert(program, 0, first) == CP_OK);
+	assert(cp_insert(program, 1, last) == CP_OK);
+
+	bf_set_input_box((SDL_Rect){.x = 300, .y = 250, .w = 500, .h = 100});
+	bf_set_output_box((SDL_Rect){.x = 300, .y = 450, .w = 500, .h = 100});
+	bf_create_input_list();
+	bf_create_output_list();
+	vb_value_box_t *input = calloc(1, sizeof(*input));
+	vb_value_box_t *output = calloc(1, sizeof(*output));
+	assert(input != NULL && output != NULL);
+	input->value = 37;
+	output->value = 13;
+	List_push(get_input_list(), input);
+	List_push(bf_get_output_list(), output);
+	assert(wc_create_expected_output());
+	rg_set_register_box((SDL_Rect){.x = 30, .y = 30, .w = 300, .h = 400});
+	create_register_list();
+	rg_add_register_to_list(RAX);
+	reg_t *register_entry = List_first(rg_get_register_list());
+	assert(register_entry != NULL);
+	register_entry->value.visible_box = true;
+	rg_set_register_value_box(RAX, (vb_value_box_t){.value = 41, .type = 1});
+	rg_init_flag_and_vboxes();
+	mc_set_operation_flag(NO_OPERATION);
+	mc_start_execution(false);
+	lv_set_hold_line(NULL);
+
+	texture_t *level_arrow = dw_create_text_tex(">", C_MAGENTA);
+	texture_t *input_arrow = dw_create_text_tex(">", C_WHITE);
+	assert(level_arrow != NULL && input_arrow != NULL);
+	texture_t *old_level_arrow = g_lv_arrow;
+	texture_t *old_input_arrow = g_ib_arrow;
+	g_lv_arrow = level_arrow;
+	g_ib_arrow = input_arrow;
+	assert(tr_load_level(1));
+	tr_deactivate("welcome");
+	tr_deactivate("review_challenge");
+	ha_begin_frame();
+	ha_begin_frame();
+	ce_session_t session = {0};
+	assert_runtime_tutorial_switches(
+	    "select_source_operand", AR_OP2, &session, C_MAGENTA);
+
+	assert(ce_select_operand(program, &session, last, CE_OPERAND_SLOT_2) == CE_OK);
+	assert(cw_get_code_line_pending_operand() == last);
+	assert_runtime_tutorial_switches(
+	    "set_source_to_input", AR_IB, &session, C_RED);
+	assert(ce_cancel(&session) == CE_OK);
+
+	code_line_t *held = test_tutorial_code_line(RAX, RAX, 2);
+	assert(cp_insert(program, 2, held) == CP_OK);
+	lv_set_hold_line(held);
+	assert_runtime_tutorial_switches(
+	    "delete_last_instruction", AR_DEL, &session, C_MAGENTA);
+	lv_set_hold_line(NULL);
+	test_approved_tutorial_guidance();
+
+	tr_update(NULL);
+	tr_clear();
+	g_lv_arrow = old_level_arrow;
+	g_ib_arrow = old_input_arrow;
+	dw_free_texture(level_arrow);
+	dw_free_texture(input_arrow);
+	rg_destroy_value_boxes();
+	rg_destroy_register_list();
+	wc_destroy_expected_output();
+	bf_destroy_buffer_lists();
+	cw_destroy_code_window_assets();
+	cw_destroy_renderer_assets();
+	ir_set_base_rules(&original_rules);
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
 static void test_tutorial_migration_inventory(void)
 {
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
 	       L10N_OK);
+	static const int expected_steps_by_level[] = {
+		16, 13, 17, 2, 4, 4, 2, 1, 6, 1, 3, 1, 1, 7, 6, 1, 1
+	};
 	int total_steps = 0;
 	int textual_steps = 0;
 	int legacy_steps = 0;
@@ -1642,17 +2747,20 @@ static void test_tutorial_migration_inventory(void)
 	int textless_steps = 0;
 	for (int level_id = 0; level_id <= 16; level_id++) {
 		assert(tr_load_level(level_id));
+		assert(tr_get_step_count() == expected_steps_by_level[level_id]);
 		for (int index = 0; index < tr_get_step_count(); index++) {
 			const tutorial_step_t *step = tr_get_step(index);
 			assert(step != NULL);
 			total_steps++;
 			if (step->text_representation == TUTORIAL_TEXT_LEGACY) {
+				assert(level_id >= 2);
 				textual_steps++;
 				legacy_steps++;
 				printf("Legacy tutorial text: %02d/%s\n",
 				       level_id, step->name);
 			} else if (step->text_representation ==
 			           TUTORIAL_TEXT_MULTILINGUAL) {
+				assert(level_id <= 1);
 				textual_steps++;
 				multilingual_steps++;
 				printf("Multilingual tutorial text: %02d/%s\n",
@@ -1664,8 +2772,9 @@ static void test_tutorial_migration_inventory(void)
 	}
 	assert(total_steps == 86);
 	assert(textual_steps == 86);
-	assert(legacy_steps == 85);
-	assert(multilingual_steps == 1);
+	assert(legacy_steps == 57);
+	assert(multilingual_steps == 29);
+	assert(legacy_steps + multilingual_steps == textual_steps);
 	assert(textless_steps == 0);
 	printf("Tutorial migration inventory: steps=%d textual=%d multilingual=%d legacy=%d textless=%d\n",
 	       total_steps, textual_steps, multilingual_steps, legacy_steps,
@@ -1698,8 +2807,17 @@ int main(void)
 	test_operand_feedback_styled_layout();
 	test_adjacent_tutorial_text_parser();
 	test_bilingual_production_tutorial_step();
+	test_tutorial_migration_against_baseline();
+	test_tutorial_production_layout();
+	test_spanish_production_styles();
 	test_tutorial_migration_inventory();
 	test_level_challenge_localization();
+	test_tutorial_without_localization_then_init();
+	test_all_tutorial_language_selection();
+	test_transactional_tutorial_refresh();
+	test_missing_tutorial_hint_translation();
+	test_legacy_tutorial_stays_english();
+	test_runtime_tutorial_state_preservation();
 
 	TTF_CloseFont(g_font);
 	SDL_DestroyRenderer(g_renderer);

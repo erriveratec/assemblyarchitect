@@ -76,9 +76,9 @@ static SDL_Rect get_text_box_center_right(void);
 static SDL_Rect get_error_box_bounds(void);
 static SDL_Rect get_stagebutton_box_bounds(void);
 
-static texture_array_t *tx_create_click_any_message(void)
+static texture_array_t *tx_create_click_any_message_from_result(
+	l10n_result_t message)
 {
-	l10n_result_t message = l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE);
 	if ((message.status != L10N_OK && message.status != L10N_FALLBACK) ||
 	    message.text == NULL || message.text[0] == '\0') {
 		fprintf(stderr, "tx_create_click_any_message: localized hint unavailable\n");
@@ -87,6 +87,24 @@ static texture_array_t *tx_create_click_any_message(void)
 	int width = dw_get_iface_content_box(tx_get_text_box_wh()).w;
 	return dw_create_text_tex_array_by_h(
 		width, get_h_bottom_msg(), C_WHITE, message.text);
+}
+
+texture_array_t *tx_create_click_any_message_for_language(
+	l10n_language_t language)
+{
+	l10n_result_t message = l10n_lookup_key_for_language(
+		language, L10N_KEY_MESSAGE_CLICK_ANYWHERE);
+	if (message.status != L10N_OK) {
+		fprintf(stderr, "tx_create_click_any_message: direct localized hint unavailable\n");
+		return NULL;
+	}
+	return tx_create_click_any_message_from_result(message);
+}
+
+static texture_array_t *tx_create_click_any_message(void)
+{
+	return tx_create_click_any_message_from_result(
+		l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE));
 }
 
 static bool tx_refresh_click_any_message(bool retry_failed_revision)
@@ -752,12 +770,20 @@ void tx_bottom_msg(const tx_text_box_options_t *options, int msg_id)
 	if (msg_id == TX_MSG_CLICKANY) {
 		(void)tx_refresh_click_any_message(false);
 	}
+	tx_draw_bottom_msg_texture(options, g_gbl_msgs[msg_id]);
+}
 
+void tx_draw_bottom_msg_texture(const tx_text_box_options_t *options,
+                                texture_array_t *message)
+{
+	if (options == NULL || message == NULL) {
+		fprintf(stderr, "tx_draw_bottom_msg_texture: missing options or message\n");
+		return;
+	}
 	SDL_Rect         b;
 	SDL_Rect         content;
 	int              layout_text_height;
 	int              text_h = get_h_bottom_msg();
-	texture_array_t *a = g_gbl_msgs[msg_id];
 	if (options->position == TX_ERROR_BOX) {
 		b      = get_error_box_bounds();
 		b.y    = get_error_box_bounds().y + get_error_box_bounds().h * 4 / 6;
@@ -772,7 +798,7 @@ void tx_bottom_msg(const tx_text_box_options_t *options, int msg_id)
 		}
 		b.y += b.h / 2 - 2 * text_h;
 	}
-	dw_draw_wrapped_texture_by_h(b, text_h, a);
+	dw_draw_wrapped_texture_by_h(b, text_h, message);
 }
 
 bool tx_get_bottom_msg_bounds(

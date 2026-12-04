@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "draw_dw.h"
+#include "localization_l10n.h"
 
 
 enum text_box_positions {
@@ -85,6 +86,12 @@ void tx_init_global_msgs(void);
 bool tx_refresh_global_msgs(bool retry_failed_revision);
 /* Frees shared dismissal-message and header textures; safe to call repeatedly. */
 void tx_destroy_global_msgs(void);
+/* Creates an owned dismissal hint only when the requested translation exists. */
+texture_array_t *tx_create_click_any_message_for_language(
+	l10n_language_t language);
+/* Draws a borrowed dismissal hint without refreshing the shared messages. */
+void tx_draw_bottom_msg_texture(
+	const tx_text_box_options_t *options, texture_array_t *message);
 void tx_text_box(int pos, int msg_id, int header);
 void tx_bottom_msg(const tx_text_box_options_t *options, int msg_id);
 /* Returns bounds occupied by the shared bottom-message glyphs. */

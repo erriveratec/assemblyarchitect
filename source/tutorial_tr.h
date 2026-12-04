@@ -73,6 +73,8 @@ typedef struct tutorial_step_t {
     char *localized_text[2];
     tutorial_text_representation_t text_representation;
     tx_styled_text_t *text_message;
+    /* Owned localized hint for multilingual mouse-dismissed steps. */
+    texture_array_t *text_dismiss_hint;
     uint64_t text_revision;
     uint64_t text_failed_revision;
     l10n_language_t text_language;
@@ -125,6 +127,7 @@ typedef struct tutorial_state_t {
 bool tr_load_level(int level_id);
 void tr_clear(void);
 int tr_get_step_count(void);
+/* Steps and their presentation assets are borrowed until the next load/clear. */
 const tutorial_step_t *tr_get_step(int index);
 const tutorial_step_t *tr_get_named_step(const char *name);
 bool tr_is_active(const char *name);

@@ -81,10 +81,28 @@ must use exactly one representation. Legacy content is explicitly presented
 as English, while bilingual content selects from its owned English and Spanish
 strings. `tutorial_tr` stages file parsing before replacing the active tutorial
 and refreshes its styled text cache transactionally when the selected language
-revision changes. The migration is incremental: currently one of 86 textual
-steps across levels 00–16 is bilingual, and the remaining 85 retain the legacy
-format. This compatibility path is intentional until each legacy step receives
-reviewed Spanish content.
+revision changes. For multilingual mouse-dismissed steps, the step owns its
+localized dismissal hint alongside the body; both are staged and swapped
+together so a failed refresh retains a coherent presentation even if another
+owner refreshes the shared hint. The text owner supplies the same hint creation
+and drawing helpers; a missing hint translation fails the step refresh rather
+than mixing languages. Legacy steps retain the shared-hint fallback behavior.
+If a tutorial is parsed before localization is initialized, its multilingual
+mouse-dismissed steps have no hint; rendering reports the missing hint until
+localization initialization allows the body and hint to be built together.
+
+Levels 00 and 01 are fully bilingual: their 29 textual steps include the
+previously migrated `01/select_source_operand` and 28 newly migrated steps.
+The total remains 86 textual steps across levels 00–16; all 57 steps in levels
+02–16 remain legacy English. Behavior, ordering, and English prose are
+unchanged. The next bounded batch is Level 02, whose 17 steps continue the
+introductory editing sequence. Legacy support is temporary, and multilingual
+steps require both languages without a generic text fallback.
+Two overview steps frame future edits as immediate actions while editing is
+disabled. The Level 00 incomplete-output guidance also requires Back before
+editing, and the Level 01 completion step disables the operations described as
+available in English. The approved Spanish describes the available immediate
+action or prior learning; a separate English correction is recommended.
 
 The shared SDL text-texture path validates UTF-8 before rendering, and text
 measurement uses SDL_ttf's UTF-8 APIs. Typewriter progression advances at UTF-8

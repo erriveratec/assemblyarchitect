@@ -32,11 +32,27 @@ static const tutorial_step_t *g_current_step = NULL;
 static tutorial_step_t *find_step(const char *name);
 static bool tr_refresh_step_text(tutorial_step_t *step);
 
+#ifdef TR_TUTORIAL_TESTING
+static tr_text_factory_t g_test_text_factory;
+static tr_hint_factory_t g_test_hint_factory;
+static unsigned int g_test_parse_count;
+
+unsigned int tr_get_parse_count_for_testing(void) { return g_test_parse_count; }
+
+void tr_set_text_factories_for_testing(
+	tr_text_factory_t text_factory, tr_hint_factory_t hint_factory)
+{
+	g_test_text_factory = text_factory;
+	g_test_hint_factory = hint_factory;
+}
+#endif
+
 static void tr_destroy_steps(tutorial_step_t *steps, int count)
 {
 	if (steps == NULL || count < 0 || count > TUTORIAL_MAX_STEPS) return;
 	for (int index = 0; index < count; index++) {
 		tx_free_styled_text(steps[index].text_message);
+		dw_free_texture_array(steps[index].text_dismiss_hint);
 		free(steps[index].localized_text[0]);
 		free(steps[index].localized_text[1]);
 	}
@@ -815,6 +831,15 @@ static tx_text_box_options_t get_text_box_options(const tutorial_step_t *step)
 	return options;
 }
 
+#ifdef TR_TUTORIAL_TESTING
+tx_text_box_options_t tr_get_text_box_options_for_testing(
+	const tutorial_step_t *step)
+{
+	assert(step != NULL);
+	return get_text_box_options(step);
+}
+#endif
+
 static const char *tr_text_for_language(const tutorial_step_t *step,
                                         l10n_language_t language)
 {
@@ -837,9 +862,36 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 	if (step == NULL || text == NULL) return false;
 	tx_text_box_options_t text_box = get_text_box_options(step);
 	tx_text_layout_info_t layout = {0};
-	tx_styled_text_t *replacement =
-	    tx_create_styled_text_box_message(&text_box, text, &layout);
+	tx_styled_text_t *replacement;
+#ifdef TR_TUTORIAL_TESTING
+	if (g_test_text_factory != NULL) {
+		replacement = g_test_text_factory(&text_box, text, &layout);
+	} else
+#endif
+	{
+		replacement = tx_create_styled_text_box_message(&text_box, text, &layout);
+	}
 	if (replacement == NULL) return false;
+	texture_array_t *hint = NULL;
+	bool needs_hint = step->text_representation == TUTORIAL_TEXT_MULTILINGUAL &&
+	                  (step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
+	                   step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE);
+	if (needs_hint && revision != 0) {
+#ifdef TR_TUTORIAL_TESTING
+		if (g_test_hint_factory != NULL) {
+			hint = g_test_hint_factory(language);
+		} else
+#endif
+		{
+			hint = tx_create_click_any_message_for_language(language);
+		}
+		if (hint == NULL) {
+			fprintf(stderr, "tutorial step '%s': dismissal hint creation failed\n",
+			        step->name);
+			tx_free_styled_text(replacement);
+			return false;
+		}
+	}
 	if (layout.overflowed) {
 		fprintf(stderr,
 		        "tutorial step '%s' text overflows: requires %d rows, "
@@ -849,7 +901,9 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 		        layout.overflow_rows == 1 ? "" : "s");
 	}
 	tx_free_styled_text(step->text_message);
+	dw_free_texture_array(step->text_dismiss_hint);
 	step->text_message = replacement;
+	step->text_dismiss_hint = hint;
 	step->text_revision = revision;
 	step->text_failed_revision = 0;
 	step->text_language = language;
@@ -896,7 +950,16 @@ void tr_render_step(const char *name)
 	                                get_header(step->header));
 	if (step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
 	    step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE) {
-		tx_bottom_msg(&text_box, TX_MSG_CLICKANY);
+		if (step->text_representation == TUTORIAL_TEXT_MULTILINGUAL) {
+			if (step->text_dismiss_hint != NULL) {
+				tx_draw_bottom_msg_texture(&text_box, step->text_dismiss_hint);
+			} else {
+				fprintf(stderr, "tutorial step '%s': dismissal hint unavailable\n",
+				        step->name);
+			}
+		} else {
+			tx_bottom_msg(&text_box, TX_MSG_CLICKANY);
+		}
 	}
 
 	for (int index = 0; index < step->arrow_count; index++) {
@@ -1059,6 +1122,9 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
                                      tutorial_step_t *steps,
                                      int *parsed_step_count)
 {
+#ifdef TR_TUTORIAL_TESTING
+	g_test_parse_count++;
+#endif
 	if (file == NULL || source_name == NULL || steps == NULL ||
 	    parsed_step_count == NULL) {
 		return false;
