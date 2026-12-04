@@ -91,13 +91,20 @@ If a tutorial is parsed before localization is initialized, its multilingual
 mouse-dismissed steps have no hint; rendering reports the missing hint until
 localization initialization allows the body and hint to be built together.
 
-Levels 00 and 01 are fully bilingual: their 29 textual steps include the
-previously migrated `01/select_source_operand` and 28 newly migrated steps.
-The total remains 86 textual steps across levels 00–16; all 57 steps in levels
-02–16 remain legacy English. Behavior, ordering, and English prose are
-unchanged. The next bounded batch is Level 02, whose 17 steps continue the
-introductory editing sequence. Legacy support is temporary, and multilingual
-steps require both languages without a generic text fallback.
+Levels 00–02 are fully bilingual: Level 00 has 16 textual steps, Level 01 has
+13, and Level 02 has 17, for 46 multilingual steps total. The total remains 86
+textual steps across levels 00–16; the 40 steps in levels 03–16 remain legacy
+English. Level 02's frozen pre-migration fixture matches the committed tutorial
+apart from its normalized final newline. The migration preserves behavior,
+ordering, and English text; no generic fallback was added. Legacy support is
+temporary, and multilingual steps require both languages. Level 03, with two
+steps, is the next bounded migration batch.
+
+Level 02's `review_reuse` step appears after its two instructions are assembled
+but before execution. Its English text says that `rax` already retains the
+value loaded from `[ib]`; the Spanish text describes that value as retained
+when the first instruction executes. English and behavior remain unchanged in
+this migration; a separate English correction is recommended.
 Two overview steps frame future edits as immediate actions while editing is
 disabled. The Level 00 incomplete-output guidance also requires Back before
 editing, and the Level 01 completion step disables the operations described as
