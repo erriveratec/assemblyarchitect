@@ -15,6 +15,9 @@ bool iw_get_highlight_instruction_progress(float *progress);
 int iw_get_instruction_y_by_id(int id);
 int iw_get_instruction_list_size(void);
 SDL_Rect iw_get_instruction_rect_by_pos(int pos);
-void iw_init_ins_box(void);
+bool iw_init_ins_box(void);
+bool iw_refresh_heading(void);
+void iw_destroy_ins_box(void);
+SDL_Rect iw_get_heading_bounds(void);
 void iw_update_ins_box_size(void);
 #endif

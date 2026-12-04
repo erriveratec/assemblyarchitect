@@ -28,6 +28,7 @@
 #include "tutorial_tr.h"
 #include "tutorial_tr_internal.h"
 #include "ui/typography_ty.h"
+#include "localization_l10n.h"
 
 static void init_test_graphics(void)
 {
@@ -342,7 +343,7 @@ static void test_layout_invariants(void)
 	SDL_Rect initial_input_bounds = rg_get_initial_input_value_box_bounds();
 	assert(initial_input_bounds.x == code_box.x + code_box.w + 190);
 	assert(rg_get_input_value_box_bounds().x == -60);
-	im_init_imm_assets();
+	assert(im_init_imm_assets());
 	SDL_Rect initial_grid = im_get_grid_bounds();
 	assert(initial_grid.y == 0);
 	assert(initial_grid.w == 11 * immediate_cell_size.w);
@@ -376,7 +377,7 @@ static void test_layout_invariants(void)
 static void test_immediate_grid_geometry_on_canonical_canvas(void)
 {
 	im_set_imm_up_avail(true);
-	im_init_imm_assets();
+	assert(im_init_imm_assets());
 	im_layout_grid();
 	SDL_Rect cell_size = im_get_cell_size();
 	SDL_Rect value_size = vb_get_size();
@@ -460,7 +461,7 @@ static void test_immediate_grid_geometry_on_canonical_canvas(void)
 	ms_mouse_button_handler(stale_release);
 	assert(!im_ms_rel_in_upimm());
 	im_destroy_imm_assets();
-	im_init_imm_assets();
+	assert(im_init_imm_assets());
 	assert(im_get_imm_value_box_by_id(IMMUP0).box.x ==
 	       im_get_grid_bounds().x);
 	SDL_Rect cell_rects[20];
@@ -737,6 +738,7 @@ static void run_isolated_test(void (*test)(void))
 int main(void)
 {
 	init_test_graphics();
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
 	const int numbers[] = {INT_MIN, INT_MAX, NO_VALUE, -1, 0, 1, 100};
 	for (size_t index = 0; index < sizeof(numbers) / sizeof(numbers[0]); index++) {
 		char expected[32];
@@ -764,6 +766,7 @@ int main(void)
 	run_isolated_test(test_layout_invariants);
 	test_immediate_grid_geometry_on_canonical_canvas();
 	reset_highlight_fixture();
+	l10n_shutdown();
 	TTF_CloseFont(g_font);
 	SDL_DestroyRenderer(g_renderer);
 	SDL_FreeSurface(g_screen);

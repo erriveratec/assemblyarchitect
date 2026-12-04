@@ -173,3 +173,15 @@ stages the new body and heading first, asks `text_tx` to commit the hint, and
 only then swaps the modal assets. A failed hint refresh therefore keeps the
 previous modal and hint language together. The other global bottom messages
 remain unchanged.
+
+The register, immediate, and instruction-roster category headings are typed
+code-owned localization keys. Their panel owners retain only the rendered
+textures and the localization revision used to build them; a changed revision
+stages a replacement before releasing the prior texture. A failed replacement
+retains the last coherent heading and is not retried every frame. Register and
+immediate heading bounds are supplied by their owning panels and are used by
+arrow placement; the instruction-roster heading is fitted to the existing
+heading width. Refresh changes presentation only and does not rebuild registers,
+immediates, instructions, or gameplay state. The complete visible names
+`Input Buffer [ib]` and `Output Buffer [ob]`, executable identifiers, and
+serialization markers remain language-neutral.

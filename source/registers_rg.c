@@ -16,6 +16,7 @@
 #include "stage_buttons_sb.h"
 #include "ui/ui_metrics_um.h"
 #include "ui/typography_ty.h"
+#include "localization_l10n.h"
 
 #define DEFAULT_OPERAND RAX
 #define RG_HIGHLIGHT_REGISTER_VALUES 0
@@ -146,6 +147,8 @@ static int rg_get_register_spacing(void)
 
 texture_t *g_reg_text = NULL;
 texture_t *g_zf_text = NULL;
+static uint64_t g_reg_heading_revision;
+static uint64_t g_reg_heading_failed_revision;
 
 
 /* Function: iw_init_reg_texture
@@ -158,9 +161,63 @@ texture_t *g_zf_text = NULL;
  * Return:
  *	Void.
  */
-void rg_init_reg_texture(void)
+static bool rg_refresh_heading_for_revision(bool retry_failed_revision)
 {
-	g_reg_text = dw_create_text_tex(AX_REG_TEXT, C_AMBER);
+	uint64_t revision = l10n_revision();
+	if (revision == 0) {
+		fprintf(stderr, "Register heading requires initialized localization\n");
+		return false;
+	}
+	if (revision == g_reg_heading_revision && g_reg_text != NULL) {
+		return true;
+	}
+	if (!retry_failed_revision &&
+	    revision == g_reg_heading_failed_revision) {
+		return false;
+	}
+
+	g_reg_heading_failed_revision = revision;
+	l10n_result_t heading = l10n_lookup_key_for_language(
+		l10n_current_language(), L10N_KEY_PANEL_REGISTERS_HEADING);
+	if ((heading.status != L10N_OK && heading.status != L10N_FALLBACK) ||
+	    heading.text == NULL || heading.text[0] == '\0') {
+		fprintf(stderr, "Register heading localization lookup failed\n");
+		return false;
+	}
+	texture_t *replacement = dw_create_text_tex(heading.text, C_AMBER);
+	if (replacement == NULL || replacement->w <= 0 || replacement->h <= 0) {
+		dw_free_texture(replacement);
+		fprintf(stderr, "Register heading texture creation failed\n");
+		return false;
+	}
+
+	texture_t *previous = g_reg_text;
+	g_reg_text = replacement;
+	g_reg_heading_revision = revision;
+	g_reg_heading_failed_revision = 0;
+	dw_free_texture(previous);
+	return true;
+}
+
+bool rg_init_reg_texture(void)
+{
+	return rg_refresh_heading_for_revision(true);
+}
+
+bool rg_refresh_heading(void)
+{
+	if (g_reg_text == NULL) {
+		return false;
+	}
+	return rg_refresh_heading_for_revision(false);
+}
+
+void rg_destroy_reg_texture(void)
+{
+	dw_free_texture(g_reg_text);
+	g_reg_text = NULL;
+	g_reg_heading_revision = 0;
+	g_reg_heading_failed_revision = 0;
 }
 
 /* Function: rg_reset_ibox
@@ -374,9 +431,14 @@ void rg_init_flag_and_vboxes(void)
  */
 void rg_destroy_value_boxes(void)
 {
-	dw_free_texture(g_ibox.t); 
-	dw_free_texture(g_obox.t); 
-	return;
+	dw_free_texture(g_ibox.t);
+	dw_free_texture(g_obox.t);
+	dw_free_texture(g_zf.t);
+	dw_free_texture(g_zf_text);
+	g_ibox.t = NULL;
+	g_obox.t = NULL;
+	g_zf.t = NULL;
+	g_zf_text = NULL;
 }
 
 /* Function: draw_value_boxes
@@ -516,7 +578,10 @@ static void destroy_register_list(void)
 void rg_destroy_register_list(void)
 {
 	List *registers = rg_get_register_list();
-   	
+	if (registers == NULL) {
+		return;
+	}
+
 	LIST_FOREACH(registers, first, next, cur){ 
 		reg_t *c = cur->value;
 		bt_destroy_button(c->b);
@@ -615,6 +680,23 @@ error:
 SDL_Rect rg_get_register_box(void)
 {
 	return register_box;
+}
+
+SDL_Rect rg_get_heading_bounds(void)
+{
+	SDL_Rect bounds = {0};
+	if (g_reg_text != NULL) {
+		(void)rg_refresh_heading();
+	}
+	int text_height = ty_stage_label_height();
+	if (g_reg_text == NULL || text_height <= 0) {
+		return bounds;
+	}
+	bounds.x = register_box.x;
+	bounds.y = register_box.y - text_height;
+	bounds.w = ax_get_texture_w_fit_h(text_height, g_reg_text);
+	bounds.h = text_height;
+	return bounds;
 }
 
 
@@ -793,6 +875,7 @@ void rg_draw_registers(float animation_limit)
 	List *registers = rg_get_register_list();
 	
 	assert(registers != NULL && "Invalid pointer");
+	(void)rg_refresh_heading();
 
 	draw_register_box();
 	draw_register_text();
@@ -960,14 +1043,6 @@ static void draw_register_button_highlight(btn_t *button)
  * Return:
  *	The width of the text of the registers text
  */
-int rg_get_registers_text_width(int h)
-{
-	assert(h > 0 && "Height value must be greater than zero.");
-	int width = get_text_width_fits_height(h, AX_REG_TEXT);
-	
-	return width;
-}
-
 /* Function: rg_set_register_box
  *------------------------------------------------------------------------------
  * This funcion sets the dimensions of the register box
@@ -1027,12 +1102,10 @@ static void draw_register_box(void)
  */
 static void draw_register_text(void)
 {
-	int text_h = ty_stage_label_height();
-	int x = register_box.x;
-	int y = register_box.y - text_h;
-
-	SDL_Rect r = {.x = x, .y = y, .h = text_h};
-	dw_draw_texture_fit_h(r, g_reg_text);
+	SDL_Rect bounds = rg_get_heading_bounds();
+	if (bounds.w > 0 && bounds.h > 0) {
+		dw_draw_texture_fit_h(bounds, g_reg_text);
+	}
 }
 
 /* Function: rg_chk_rel_in_reg

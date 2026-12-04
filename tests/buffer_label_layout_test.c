@@ -1,5 +1,7 @@
 #include <assert.h>
+#include <string.h>
 
+#include "localization_l10n.h"
 /* Include the implementation to exercise private geometry helpers without
  * exposing them publicly; the Makefile excludes buffers_bf.c to avoid duplicate
  * definitions. */
@@ -18,6 +20,13 @@ static void assert_centered(int screen_width, SDL_Rect buffer,
 
 int main(void)
 {
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(strcmp(INPUT_BUFFER_TEXT, "Input Buffer [ib]") == 0);
+	assert(strcmp(OUTPUT_BUFFER_TEXT, "Output Buffer [ob]") == 0);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(strcmp(INPUT_BUFFER_TEXT, "Input Buffer [ib]") == 0);
+	assert(strcmp(OUTPUT_BUFFER_TEXT, "Output Buffer [ob]") == 0);
+
 	SDL_Rect label = {.x = 1400, .y = 17, .w = 200, .h = 30};
 	assert_centered(1920, (SDL_Rect){.x = 500, .y = 300, .w = 1000, .h = 75},
 	                label, 900);
@@ -53,5 +62,6 @@ int main(void)
 		body, centered_label,
 		(buffer_animation_t){.active = true, .boxes_active = true, .growth = 0});
 	assert(animated_body.x == body.x);
+	l10n_shutdown();
 	return 0;
 }

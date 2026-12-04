@@ -18,7 +18,6 @@ typedef struct reg_t{
 
 void create_register_list(void);
 void rg_set_register_box(SDL_Rect r);
-int rg_get_registers_text_width(int h);
 void rg_add_register_to_list(int id);
 void rg_draw_registers(float animation_limit);
 void rg_set_register_highlight_source(ui_highlight_source_t source,
@@ -53,8 +52,11 @@ void rg_reset_ibox(void);
 void rg_reset_obox(void);
 void rg_reset_rflags(void);
 void rg_destroy_value_boxes(void);
-void rg_init_reg_texture(void);
+bool rg_init_reg_texture(void);
+bool rg_refresh_heading(void);
+void rg_destroy_reg_texture(void);
 SDL_Rect rg_get_register_box(void);
+SDL_Rect rg_get_heading_bounds(void);
 SDL_Rect rg_get_panel_size(void);
 SDL_Rect rg_get_initial_input_value_box_bounds(void);
 SDL_Rect rg_get_input_value_box_bounds(void);

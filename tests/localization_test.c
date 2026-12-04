@@ -520,7 +520,9 @@ static void test_typed_lookup(void)
 		"result.message.output_value_incorrect",
 		"result.message.input_values_unprocessed",
 		"result.message.code_limit_exceeded",
-		"result.message.output_buffer_incomplete"
+		"result.message.output_buffer_incomplete",
+		"panel.registers.heading", "panel.immediates.heading",
+		"panel.instructions.heading"
 	};
 	assert(sizeof(expected) / sizeof(expected[0]) == L10N_KEY_COUNT);
 	assert(l10n_key_name((l10n_key_t)-1) == NULL);
@@ -548,6 +550,18 @@ static void test_typed_lookup(void)
 	              "CLICK ANYWHERE") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "YES") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_REGISTERS_HEADING).text,
+	              "Registers") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_IMMEDIATES_HEADING).text,
+	              "Immediates") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_INSTRUCTIONS_HEADING).text,
+	              "Instructions") == 0);
+	assert(l10n_lookup("panel.input_buffer.heading").status == L10N_MISSING);
+	assert(l10n_lookup("panel.output_buffer.heading").status == L10N_MISSING);
+	assert(l10n_lookup("InstructionsBegin").status == L10N_INVALID_ARGUMENT);
+	assert(l10n_lookup("InstructionsEnd").status == L10N_INVALID_ARGUMENT);
+	assert(l10n_lookup("RegistersBegin").status == L10N_INVALID_ARGUMENT);
+	assert(l10n_lookup("RegistersEnd").status == L10N_INVALID_ARGUMENT);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	for (int i = 0; i < L10N_KEY_COUNT; i++) {
 		assert(l10n_lookup_key((l10n_key_t)i).status == L10N_OK);
@@ -564,6 +578,18 @@ static void test_typed_lookup(void)
 	              "HAZ CLIC EN CUALQUIER LUGAR") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "SÍ") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_REGISTERS_HEADING).text,
+	              "Registros") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_IMMEDIATES_HEADING).text,
+	              "Inmediatos") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_INSTRUCTIONS_HEADING).text,
+	              "Instrucciones") == 0);
+	assert(l10n_lookup("panel.input_buffer.heading").status == L10N_MISSING);
+	assert(l10n_lookup("panel.output_buffer.heading").status == L10N_MISSING);
+	assert(l10n_lookup("InstructionsBegin").status == L10N_INVALID_ARGUMENT);
+	assert(l10n_lookup("InstructionsEnd").status == L10N_INVALID_ARGUMENT);
+	assert(l10n_lookup("RegistersBegin").status == L10N_INVALID_ARGUMENT);
+	assert(l10n_lookup("RegistersEnd").status == L10N_INVALID_ARGUMENT);
 	assert(strcmp(l10n_lookup_key_for_language(
 		L10N_ENGLISH, L10N_KEY_NAVIGATION_CONTINUE).text, "CONTINUE") == 0);
 	assert(strcmp(l10n_lookup_key_for_language(

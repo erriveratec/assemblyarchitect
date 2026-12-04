@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <math.h>
+#include <stdio.h>
 #include <SDL.h>
 #include "list.h"
 #include "ui/button_bt.h"
@@ -17,9 +18,8 @@
 #include "ui/ui_metrics_um.h"
 #include "instruction_layout_il.h"
 #include "ui/typography_ty.h"
+#include "localization_l10n.h"
 
-
-#define INSTRUCTIONS_TEXT "Instructions"
 
 texture_t *instructions_text;
 
@@ -27,10 +27,15 @@ static List *instruction_list = NULL;
 SDL_Rect g_instruction_box;
 static int g_highlight_instruction_mask;
 static float g_instruction_highlight_value;
+static uint64_t g_instruction_heading_revision;
+static uint64_t g_instruction_heading_failed_revision;
+static bool g_instruction_heading_initialized;
 
 static List *get_instruction_list(void);
 static void draw_instruction_text(void);
 static void draw_highlighted_instruction(btn_t *button);
+static bool refresh_instruction_heading(bool retry_failed_revision);
+static texture_t *create_instruction_heading(void);
 
 /* Function: iw_init_ins_box
  *------------------------------------------------------------------------------
@@ -42,10 +47,110 @@ static void draw_highlighted_instruction(btn_t *button);
  * Return:
  *	Void.
  */
-void iw_init_ins_box(void)
+bool iw_init_ins_box(void)
 {
-	instructions_text = dw_create_text_tex(INSTRUCTIONS_TEXT, C_AMBER);
+	if (g_instruction_heading_initialized) {
+		return refresh_instruction_heading(true);
+	}
+	if (!refresh_instruction_heading(true)) {
+		return false;
+	}
 	g_instruction_box = il_get_initial_instruction_bounds();
+	g_instruction_heading_initialized = true;
+	return true;
+}
+
+bool iw_refresh_heading(void)
+{
+	return g_instruction_heading_initialized &&
+	       refresh_instruction_heading(false);
+}
+
+void iw_destroy_ins_box(void)
+{
+	dw_free_texture(instructions_text);
+	instructions_text = NULL;
+	g_instruction_heading_initialized = false;
+	g_instruction_heading_revision = 0;
+	g_instruction_heading_failed_revision = 0;
+}
+
+SDL_Rect iw_get_heading_bounds(void)
+{
+	SDL_Rect bounds = {0};
+	if (g_instruction_heading_initialized) {
+		(void)iw_refresh_heading();
+	}
+	if (instructions_text == NULL || instructions_text->w <= 0 ||
+	    instructions_text->h <= 0) {
+		return bounds;
+	}
+	SDL_Rect instruction_bounds = il_get_initial_instruction_bounds();
+	int height = ty_stage_label_height();
+	if (height <= 0) {
+		return bounds;
+	}
+	int width = ax_get_texture_w_fit_h(height, instructions_text);
+	if (width > instruction_bounds.w) {
+		height = instruction_bounds.w * height / width;
+		if (height <= 0) {
+			return bounds;
+		}
+		width = ax_get_texture_w_fit_h(height, instructions_text);
+	}
+	bounds = (SDL_Rect){
+		.x = instruction_bounds.x,
+		.y = instruction_bounds.y - height,
+		.w = width,
+		.h = height
+	};
+	return bounds;
+}
+
+static texture_t *create_instruction_heading(void)
+{
+	l10n_result_t heading = l10n_lookup_key_for_language(
+		l10n_current_language(), L10N_KEY_PANEL_INSTRUCTIONS_HEADING);
+	if ((heading.status != L10N_OK && heading.status != L10N_FALLBACK) ||
+	    heading.text == NULL || heading.text[0] == '\0') {
+		fprintf(stderr, "Instruction heading localization lookup failed\n");
+		return NULL;
+	}
+	texture_t *texture = dw_create_text_tex(heading.text, C_AMBER);
+	if (texture == NULL || texture->w <= 0 || texture->h <= 0) {
+		dw_free_texture(texture);
+		fprintf(stderr, "Instruction heading texture creation failed\n");
+		return NULL;
+	}
+	return texture;
+}
+
+static bool refresh_instruction_heading(bool retry_failed_revision)
+{
+	uint64_t revision = l10n_revision();
+	if (revision == 0) {
+		fprintf(stderr, "Instruction heading requires initialized localization\n");
+		return false;
+	}
+	if (revision == g_instruction_heading_revision &&
+	    instructions_text != NULL) {
+		return true;
+	}
+	if (!retry_failed_revision &&
+	    revision == g_instruction_heading_failed_revision) {
+		return false;
+	}
+	g_instruction_heading_failed_revision = revision;
+	texture_t *replacement = create_instruction_heading();
+	if (replacement == NULL) {
+		return false;
+	}
+	texture_t *previous = instructions_text;
+	instructions_text = replacement;
+	g_instruction_heading_revision = revision;
+	g_instruction_heading_failed_revision = 0;
+	dw_free_texture(previous);
+	return true;
 }
 
 /* Function: iw_get_instruction_box_by_pos
@@ -118,13 +223,10 @@ int iw_get_instruction_y_by_id(int id)
  */
 static void draw_instruction_text(void)
 {
-	SDL_Rect ib = il_get_initial_instruction_bounds();
-	int x = ib.x;
-	int h = ax_get_text_h_fit_w(ib.w, INSTRUCTIONS_TEXT);
-	int y = ib.y - h;
-	int text_h = ty_stage_label_height();
-	SDL_Rect r = {.x = x, .y = y, .w = ib.w, .h = text_h};
-	dw_draw_texture_fit_h(r, instructions_text);
+	SDL_Rect bounds = iw_get_heading_bounds();
+	if (bounds.w > 0 && bounds.h > 0) {
+		dw_draw_texture_fit_h(bounds, instructions_text);
+	}
 }
 
 /* Function: iw_get_instruction_list_size
@@ -173,6 +275,9 @@ void iw_create_instruction_list(void)
 void iw_destroy_instruction_list(void)
 {
 	List *instructions = get_instruction_list();
+	if (instructions == NULL) {
+		return;
+	}
 	LIST_FOREACH(instructions, first, next, cur){ 
 	   
 		instruction_t *c = cur->value;
@@ -351,6 +456,7 @@ void iw_draw_ins_box(void)
 {
 	List *instructions = get_instruction_list();
 	assert(instructions != NULL && "Invalid pointer");
+	(void)iw_refresh_heading();
 
 	draw_instruction_text();
 	

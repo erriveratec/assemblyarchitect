@@ -3,6 +3,7 @@
 #include "sdl_config.h"
 #include "immediates_im.h"
 #include "test_production_font.h"
+#include "localization_l10n.h"
 
 static vb_value_box_t shifted_immediate_value_box(int id);
 static void capture_rectangle(SDL_Rect rect, SDL_Color inner, SDL_Color outer);
@@ -157,7 +158,8 @@ int main(void)
 	assert(g_renderer != NULL);
 	g_font = test_open_production_font();
 	assert(g_font != NULL);
-	im_init_imm_assets();
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(im_init_imm_assets());
 	assert(get_operand_x_dest(INVALID_OPERAND) == NO_VALUE);
 	assert(get_operand_y_dest(INVALID_OPERAND) == NO_VALUE);
 	avatar_t invalid_route = {.id = IAVATAR, .box = {10, 20, 30, 40}};
@@ -166,6 +168,7 @@ int main(void)
 	assert(SDL_RectEquals(&invalid_route.box, &original));
 	test_canonical_canvas();
 	im_destroy_imm_assets();
+	l10n_shutdown();
 	TTF_CloseFont(g_font);
 	SDL_DestroyRenderer(g_renderer);
 	SDL_FreeSurface(g_screen);

@@ -55,14 +55,17 @@ static bool initialize_game_assets(void)
 	sb_init_ret_btn();
 	sb_init_rst_btn();
 	tx_init_global_msgs();
-	iw_init_ins_box();
-	rg_init_reg_texture();
+	if (!iw_init_ins_box() || !rg_init_reg_texture()) {
+		return false;
+	}
 	bf_init_buffer_assets();
 	if (!rr_initialize()) {
 		return false;
 	}
 	cw_init_code_window_texture();
-	im_init_imm_assets();
+	if (!im_init_imm_assets()) {
+		return false;
+	}
 	char feedback_english_path[512], feedback_spanish_path[512];
 	ax_get_resource_path(feedback_english_path, sizeof(feedback_english_path),
 	                     "data/operand_feedback.cfg");
@@ -117,6 +120,11 @@ int main(int argc, char *args[])
 	sv_save_init_default();
 	if (!initialize_game_assets()) {
 		ifb_destroy();
+		tx_destroy_global_msgs();
+		im_destroy_imm_assets();
+		iw_destroy_ins_box();
+		rg_destroy_value_boxes();
+		rg_destroy_reg_texture();
 		rm_destroy_rst_menu();
 		em_destroy_escape_menu();
 		cw_destroy_code_window_assets();
@@ -309,6 +317,11 @@ int main(int argc, char *args[])
 	tx_destroy_global_msgs();
 	im_destroy_imm_assets();
 	cw_destroy_code_window_assets();
+	iw_destroy_instruction_list();
+	iw_destroy_ins_box();
+	rg_destroy_value_boxes();
+	rg_destroy_register_list();
+	rg_destroy_reg_texture();
 	cw_destroy_renderer_assets();
 	rm_destroy_rst_menu();
 	em_destroy_escape_menu();

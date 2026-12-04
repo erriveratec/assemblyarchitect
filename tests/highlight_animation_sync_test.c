@@ -24,6 +24,7 @@
 #include "tutorial_tr.h"
 #include "tutorial_tr_internal.h"
 #include "ui/ui_metrics_um.h"
+#include "localization_l10n.h"
 
 enum { TARGET_PROGRESS_COUNT = 10 };
 
@@ -858,7 +859,7 @@ static void test_highlight_foregrounds_and_normal_tints(void)
 {
 	clear_highlight_targets();
 	rg_init_flag_and_vboxes();
-	im_init_imm_assets();
+	assert(im_init_imm_assets());
 	im_set_imm_up_avail(true);
 	assert_tinted_label_colors(C_AMBER, C_GREY);
 
@@ -1141,6 +1142,7 @@ static void test_pending_operand_uses_shared_phase(void)
 int main(void)
 {
 	initialize_test_graphics();
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
 	test_transition_joins_shared_phase();
 	test_fixture_tutorial_transition();
 	test_peaks_directions_and_target_removal();
@@ -1157,6 +1159,7 @@ int main(void)
 	test_pending_rect_geometry_helper();
 	test_pending_operand_uses_shared_phase();
 	cw_destroy_code_window_assets();
+	l10n_shutdown();
 	destroy_test_graphics();
 	puts("highlight animation synchronization tests passed");
 	return 0;

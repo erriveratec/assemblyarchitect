@@ -63,7 +63,10 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_RESULT_MESSAGE_CODE_LIMIT_EXCEEDED] =
 		"result.message.code_limit_exceeded",
 	[L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE] =
-		"result.message.output_buffer_incomplete"
+		"result.message.output_buffer_incomplete",
+	[L10N_KEY_PANEL_REGISTERS_HEADING] = "panel.registers.heading",
+	[L10N_KEY_PANEL_IMMEDIATES_HEADING] = "panel.immediates.heading",
+	[L10N_KEY_PANEL_INSTRUCTIONS_HEADING] = "panel.instructions.heading"
 };
 
 _Static_assert(sizeof(l10n_keys) / sizeof(l10n_keys[0]) == L10N_KEY_COUNT,

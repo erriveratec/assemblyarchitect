@@ -13,6 +13,7 @@
 #include "ui/button_bt.h"
 #include "registers_rg.h"
 #include "ui/typography_ty.h"
+#include "localization_l10n.h"
 
 #define TOTAL_IMM 20
 #define IMM_FIRST_ROW_COUNT 11
@@ -31,6 +32,8 @@ static bool g_imm_up = false;
 static unsigned int g_imm_highlight_sources;
 static bool g_imm_highlight;
 static bool g_imm_assets_initialized;
+static uint64_t g_imm_heading_revision;
+static uint64_t g_imm_heading_failed_revision;
 
 typedef struct imm_cell_borders_t {
 	bool left;
@@ -45,7 +48,8 @@ typedef struct imm_t {
 	imm_cell_borders_t borders;
 } imm_t;
 
-static void init_imm_texture(void);
+static texture_t *create_imm_heading(void);
+static bool refresh_imm_heading(bool retry_failed_revision);
 static void draw_imm_txt_up(float pulse);
 static void draw_imm_cell(const imm_t *imm, float pulse, bool highlighted);
 static void draw_imm_cell_frame(const imm_t *imm);
@@ -75,9 +79,13 @@ SDL_Rect im_get_grid_bounds(void)
 
 SDL_Rect im_get_label_bounds(void)
 {
+	if (g_imm_assets_initialized) {
+		(void)im_refresh_heading();
+	}
 	SDL_Rect grid = im_get_grid_bounds();
 	int text_h = ty_stage_label_height();
-	int text_w = get_text_width_fits_height(text_h, IMM_TXT);
+	int text_w = g_imm_txt != NULL && text_h > 0 ?
+		ax_get_texture_w_fit_h(text_h, g_imm_txt) : 0;
 	SDL_Rect bounds = {
 		.x = grid.x + (grid.w - text_w) / 2,
 		.y = grid.y + grid.h,
@@ -341,26 +349,56 @@ bool im_get_highlight_progress(float *progress, float animation_limit)
  * Return:
  *	Void.
  */
-void im_init_imm_assets(void)
+bool im_init_imm_assets(void)
 {
 	if (g_imm_assets_initialized) {
-		return;
+		return im_refresh_heading();
 	}
-	init_imm_texture();
+	uint64_t revision = l10n_revision();
+	if (revision == 0) {
+		fprintf(stderr, "Immediate heading requires initialized localization\n");
+		return false;
+	}
+	texture_t *heading = create_imm_heading();
+	if (heading == NULL) {
+		g_imm_heading_failed_revision = revision;
+		return false;
+	}
 	for (int i = 0; i < TOTAL_IMM; i++){
 		int value = i < IMM_FIRST_ROW_COUNT ? i :
 		            -(i - IMM_FIRST_ROW_COUNT + 1);
-		g_up_imm[i].val.visible_box = true;
-		g_up_imm[i].val.value = value;
 		char *num = ax_number_to_string(value);
+		if (num == NULL) {
+			dw_free_texture(heading);
+			im_destroy_imm_assets();
+			fprintf(stderr, "Immediate value text allocation failed\n");
+			return false;
+		}
 		g_up_imm[i].val.t = dw_create_text_tex(num, C_WHITE);
 		free(num);
+		if (g_up_imm[i].val.t == NULL) {
+			dw_free_texture(heading);
+			im_destroy_imm_assets();
+			fprintf(stderr, "Immediate value texture creation failed\n");
+			return false;
+		}
 		g_up_imm[i].b = calloc(1, sizeof(btn_t));
-		assert(g_up_imm[i].b != NULL);
+		if (g_up_imm[i].b == NULL) {
+			dw_free_texture(heading);
+			im_destroy_imm_assets();
+			fprintf(stderr, "Immediate button allocation failed\n");
+			return false;
+		}
 		g_up_imm[i].b->enabled = true;
+		g_up_imm[i].val.visible_box = true;
+		g_up_imm[i].val.value = value;
 	}
+	g_imm_txt = heading;
+	g_imm_heading_revision = revision;
+	g_imm_heading_failed_revision = 0;
 	g_imm_assets_initialized = true;
 	im_layout_grid();
+	return true;
 }
 
 void im_layout_grid(void)
@@ -396,6 +434,8 @@ void im_destroy_imm_assets(void)
 	dw_free_texture(g_imm_txt);
 	g_imm_txt = NULL;
 	g_imm_assets_initialized = false;
+	g_imm_heading_revision = 0;
+	g_imm_heading_failed_revision = 0;
 }
 
 /* Function: im_click_up_imm
@@ -435,10 +475,58 @@ bool im_ms_rel_in_upimm(void)
  * Return:
  *	Void.
  */
-static void init_imm_texture(void)
+static texture_t *create_imm_heading(void)
 {
-	g_imm_txt = dw_create_text_tex(IMM_TXT, C_WHITE);
-	dw_set_texture_color_mod(g_imm_txt, C_AMBER);
+	l10n_result_t heading = l10n_lookup_key_for_language(
+		l10n_current_language(), L10N_KEY_PANEL_IMMEDIATES_HEADING);
+	if ((heading.status != L10N_OK && heading.status != L10N_FALLBACK) ||
+	    heading.text == NULL || heading.text[0] == '\0') {
+		fprintf(stderr, "Immediate heading localization lookup failed\n");
+		return NULL;
+	}
+	texture_t *texture = dw_create_text_tex(heading.text, C_WHITE);
+	if (texture == NULL || texture->w <= 0 || texture->h <= 0) {
+		dw_free_texture(texture);
+		fprintf(stderr, "Immediate heading texture creation failed\n");
+		return NULL;
+	}
+	dw_set_texture_color_mod(texture, C_AMBER);
+	return texture;
+}
+
+static bool refresh_imm_heading(bool retry_failed_revision)
+{
+	uint64_t revision = l10n_revision();
+	if (revision == 0) {
+		fprintf(stderr, "Immediate heading refresh requires initialized localization\n");
+		return false;
+	}
+	if (revision == g_imm_heading_revision && g_imm_txt != NULL) {
+		return true;
+	}
+	if (!retry_failed_revision &&
+	    revision == g_imm_heading_failed_revision) {
+		return false;
+	}
+	g_imm_heading_failed_revision = revision;
+	texture_t *replacement = create_imm_heading();
+	if (replacement == NULL) {
+		return false;
+	}
+	texture_t *previous = g_imm_txt;
+	g_imm_txt = replacement;
+	g_imm_heading_revision = revision;
+	g_imm_heading_failed_revision = 0;
+	dw_free_texture(previous);
+	return true;
+}
+
+bool im_refresh_heading(void)
+{
+	if (!g_imm_assets_initialized) {
+		return false;
+	}
+	return refresh_imm_heading(false);
 }
 
 
@@ -454,6 +542,9 @@ static void init_imm_texture(void)
  */
 void im_draw_imm(float animation_limit)
 {
+	if (g_imm_assets_initialized) {
+		(void)im_refresh_heading();
+	}
 	bool highlighted = g_imm_up && g_imm_highlight;
 	if (g_imm_up == true){
 		float pulse = highlighted ?

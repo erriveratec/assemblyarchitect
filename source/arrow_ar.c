@@ -274,9 +274,9 @@ static void initialize_regs_arrow(void)
 	SDL_Rect rb = rg_get_register_box();
 	SDL_Rect a = ar_get_arrow_wh();
 	int text_h = ty_stage_label_height();
-	int text_w = get_text_width_fits_height(text_h, AX_REG_TEXT);
-	
-	g_arrow_regs.box.x = rb.x + text_w/2 - a.w/2;
+	SDL_Rect heading = rg_get_heading_bounds();
+
+	g_arrow_regs.box.x = heading.x + heading.w/2 - a.w/2;
 	g_arrow_regs.box.y = rb.y - 2*text_h - a.h;
 	g_arrow_regs.box.w = a.w;
 	g_arrow_regs.box.h = a.h;
@@ -908,6 +908,13 @@ void ar_display_arrow(int arrow_id, float animation_limit)
 {
 	arrow_t *aptr = get_arrow_by_id(arrow_id);
 	if (aptr != NULL && aptr->visible == true){
+		if (arrow_id == AR_REG) {
+			SDL_Rect heading = rg_get_heading_bounds();
+			aptr->box.x = heading.x + heading.w/2 - aptr->box.w/2;
+		} else if (arrow_id == AR_IMM_UP) {
+			SDL_Rect heading = im_get_label_bounds();
+			aptr->box.x = heading.x + heading.w/2 - aptr->box.w/2;
+		}
 		animate_arrow(aptr, animation_limit);
 	}
 }

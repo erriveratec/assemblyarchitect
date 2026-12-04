@@ -84,9 +84,12 @@ SECTOR_SELECTION_LAYOUT_TEST_EXEC = $(TEST_BUILD_DIR)/sector_selection_layout_te
 SECTOR_SELECTION_LAYOUT_TEST_SOURCE = tests/sector_selection_layout_test.c
 RESET_MENU_LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/reset_menu_localization_test
 RESET_MENU_LOCALIZATION_TEST_SOURCE = tests/reset_menu_localization_test.c
+ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/architecture_heading_localization_test
+ARCHITECTURE_HEADING_LOCALIZATION_TEST_SOURCE = tests/architecture_heading_localization_test.c
 TEST_EXECS := \
 	$(UTF8_VALIDATION_TEST_EXEC) \
 	$(UTF8_TEXT_TEST_EXEC) \
+	$(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC) \
 	$(LOCALIZATION_TEST_EXEC) \
 	$(ESCAPE_MENU_LOCALIZATION_TEST_EXEC) \
 	$(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
@@ -198,7 +201,7 @@ test: $(TEST_TARGETS)
 	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry
 
 .PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
-.PHONY: test-sector-selection-layout
+.PHONY: test-sector-selection-layout test-architecture-heading-localization
 .PHONY: test-reset-menu-localization
 
 .PHONY: test-assets
@@ -408,6 +411,14 @@ test-reset-menu-localization: | $(TEST_BUILD_DIR)
 	    $(filter-out $(S_DIR)/ui/rest_menu_rm.c,$(TEST_SOURCES)) -o $(RESET_MENU_LOCALIZATION_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(RESET_MENU_LOCALIZATION_TEST_EXEC)
+
+test-architecture-heading-localization: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $(ARCHITECTURE_HEADING_LOCALIZATION_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/registers_rg.c $(S_DIR)/immediates_im.c \
+	        $(S_DIR)/instruction_window_iw.c $(S_DIR)/arrow_ar.c,$(TEST_SOURCES)) \
+	    -o $(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC)
 
 ############################
 # App bundle target

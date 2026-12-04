@@ -24,8 +24,6 @@
 
 #define AX_STR_BACK "BACK"
 #define AX_STR_CONT "CONTINUE"
-#define AX_REG_TEXT "Registers"
-#define IMM_TXT "Immediates"
 
 
 //#define MOVEMENT_DELTA 15
