@@ -91,15 +91,27 @@ If a tutorial is parsed before localization is initialized, its multilingual
 mouse-dismissed steps have no hint; rendering reports the missing hint until
 localization initialization allows the body and hint to be built together.
 
-Levels 00–07 are fully bilingual: Level 00 has 16 textual steps, Level 01 has
+Levels 00–12 are fully bilingual: Level 00 has 16 textual steps, Level 01 has
 13, Level 02 has 17, Level 03 has 2, Level 04 has 4, Level 05 has 4, Level 06
-has 2, and Level 07 has 1, for 59 multilingual steps total. The total remains
-86 textual steps across levels 00–16; the 27 steps in Levels 08–16 remain
-legacy English. Frozen pre-migration fixtures cover Levels 00–07; the Level 03
-fixture matches its committed tutorial byte-for-byte before migration. The
-migrations preserve behavior, ordering, and English text; no generic fallback
-was added. Legacy support is temporary, and multilingual steps require both
-languages.
+has 2, Level 07 has 1, Level 08 has 6, Level 09 has 1, Level 10 has 3, and
+Levels 11 and 12 have 1 each, for 71 multilingual steps total. The 86 textual
+steps across Levels 00–16 leave 15 legacy English steps in Levels 13–16.
+Frozen pre-migration fixtures cover Levels 00–12; the Level 03 fixture matches
+its committed tutorial byte-for-byte before migration. The migrations preserve
+behavior, ordering, and English text; no generic fallback was added. Legacy
+support is temporary, and multilingual steps require both languages.
+
+The Level 08 Spanish tutorial names `JMP` as unconditional and clarifies that
+returning to an earlier label re-executes the sequence. Level 10 specifies that
+`ADD rax, 5` adds to the current value and stores the result back in `rax`.
+These contextual clarifications match implemented behavior; no material English
+conflict or deferred English correction was found for Levels 08–12. Levels 09,
+11, and 12 retain their address-only tutorial support. This batch changes
+tutorial text only: no mechanics or runtime behavior changed. Automated
+fixture, semantic, switching, and production-font layout checks cover the
+migration; representative interactive gameplay validation remains outstanding.
+The next recommended batch is Levels 13–16, after reviewing Level 16's
+production status.
 
 Level 04's `introduce_execution_controls` English text refers to `STEP` and
 `FAST`, but the interface renders icon-only controls rather than those labels.
