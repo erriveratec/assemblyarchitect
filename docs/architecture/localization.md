@@ -91,27 +91,53 @@ If a tutorial is parsed before localization is initialized, its multilingual
 mouse-dismissed steps have no hint; rendering reports the missing hint until
 localization initialization allows the body and hint to be built together.
 
-Levels 00–12 are fully bilingual: Level 00 has 16 textual steps, Level 01 has
-13, Level 02 has 17, Level 03 has 2, Level 04 has 4, Level 05 has 4, Level 06
-has 2, Level 07 has 1, Level 08 has 6, Level 09 has 1, Level 10 has 3, and
-Levels 11 and 12 have 1 each, for 71 multilingual steps total. The 86 textual
-steps across Levels 00–16 leave 15 legacy English steps in Levels 13–16.
-Frozen pre-migration fixtures cover Levels 00–12; the Level 03 fixture matches
-its committed tutorial byte-for-byte before migration. The migrations preserve
-behavior, ordering, and English text; no generic fallback was added. Legacy
-support is temporary, and multilingual steps require both languages.
+Levels 00–15 are fully bilingual: Levels 00–12 contain 71 multilingual steps,
+Level 13 has 7, Level 14 has 6, and Level 15 has 1, for 85 multilingual steps.
+The 86 textual steps across Levels 00–16 leave one legacy English step in
+Level 16. Frozen pre-migration fixtures cover Levels 00–15; the Level 03
+fixture matches its committed tutorial byte-for-byte before migration. The
+migrations preserve behavior, ordering, and parsed English text; no generic
+fallback was added. Legacy support remains necessary for the explicit Level 16
+exception, and multilingual steps require both languages.
 
 The Level 08 Spanish tutorial names `JMP` as unconditional and clarifies that
 returning to an earlier label re-executes the sequence. Level 10 specifies that
 `ADD rax, 5` adds to the current value and stores the result back in `rax`.
 These contextual clarifications match implemented behavior; no material English
 conflict or deferred English correction was found for Levels 08–12. Levels 09,
-11, and 12 retain their address-only tutorial support. This batch changes
-tutorial text only: no mechanics or runtime behavior changed. Automated
-fixture, semantic, switching, and production-font layout checks cover the
-migration; representative interactive gameplay validation remains outstanding.
-The next recommended batch is Levels 13–16, after reviewing Level 16's
-production status.
+11, and 12 retain their address-only tutorial support.
+
+Levels 13–15 teach conditional control flow using the visible `ZF` label.
+Spanish distinguishes `CMP`'s flag update from `JE`/`JNE` consulting that flag;
+the comparison examples and flag expressions retain their machine syntax.
+Level 15 remains address-only. The existing Level 13–15 English is semantically
+consistent with comparison, flag, and jump behavior, so it remains unchanged.
+Their frozen fixtures, parsed behavior and English, protected tokens, win
+condition semantics, Spanish selection, and production-font layout are covered
+by automated tests. No mechanics or runtime behavior changed.
+The win-condition audit found a separate Level 14 edge case: when no `7`
+occurs before `0`, `WIN3` builds an empty expected output, but the current
+completion predicate does not accept an empty output. This can make such an
+input unwinnable; mechanics and input generation remain unchanged in this
+localization batch and require a separately approved gameplay fix.
+
+Level 16 remains the sole legacy step and is classified as a future placeholder,
+not a completed production level. It has level and tutorial configuration, an
+enum entry, a special level handler, reserved save slots, and the progression
+path unlocks its ID after Level 15. Counterevidence is that its challenge is
+`PLACEHOLDER`, it has no `text.cfg`, level-text validation implements only
+Levels 00–15, and normal level-selection dispatch exposes only sectors 0 and 1;
+the tutorial update path also ends at Level 15. Its resources are included
+under the packaged `data` tree, but tests treat it only as a parseable legacy
+tutorial/progression boundary, not localized implemented content. These
+conflicting signals leave its mechanics and tutorial provisional; translating
+it now would imply production readiness. Preserve it unchanged until a separate
+product decision addresses its selection/progression status. No Level 16
+fixture was added and legacy parsing remains active.
+
+Automated fixture, semantic, switching, and production-font layout checks cover
+the migration; representative interactive gameplay validation remains
+outstanding.
 
 Level 04's `introduce_execution_controls` English text refers to `STEP` and
 `FAST`, but the interface renders icon-only controls rather than those labels.
