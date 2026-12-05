@@ -1707,10 +1707,11 @@ static void assert_protected_tutorial_text(const char *english,
                                            const char *spanish)
 {
 	static const char *const tokens[] = {
-		"MOV", "rax", "rbx", "rcx", "rdx", "rdi", "[ib]", "[ob]",
+		"MOV", "ADD", "rax", "rbx", "rcx", "rdx", "rdi", "[ib]", "[ob]",
 		"Input Buffer [ib]", "Output Buffer [ob]", "ADDRESS 00",
-		"ADDRESS 01", "ADDRESS 02", "@syntax ", "@directive ",
-		"@warning "
+		"ADDRESS 01", "ADDRESS 02", "ADDRESS 03", "ADDRESS 04",
+		"ADDRESS 05", "ADDRESS 06", "ADDRESS 07", "@syntax ",
+		"@directive ", "@warning "
 	};
 	for (size_t index = 0; index < sizeof(tokens) / sizeof(tokens[0]); index++) {
 		assert(count_text_occurrences(english, tokens[index]) ==
@@ -1739,7 +1740,7 @@ static void test_tutorial_migration_against_baseline(void)
 	int baseline_total = 0;
 	int baseline_legacy = 0;
 	int baseline_multilingual = 0;
-	for (int level_id = 0; level_id <= 3; level_id++) {
+	for (int level_id = 0; level_id <= 7; level_id++) {
 		char fixture_path[128];
 		snprintf(fixture_path, sizeof(fixture_path),
 		         "tests/fixtures/tutorial_migration/%02d.cfg", level_id);
@@ -1789,12 +1790,48 @@ static void test_tutorial_migration_against_baseline(void)
 		}
 		free(baseline);
 	}
-	assert(baseline_total == 48);
-	assert(baseline_legacy == 47);
+	assert(baseline_total == 59);
+	assert(baseline_legacy == 58);
 	assert(baseline_multilingual == 1);
 	printf("Tutorial migration baseline: %d steps, %d newly bilingual, "
 	       "%d previously bilingual\n",
 	       baseline_total, baseline_legacy, baseline_multilingual);
+	tr_clear();
+	l10n_shutdown();
+}
+
+static void test_level_04_execution_control_wording(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	assert(tr_load_level(4));
+	const tutorial_step_t *step =
+	    tr_get_named_step("introduce_execution_controls");
+	assert(step != NULL);
+	assert(strcmp(step->localized_text[L10N_ENGLISH],
+	              "STEP advances one instruction\n\n"
+	              "FAST accelerates execution") == 0);
+	assert(strcmp(step->localized_text[L10N_SPANISH],
+	              "Flecha única: una instrucción por activación\n\n"
+	              "Avance rápido: ejecución continua") == 0);
+	assert(strstr(step->localized_text[L10N_SPANISH], "STEP") == NULL);
+	assert(strstr(step->localized_text[L10N_SPANISH], "FAST") == NULL);
+	assert(strstr(step->localized_text[L10N_SPANISH],
+	              "una instrucción por activación") != NULL);
+	assert(strstr(step->localized_text[L10N_SPANISH],
+	              "ejecución continua") != NULL);
+	assert(step->priority == 0);
+	assert(step->when_code_size == 1);
+	assert(step->when_operand_pending == 0);
+	assert(step->when_play_state == -1);
+	assert(step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS);
+	assert(step->box == TUTORIAL_BOX_CENTER);
+	assert(!step->large_box && !step->large_text);
+	assert(step->highlight_targets ==
+	       (TUTORIAL_HIGHLIGHT_STEP | TUTORIAL_HIGHLIGHT_FAST));
+	assert(step->arrow_count == 0);
+	assert(step->effect_code_editable == -1);
+	assert(strstr(step->localized_text[L10N_SPANISH], "@directive ") == NULL);
 	tr_clear();
 	l10n_shutdown();
 }
@@ -1915,7 +1952,7 @@ static void test_tutorial_production_layout(void)
 		"center_up", "upper", "upper_right", "center",
 		"center_right", "lower", "code", "instruction"
 	};
-	for (int level_id = 0; level_id <= 3; level_id++) {
+	for (int level_id = 0; level_id <= 7; level_id++) {
 		assert(tr_load_level(level_id));
 		for (int index = 0; index < tr_get_step_count(); index++) {
 			const tutorial_step_t *step = tr_get_step(index);
@@ -2404,7 +2441,7 @@ static void test_legacy_tutorial_stays_english(void)
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	tx_init_global_msgs();
 	ms_init_mouse();
-	assert(tr_load_level(4));
+	assert(tr_load_level(8));
 	const tutorial_step_t *step = tr_get_named_step("welcome");
 	assert(step != NULL && step->text_representation == TUTORIAL_TEXT_LEGACY);
 	assert(step->text_dismiss_hint == NULL);
@@ -2412,7 +2449,7 @@ static void test_legacy_tutorial_stays_english(void)
 	char rendered[512];
 	assert(reconstruct_styled_rows(step->text_message, rendered,
 	                               sizeof(rendered)));
-	assert(strstr(rendered, "ADDRESS 04") != NULL);
+	assert(strstr(rendered, "ADDRESS 08") != NULL);
 	assert(step->text_language == L10N_ENGLISH);
 	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
 	tr_render_step(step->name);
@@ -3063,7 +3100,7 @@ static void test_tutorial_migration_inventory(void)
 				       level_id, step->name);
 			} else if (step->text_representation ==
 			           TUTORIAL_TEXT_MULTILINGUAL) {
-				assert(level_id <= 3);
+				assert(level_id <= 7);
 				textual_steps++;
 				multilingual_steps++;
 				level_multilingual_steps++;
@@ -3073,7 +3110,7 @@ static void test_tutorial_migration_inventory(void)
 				textless_steps++;
 			}
 		}
-		if (level_id <= 3) {
+		if (level_id <= 7) {
 			assert(level_legacy_steps == 0);
 			assert(level_multilingual_steps ==
 			       expected_steps_by_level[level_id]);
@@ -3087,8 +3124,8 @@ static void test_tutorial_migration_inventory(void)
 	}
 	assert(total_steps == 86);
 	assert(textual_steps == 86);
-	assert(legacy_steps == 38);
-	assert(multilingual_steps == 48);
+	assert(legacy_steps == 27);
+	assert(multilingual_steps == 59);
 	assert(legacy_steps + multilingual_steps == textual_steps);
 	assert(textless_steps == 0);
 	printf("Tutorial migration inventory: steps=%d textual=%d multilingual=%d legacy=%d textless=%d\n",
@@ -3123,6 +3160,7 @@ int main(void)
 	test_adjacent_tutorial_text_parser();
 	test_bilingual_production_tutorial_step();
 	test_tutorial_migration_against_baseline();
+	test_level_04_execution_control_wording();
 	test_level_03_tutorial_contract();
 	test_tutorial_production_layout();
 	test_spanish_production_styles();

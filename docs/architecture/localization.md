@@ -91,15 +91,21 @@ If a tutorial is parsed before localization is initialized, its multilingual
 mouse-dismissed steps have no hint; rendering reports the missing hint until
 localization initialization allows the body and hint to be built together.
 
-Levels 00–03 are fully bilingual: Level 00 has 16 textual steps, Level 01 has
-13, Level 02 has 17, and Level 03 has 2, for 48 multilingual steps total. The
-total remains 86 textual steps across levels 00–16; the 38 steps in Levels
-04–16 remain legacy English. Frozen pre-migration fixtures cover Levels 00–03;
-the Level 03 fixture matches its committed tutorial byte-for-byte before
-migration. The migrations preserve behavior, ordering, and English text;
-no generic fallback was added. Legacy support is temporary, and multilingual
-steps require both languages. Level 04, with four steps, is the next bounded
-migration batch.
+Levels 00–07 are fully bilingual: Level 00 has 16 textual steps, Level 01 has
+13, Level 02 has 17, Level 03 has 2, Level 04 has 4, Level 05 has 4, Level 06
+has 2, and Level 07 has 1, for 59 multilingual steps total. The total remains
+86 textual steps across levels 00–16; the 27 steps in Levels 08–16 remain
+legacy English. Frozen pre-migration fixtures cover Levels 00–07; the Level 03
+fixture matches its committed tutorial byte-for-byte before migration. The
+migrations preserve behavior, ordering, and English text; no generic fallback
+was added. Legacy support is temporary, and multilingual steps require both
+languages.
+
+Level 04's `introduce_execution_controls` English text refers to `STEP` and
+`FAST`, but the interface renders icon-only controls rather than those labels.
+The Spanish text describes the visible icons and their implemented actions;
+the English wording and behavior remain unchanged, and a separate wording
+correction is recommended.
 
 Level 02's `review_reuse` step appears after its two instructions are assembled
 but before execution. Its English text says that `rax` already retains the
