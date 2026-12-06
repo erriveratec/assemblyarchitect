@@ -250,6 +250,35 @@ SDL_Rect dw_get_iface_header_box(SDL_Rect b)
 	return header_box;
 }
 
+bool dw_get_iface_header_text_rect(
+	SDL_Rect b, texture_t *header, SDL_Rect *text_rect)
+{
+	if (header == NULL || header->w <= 0 || header->h <= 0 ||
+	    text_rect == NULL) {
+		return false;
+	}
+	SDL_Rect header_box = dw_get_iface_header_box(b);
+	int text_h = dw_get_h_iface_header_txt();
+	if (header_box.w <= 0 || header_box.h <= 0 || text_h <= 0) {
+		return false;
+	}
+	int text_w = ax_get_texture_w_fit_h(text_h, header);
+	while (text_w > header_box.w && text_h > 1) {
+		text_h--;
+		text_w = ax_get_texture_w_fit_h(text_h, header);
+	}
+	if (text_w <= 0 || text_w > header_box.w || text_h > header_box.h) {
+		return false;
+	}
+	*text_rect = (SDL_Rect){
+		.x = header_box.x + (header_box.w - text_w) / 2,
+		.y = header_box.y + (header_box.h - text_h) / 2,
+		.w = text_w,
+		.h = text_h
+	};
+	return true;
+}
+
 /* Function: dw_get_ofs_iface_filled_border
  * -----------------------------------------------------------------------------
  *	Returns the interface filled border used for messages.
@@ -483,14 +512,10 @@ void dw_draw_iface_box(SDL_Rect b, texture_t *header)
 	dw_draw_filled_rectangle(header_bar, C_SOFTBLACK, C_SOFTBLACK);
 
 	if (header != NULL) {
-		int text_h = dw_get_h_iface_header_txt();
-		int text_w = ax_get_texture_w_fit_h(text_h, header);
-
-		SDL_Rect header_text = {.x = header_box.x + (header_box.w - text_w) / 2,
-		                        .y = header_box.y + (header_box.h - text_h) / 2,
-		                        .w = text_w,
-		                        .h = text_h};
-		dw_draw_texture_fit_h(header_text, header);
+		SDL_Rect header_text;
+		if (dw_get_iface_header_text_rect(b, header, &header_text)) {
+			dw_draw_texture_fit_h(header_text, header);
+		}
 	}
 }
 

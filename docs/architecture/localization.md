@@ -101,15 +101,19 @@ must use exactly one representation. Legacy content is explicitly presented
 as English, while bilingual content selects from its owned English and Spanish
 strings. `tutorial_tr` stages file parsing before replacing the active tutorial
 and refreshes its styled text cache transactionally when the selected language
-revision changes. For multilingual mouse-dismissed steps, the step owns its
-localized dismissal hint alongside the body; both are staged and swapped
-together so a failed refresh retains a coherent presentation even if another
-owner refreshes the shared hint. The text owner supplies the same hint creation
-and drawing helpers; a missing hint translation fails the step refresh rather
-than mixing languages. Legacy steps retain the shared-hint fallback behavior.
-If a tutorial is parsed before localization is initialized, its multilingual
-mouse-dismissed steps have no hint; rendering reports the missing hint until
-localization initialization allows the body and hint to be built together.
+revision changes. For multilingual steps, the step owns its localized header
+and, when mouse-dismissed, its localized dismissal hint alongside the body.
+All applicable assets are staged and swapped together, so a failed header,
+body, or hint refresh retains the last coherent presentation. The text owner
+supplies header and hint creation and drawing helpers; header keys follow the
+standard English fallback rule, while missing required body/hint translations
+or any required texture failure aborts the step refresh.
+Legacy steps retain their English body and use the shared localized header and
+dismissal hint. Their shared header and hint textures refresh atomically, so a
+failed shared refresh retains the previous pair. If a tutorial is parsed before
+localization is initialized, its multilingual steps have no localized header
+or hint; rendering reports unavailable hints until localization initialization
+allows the body, header, and hint to be built together.
 
 Levels 00–15 are fully bilingual: Levels 00–12 contain 71 multilingual steps,
 Level 13 has 7, Level 14 has 6, and Level 15 has 1, for 85 multilingual steps.
@@ -272,16 +276,28 @@ revision; the next revision or explicit new presentation may retry. A closed
 modal builds the current language on its next presentation. Teardown runs before
 localization shutdown.
 
-The shared text owner (`text_tx`) owns global bottom-message textures.
-`TX_MSG_CLICKANY` resolves the typed `message.click_anywhere` key and caches
-its texture against the committed localization revision. A changed revision
-stages a replacement before swapping; failure retains the previous texture and
-does not retry every frame. A later revision or explicit global-message
-reinitialization can retry. During an Instruction Feedback refresh, its owner
-stages the new body and heading first, asks `text_tx` to commit the hint, and
-only then swaps the modal assets. A failed hint refresh therefore keeps the
-previous modal and hint language together. The other global bottom messages
-remain unchanged.
+The shared text owner (`text_tx`) owns global bottom-message and semantic
+header textures. Shared headers map stable IDs to typed keys for system
+message, system notice, system warning, instruction, and instruction feedback;
+the feedback header reuses `dialog.instruction_feedback.heading`, also used by
+the separately owned Instruction Feedback UI. `TX_MSG_CLICKANY` resolves the
+typed `message.click_anywhere` key. The shared dismissal hint and all shared
+headers are cached against one committed localization revision and staged as
+one replacement set. A changed revision replaces the set only after every
+required texture is created; failure retains all prior textures and does not
+retry every frame. A later revision or an explicit retry can retry. This
+preserves coherence for legacy tutorials, which keep their English body while
+using the selected-language shared header and hint. Multilingual tutorials
+instead own per-step headers and hints, so their body, header, and applicable
+hint commit together without depending on a shared-resource refresh. During an
+Instruction Feedback refresh, its owner stages the new body and separately
+owned heading first, asks `text_tx` to commit its shared set, and only then
+swaps the modal assets. A failed shared refresh therefore keeps the previous
+modal, header, and hint state. The other global bottom messages remain unchanged.
+The shared interface-box renderer measures each header against its actual
+header area and reduces the rendered height only when required to keep the
+complete label within that area; labels that already fit retain their existing
+size.
 
 The register, immediate, and instruction-roster category headings are typed
 code-owned localization keys. Their panel owners retain only the rendered

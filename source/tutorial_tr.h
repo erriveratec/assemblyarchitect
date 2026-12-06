@@ -73,7 +73,8 @@ typedef struct tutorial_step_t {
     char *localized_text[2];
     tutorial_text_representation_t text_representation;
     tx_styled_text_t *text_message;
-    /* Owned localized hint for multilingual mouse-dismissed steps. */
+    /* Owned localized header and hint for multilingual steps. */
+    texture_t *text_header;
     texture_array_t *text_dismiss_hint;
     uint64_t text_revision;
     uint64_t text_failed_revision;

@@ -1151,6 +1151,8 @@ static void test_operand_feedback_styled_layout(void)
 	     locale < sizeof(feedback_paths) / sizeof(feedback_paths[0]); locale++) {
 		assert(l10n_set_language(
 			locale == 0 ? L10N_ENGLISH : L10N_SPANISH) == L10N_OK);
+		feedback_header = tx_get_header_texture(TX_INS_FEEDBACK);
+		assert(feedback_header != NULL);
 		char error[512];
 		of_repository_t *repository = of_load_file(
 			feedback_paths[locale], error, sizeof(error));
@@ -2362,11 +2364,10 @@ static void test_tutorial_production_layout(void)
 			if (step->header != TUTORIAL_HEADER_NONE) {
 				assert(header != NULL && header->texture != NULL);
 				SDL_Rect header_box = dw_get_iface_header_box(box);
-				int height = dw_get_h_iface_header_txt();
-				int width = ax_get_texture_w_fit_h(
-				    height, header);
-				assert(width > 0 && width <= header_box.w);
-				assert(height > 0 && height <= header_box.h);
+				SDL_Rect header_text;
+				assert(dw_get_iface_header_text_rect(
+				    box, header, &header_text));
+				assert(header_text.w > 0 && header_text.h > 0);
 				assert(header_box.x >= box.x && header_box.y >= box.y);
 				assert(header_box.x + header_box.w <= box.x + box.w);
 				assert(header_box.y + header_box.h <= box.y + box.h);
@@ -2536,6 +2537,9 @@ static int tutorial_hint_factory_calls;
 static int tutorial_hint_failure_call;
 static bool fail_tutorial_body;
 static bool fail_tutorial_hint;
+static unsigned int header_factory_calls;
+static char header_factory_texts[16][128];
+static const char *fail_header_factory_text;
 
 static tx_styled_text_t *test_tutorial_body_factory(
 	const tx_text_box_options_t *options, const char *text,
@@ -2556,6 +2560,27 @@ static texture_array_t *test_tutorial_hint_factory(l10n_language_t language)
 	return tx_create_click_any_message_for_language(language);
 }
 
+static texture_t *test_header_texture_factory(const char *text, SDL_Color color)
+{
+	header_factory_calls++;
+	if (header_factory_calls <=
+	    sizeof(header_factory_texts) / sizeof(header_factory_texts[0])) {
+		snprintf(header_factory_texts[header_factory_calls - 1],
+		         sizeof(header_factory_texts[0]), "%s", text);
+	}
+	if (fail_header_factory_text != NULL &&
+	    strcmp(text, fail_header_factory_text) == 0) {
+		return NULL;
+	}
+	return dw_create_text_tex(text, color);
+}
+
+static void reset_header_factory_log(void)
+{
+	header_factory_calls = 0;
+	memset(header_factory_texts, 0, sizeof(header_factory_texts));
+}
+
 static void reset_tutorial_factories(void)
 {
 	tr_set_text_factories_for_testing(NULL, NULL);
@@ -2564,6 +2589,142 @@ static void reset_tutorial_factories(void)
 	tutorial_hint_failure_call = 0;
 	fail_tutorial_body = false;
 	fail_tutorial_hint = false;
+}
+
+static void test_localized_shared_headers(void)
+{
+	static const int header_ids[] = {
+		TX_SYSMES, TX_SYSNOT, TX_SYSWAR, TX_INS, TX_INS_FEEDBACK
+	};
+	static const char *const labels[2][5] = {
+		{
+			"SYSTEM MESSAGE", "SYSTEM NOTICE", "SYSTEM WARNING",
+			"INSTRUCTION", "INSTRUCTION FEEDBACK"
+		},
+		{
+			"MENSAJE DEL SISTEMA", "AVISO DEL SISTEMA",
+			"ADVERTENCIA DEL SISTEMA", "INSTRUCCIÓN", "RETROALIMENTACIÓN"
+		}
+	};
+	tx_set_header_texture_factory_for_testing(test_header_texture_factory);
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	SDL_Rect boxes[2 * TX_BOX_MAX] = {{0}};
+	size_t box_count = 0;
+	for (int position = TX_BOX_MIN; position < TX_BOX_MAX; position++) {
+		for (int large = 0; large <= 1; large++) {
+			tx_text_box_options_t options = {
+				.position = position,
+				.large_box = large != 0,
+				.large_text = false
+			};
+			SDL_Rect box;
+			if (tx_get_text_box_rects(&options, &box, NULL, NULL)) {
+				assert(box_count < sizeof(boxes) / sizeof(boxes[0]));
+				boxes[box_count++] = box;
+			}
+		}
+	}
+	assert(box_count >= 2);
+
+	for (l10n_language_t language = L10N_ENGLISH;
+	     language <= L10N_SPANISH; language++) {
+		assert(l10n_set_language(language) == L10N_OK);
+		for (size_t index = 0; index < sizeof(header_ids) / sizeof(header_ids[0]);
+		     index++) {
+			reset_header_factory_log();
+			texture_t *header = tx_create_header_texture_for_language(
+				header_ids[index], language);
+			assert(header != NULL && header->texture != NULL);
+			assert(header_factory_calls == 1);
+			assert(strcmp(header_factory_texts[0], labels[language][index]) == 0);
+			assert_production_font_glyphs(labels[language][index]);
+			for (size_t box_index = 0; box_index < box_count; box_index++) {
+				SDL_Rect header_box = dw_get_iface_header_box(boxes[box_index]);
+				SDL_Rect text_rect;
+				assert(header_box.w > 0);
+				assert(dw_get_iface_header_text_rect(
+					boxes[box_index], header, &text_rect));
+				assert(text_rect.w > 0 && text_rect.h > 0);
+				assert(text_rect.x >= header_box.x);
+				assert(text_rect.x + text_rect.w <=
+				       header_box.x + header_box.w);
+				assert(text_rect.y >= header_box.y);
+				assert(text_rect.y + text_rect.h <=
+				       header_box.y + header_box.h);
+			}
+			dw_free_texture(header);
+		}
+		reset_header_factory_log();
+		assert(tx_create_header_texture_for_language(TX_NONE, language) == NULL);
+		assert(tx_create_header_texture_for_language(-1, language) == NULL);
+		assert(tx_create_header_texture_for_language(
+			TX_INS_FEEDBACK + 1, language) == NULL);
+		assert(header_factory_calls == 0);
+	}
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	reset_header_factory_log();
+	tx_init_global_msgs();
+	assert(header_factory_calls == 5);
+	for (size_t index = 0; index < 5; index++) {
+		assert(strcmp(header_factory_texts[index], labels[L10N_SPANISH][index]) == 0);
+	}
+	assert(tx_get_header_texture(TX_NONE) == NULL);
+	assert(tx_get_header_texture(-1) == NULL);
+	assert(tx_get_header_texture(TX_INS_FEEDBACK + 1) == NULL);
+	texture_t *spanish_headers[5];
+	for (size_t index = 0; index < 5; index++) {
+		spanish_headers[index] = tx_get_header_texture(header_ids[index]);
+		assert(spanish_headers[index] != NULL);
+	}
+	unsigned int calls = header_factory_calls;
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(tx_get_header_texture(TX_INS) == spanish_headers[3]);
+	assert(header_factory_calls == calls);
+
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	reset_header_factory_log();
+	assert(tx_get_header_texture(TX_INS) != NULL);
+	assert(header_factory_calls == 5);
+	for (size_t index = 0; index < 5; index++) {
+		assert(strcmp(header_factory_texts[index], labels[L10N_ENGLISH][index]) == 0);
+	}
+	texture_t *english_headers[5];
+	for (size_t index = 0; index < 5; index++) {
+		english_headers[index] = tx_get_header_texture(header_ids[index]);
+		assert(english_headers[index] != NULL);
+	}
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	reset_header_factory_log();
+	fail_header_factory_text = "INSTRUCCIÓN";
+	assert(!tx_refresh_global_msgs(false));
+	for (size_t index = 0; index < 5; index++) {
+		assert(tx_get_header_texture(header_ids[index]) == english_headers[index]);
+	}
+	unsigned int failed_calls = header_factory_calls;
+	assert(failed_calls == 4);
+	fail_header_factory_text = NULL;
+	assert(!tx_refresh_global_msgs(false));
+	assert(header_factory_calls == failed_calls);
+	assert(tx_refresh_global_msgs(true));
+	assert(header_factory_calls == failed_calls + 5);
+	for (size_t index = 0; index < 5; index++) {
+		assert(tx_get_header_texture(header_ids[index]) != NULL);
+	}
+
+	tx_destroy_global_msgs();
+	fail_header_factory_text = "INSTRUCCIÓN";
+	tx_init_global_msgs();
+	assert(tx_get_header_texture(TX_INS) == NULL);
+	fail_header_factory_text = NULL;
+	tx_init_global_msgs();
+	assert(tx_get_header_texture(TX_INS) != NULL);
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+	tx_set_header_texture_factory_for_testing(NULL);
+	reset_header_factory_log();
 }
 
 static void assert_selected_tutorial_text(const tutorial_step_t *step,
@@ -2586,6 +2747,8 @@ static void assert_selected_tutorial_text(const tutorial_step_t *step,
 	bool needs_hint = step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
 	                  step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE;
 	assert((step->text_dismiss_hint != NULL) == needs_hint);
+	assert((step->header != TUTORIAL_HEADER_NONE) ==
+	       (step->text_header != NULL));
 	tx_free_styled_text(expected);
 }
 
@@ -2680,6 +2843,13 @@ static void render_current_tutorial_on_black(void)
 	tr_render_current();
 }
 
+static void render_tutorial_step_on_black(const char *name)
+{
+	assert(SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255) == 0);
+	assert(SDL_RenderClear(g_renderer) == 0);
+	tr_render_step(name);
+}
+
 static unsigned char *capture_tutorial_area(SDL_Rect area)
 {
 	assert(area.w > 0 && area.h > 0 && area.x >= 0 && area.y >= 0);
@@ -2741,7 +2911,7 @@ static void test_transactional_tutorial_refresh(void)
 	int hint_calls = tutorial_hint_factory_calls;
 	render_current_tutorial_on_black();
 	assert(tutorial_body_factory_calls == body_calls + 1);
-	assert(tutorial_hint_factory_calls == hint_calls);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
 	assert(step->text_message == committed_body);
 	assert(step->text_dismiss_hint == committed_hint);
 	assert(step->text_revision == english_revision);
@@ -2751,7 +2921,7 @@ static void test_transactional_tutorial_refresh(void)
 	free(failed_pixels);
 	render_current_tutorial_on_black();
 	assert(tutorial_body_factory_calls == body_calls + 1);
-	assert(tutorial_hint_factory_calls == hint_calls);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
 
 	fail_tutorial_body = false;
 	assert(tr_update(NULL) == NULL);
@@ -2802,6 +2972,147 @@ static void test_transactional_tutorial_refresh(void)
 	tr_clear();
 	tr_clear();
 	reset_tutorial_factories();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
+static void test_transactional_tutorial_header_refresh(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tx_init_global_msgs();
+	ms_init_mouse();
+	assert(tr_load_level(3));
+	const tutorial_step_t *step = tr_get_named_step("complete_execution");
+	assert(step != NULL && step->text_representation ==
+	       TUTORIAL_TEXT_MULTILINGUAL);
+	assert(step->header == TUTORIAL_HEADER_INSTRUCTION);
+	assert(step->text_message != NULL && step->text_header != NULL &&
+	       step->text_dismiss_hint != NULL);
+	reset_tutorial_factories();
+	tr_set_text_factories_for_testing(
+		test_tutorial_body_factory, test_tutorial_hint_factory);
+	tx_set_header_texture_factory_for_testing(test_header_texture_factory);
+
+	tutorial_step_t behavior = *step;
+	unsigned int parse_count = tr_get_parse_count_for_testing();
+	tx_text_box_options_t options = tr_get_text_box_options_for_testing(step);
+	SDL_Rect box;
+	assert(tx_get_text_box_rects(&options, &box, NULL, NULL));
+	render_tutorial_step_on_black(step->name);
+	unsigned char *english_pixels = capture_tutorial_area(box);
+	size_t pixel_bytes = (size_t)box.w * (size_t)box.h * 4;
+	assert_selected_tutorial_text(step, L10N_ENGLISH);
+	char body[512];
+	assert(reconstruct_styled_rows(step->text_message, body, sizeof(body)));
+	assert(strstr(body, "Complete the challenge") != NULL);
+
+	tx_styled_text_t *english_body = step->text_message;
+	texture_t *english_header = step->text_header;
+	texture_array_t *english_hint = step->text_dismiss_hint;
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	fail_header_factory_text = "INSTRUCCIÓN";
+	reset_header_factory_log();
+	int body_calls = tutorial_body_factory_calls;
+	int hint_calls = tutorial_hint_factory_calls;
+	render_tutorial_step_on_black(step->name);
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
+	assert(header_factory_calls == 1);
+	assert(strcmp(header_factory_texts[0], "INSTRUCCIÓN") == 0);
+	assert(step->text_message == english_body);
+	assert(step->text_header == english_header);
+	assert(step->text_dismiss_hint == english_hint);
+	assert(step->text_language == L10N_ENGLISH);
+	assert(step->text_failed_revision == l10n_revision());
+	unsigned char *failed_pixels = capture_tutorial_area(box);
+	assert(memcmp(english_pixels, failed_pixels, pixel_bytes) == 0);
+	free(failed_pixels);
+	fail_header_factory_text = NULL;
+	body_calls = tutorial_body_factory_calls;
+	hint_calls = tutorial_hint_factory_calls;
+	render_tutorial_step_on_black(step->name);
+	assert(tutorial_body_factory_calls == body_calls);
+	assert(tutorial_hint_factory_calls == hint_calls);
+	assert(header_factory_calls == 1);
+
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	render_tutorial_step_on_black(step->name);
+	assert(step->text_revision == l10n_revision());
+	assert(step->text_message != NULL);
+	assert(step->text_header != NULL);
+	assert(step->text_dismiss_hint != NULL);
+	assert_same_tutorial_behavior(&behavior, step);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	reset_header_factory_log();
+	render_tutorial_step_on_black(step->name);
+	assert_selected_tutorial_text(step, L10N_SPANISH);
+	assert(header_factory_calls == 1);
+	assert(strcmp(header_factory_texts[0], "INSTRUCCIÓN") == 0);
+	char spanish_body[512];
+	assert(reconstruct_styled_rows(
+		step->text_message, spanish_body, sizeof(spanish_body)));
+	assert(strstr(spanish_body, "Prepárate para completar el desafío") != NULL);
+	assert_same_tutorial_behavior(&behavior, step);
+
+	unsigned char *spanish_pixels = capture_tutorial_area(box);
+	assert(memcmp(english_pixels, spanish_pixels, pixel_bytes) != 0);
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	render_tutorial_step_on_black(step->name);
+	assert_selected_tutorial_text(step, L10N_ENGLISH);
+	english_body = step->text_message;
+	english_header = step->text_header;
+	english_hint = step->text_dismiss_hint;
+
+	fail_tutorial_body = true;
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	reset_header_factory_log();
+	body_calls = tutorial_body_factory_calls;
+	hint_calls = tutorial_hint_factory_calls;
+	render_tutorial_step_on_black(step->name);
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
+	assert(header_factory_calls == 1);
+	assert(strcmp(header_factory_texts[0], "INSTRUCCIÓN") == 0);
+	assert(step->text_message == english_body);
+	assert(step->text_header == english_header);
+	assert(step->text_dismiss_hint == english_hint);
+	failed_pixels = capture_tutorial_area(box);
+	assert(memcmp(english_pixels, failed_pixels, pixel_bytes) == 0);
+	free(failed_pixels);
+	fail_tutorial_body = false;
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	render_tutorial_step_on_black(step->name);
+
+	fail_tutorial_hint = true;
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	reset_header_factory_log();
+	body_calls = tutorial_body_factory_calls;
+	hint_calls = tutorial_hint_factory_calls;
+	render_tutorial_step_on_black(step->name);
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
+	assert(header_factory_calls == 1);
+	assert(strcmp(header_factory_texts[0], "INSTRUCCIÓN") == 0);
+	assert(step->text_language == L10N_ENGLISH);
+	failed_pixels = capture_tutorial_area(box);
+	assert(memcmp(english_pixels, failed_pixels, pixel_bytes) == 0);
+	free(failed_pixels);
+	fail_tutorial_hint = false;
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	render_tutorial_step_on_black(step->name);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	render_tutorial_step_on_black(step->name);
+	assert_selected_tutorial_text(step, L10N_SPANISH);
+	assert_same_tutorial_behavior(&behavior, step);
+	assert(tr_get_parse_count_for_testing() == parse_count);
+
+	free(english_pixels);
+	free(spanish_pixels);
+	tr_clear();
+	reset_tutorial_factories();
+	tx_set_header_texture_factory_for_testing(NULL);
+	reset_header_factory_log();
 	tx_destroy_global_msgs();
 	l10n_shutdown();
 }
@@ -2862,8 +3173,12 @@ static void test_level16_legacy_tutorial_stays_english(void)
 	assert(tr_load_level(16));
 	const tutorial_step_t *step = tr_get_named_step("welcome");
 	assert(step != NULL && step->text_representation == TUTORIAL_TEXT_LEGACY);
+	assert(step->text_header == NULL);
 	assert(step->text_dismiss_hint == NULL);
 	tr_render_step(step->name);
+	texture_t *spanish_header =
+		tx_get_header_texture(TX_NONE + step->header);
+	assert(spanish_header != NULL);
 	char rendered[512];
 	assert(reconstruct_styled_rows(step->text_message, rendered,
 	                               sizeof(rendered)));
@@ -2871,10 +3186,15 @@ static void test_level16_legacy_tutorial_stays_english(void)
 	assert(step->text_language == L10N_ENGLISH);
 	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
 	tr_render_step(step->name);
+	texture_t *english_header =
+		tx_get_header_texture(TX_NONE + step->header);
+	assert(english_header != NULL);
 	assert(step->text_language == L10N_ENGLISH);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	tr_render_step(step->name);
+	assert(tx_get_header_texture(TX_NONE + step->header) != NULL);
 	assert(step->text_language == L10N_ENGLISH);
+	assert(step->text_header == NULL);
 	assert(step->text_dismiss_hint == NULL);
 	tr_clear();
 	tx_destroy_global_msgs();
@@ -3576,6 +3896,7 @@ int main(void)
 	test_challenge_and_hover_policies();
 	test_pulsed_challenge_geometry();
 	test_blank_wrap_and_overflow();
+	test_localized_shared_headers();
 	test_operand_feedback_styled_layout();
 	test_adjacent_tutorial_text_parser();
 	test_bilingual_production_tutorial_step();
@@ -3592,6 +3913,7 @@ int main(void)
 	test_tutorial_without_localization_then_init();
 	test_all_tutorial_language_selection();
 	test_transactional_tutorial_refresh();
+	test_transactional_tutorial_header_refresh();
 	test_missing_tutorial_hint_translation();
 	test_level16_legacy_tutorial_stays_english();
 	test_runtime_tutorial_state_preservation();

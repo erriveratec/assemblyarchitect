@@ -26,7 +26,7 @@ claim that every invariant is proven.
 | `source/game_mechanics_mc.c` | Execution, register/buffer transfers, jump dispatch |
 | `source/gameplay/code_state_cs.c` | Held-line and code-state queries for tutorial/interaction decisions |
 | `source/level_text_lt.{c,h}` | Strict English/Spanish repository loaded from each implemented level's `text.cfg`; canonical mechanics remain in `level.cfg` |
-| `source/tutorial_tr.{c,h}` | Tutorial metadata and owned legacy/bilingual text; staged loading and transactional localized presentation cache |
+| `source/tutorial_tr.{c,h}` | Tutorial metadata, staged loading, and transactional localized presentation; multilingual steps own their body, header, and applicable dismissal hint, while legacy bodies remain English |
 
 The current working tree consolidates the program, edit session, renderer assets,
 challenge/stage assets, label allocator, code/scroll/text rectangles,
@@ -75,8 +75,10 @@ preserves the prior visible presentation and does not mutate mechanics, program,
 or save state. `tutorial_tr` owns parsed tutorial step text, including
 language-specific strings for migrated steps and the styled presentation cache.
 Legacy tutorial blocks remain supported and are presented as English; parsing
-is staged. A multilingual mouse-dismissed step owns its localized body and
-dismissal hint, and replaces both only after both are built successfully.
+is staged. A multilingual step owns its localized body and header, plus its
+dismissal hint when mouse-dismissed, and replaces every applicable asset only
+after all required assets are built successfully. Legacy steps keep the shared
+localized header and dismissal hint.
 
 Right-click cloning routes through `cw_clone_rclicked_line` to
 `ce_clone_line`. The edit-layer API owns rollback and editable-state derivation;
@@ -122,11 +124,11 @@ renders after level/tutorial guidance, and remains below run-result and system
 menus. The closing left-press is consumed with held-release suppression; right
 presses are consumed but do not dismiss, matching tutorial mouse-press behavior.
 The large centered box and styled directives reuse the tutorial text APIs and
-logical-canvas geometry. The shared `text_tx` owner localizes
-`TX_MSG_CLICKANY` through its typed catalog key and refreshes the owned hint
-texture by localization revision. The feedback owner stages its new assets
-before requesting the hint refresh, so a failed shared-text refresh leaves the
-active modal on its previous coherent language set.
+logical-canvas geometry. The shared `text_tx` owner localizes `TX_MSG_CLICKANY` and semantic header IDs
+through typed catalog keys, refreshing the hint and shared headers as one set
+by localization revision. The feedback owner stages its new assets before
+requesting that refresh, so a failed shared-text refresh leaves the active
+modal on its previous coherent language set.
 
 `ce_clone_line` returns an independent line owned by the caller. On failure it
 returns an explicit status, leaves the output NULL, and destroys all successfully

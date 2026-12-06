@@ -81,6 +81,10 @@ bool dw_get_iface_outer_height_for_content(int content_height,
 bool dw_get_iface_centered_box(int width, int height, SDL_Rect *box);
 /* Header area used by dw_draw_iface_box for centered title placement. */
 SDL_Rect dw_get_iface_header_box(SDL_Rect b);
+/* Calculates the centered header-text bounds, reducing its height only when
+ * needed to fit the existing header area. */
+bool dw_get_iface_header_text_rect(
+	SDL_Rect b, texture_t *header, SDL_Rect *text_rect);
 
 void dw_draw_inner_shadow_lines(SDL_Rect r, 
 								SDL_Color top_left, 

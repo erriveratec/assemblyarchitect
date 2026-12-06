@@ -31,6 +31,18 @@ static const tutorial_step_t *g_current_step = NULL;
 
 static tutorial_step_t *find_step(const char *name);
 static bool tr_refresh_step_text(tutorial_step_t *step);
+static int get_header(tutorial_header_t header);
+
+_Static_assert((int)TUTORIAL_HEADER_NONE == (int)TX_NONE,
+               "tutorial and shared no-header IDs must match");
+_Static_assert((int)TUTORIAL_HEADER_SYSTEM_MESSAGE == (int)TX_SYSMES,
+               "tutorial and shared system-message IDs must match");
+_Static_assert((int)TUTORIAL_HEADER_SYSTEM_NOTICE == (int)TX_SYSNOT,
+               "tutorial and shared system-notice IDs must match");
+_Static_assert((int)TUTORIAL_HEADER_SYSTEM_WARNING == (int)TX_SYSWAR,
+               "tutorial and shared system-warning IDs must match");
+_Static_assert((int)TUTORIAL_HEADER_INSTRUCTION == (int)TX_INS,
+               "tutorial and shared instruction IDs must match");
 
 #ifdef TR_TUTORIAL_TESTING
 static tr_text_factory_t g_test_text_factory;
@@ -52,6 +64,7 @@ static void tr_destroy_steps(tutorial_step_t *steps, int count)
 	if (steps == NULL || count < 0 || count > TUTORIAL_MAX_STEPS) return;
 	for (int index = 0; index < count; index++) {
 		tx_free_styled_text(steps[index].text_message);
+		dw_free_texture(steps[index].text_header);
 		dw_free_texture_array(steps[index].text_dismiss_hint);
 		free(steps[index].localized_text[0]);
 		free(steps[index].localized_text[1]);
@@ -871,7 +884,6 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 	{
 		replacement = tx_create_styled_text_box_message(&text_box, text, &layout);
 	}
-	if (replacement == NULL) return false;
 	texture_array_t *hint = NULL;
 	bool needs_hint = step->text_representation == TUTORIAL_TEXT_MULTILINGUAL &&
 	                  (step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
@@ -885,12 +897,24 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 		{
 			hint = tx_create_click_any_message_for_language(language);
 		}
-		if (hint == NULL) {
-			fprintf(stderr, "tutorial step '%s': dismissal hint creation failed\n",
-			        step->name);
-			tx_free_styled_text(replacement);
-			return false;
-		}
+	}
+	texture_t *header = NULL;
+	bool needs_header =
+		step->text_representation == TUTORIAL_TEXT_MULTILINGUAL &&
+		step->header != TUTORIAL_HEADER_NONE && revision != 0;
+	if (needs_header) {
+		header = tx_create_header_texture_for_language(
+			get_header(step->header), language);
+	}
+	if (replacement == NULL ||
+	    (needs_hint && revision != 0 && hint == NULL) ||
+	    (needs_header && header == NULL)) {
+		tx_free_styled_text(replacement);
+		dw_free_texture(header);
+		dw_free_texture_array(hint);
+		fprintf(stderr, "tutorial step '%s': presentation asset creation failed\n",
+		        step->name);
+		return false;
 	}
 	if (layout.overflowed) {
 		fprintf(stderr,
@@ -901,8 +925,10 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 		        layout.overflow_rows == 1 ? "" : "s");
 	}
 	tx_free_styled_text(step->text_message);
+	dw_free_texture(step->text_header);
 	dw_free_texture_array(step->text_dismiss_hint);
 	step->text_message = replacement;
+	step->text_header = header;
 	step->text_dismiss_hint = hint;
 	step->text_revision = revision;
 	step->text_failed_revision = 0;
@@ -946,8 +972,13 @@ void tr_render_step(const char *name)
 
 	(void)tr_refresh_step_text(step);
 	tx_text_box_options_t text_box = get_text_box_options(step);
-	tx_draw_styled_text_box_message(&text_box, step->text_message,
-	                                get_header(step->header));
+	if (step->text_representation == TUTORIAL_TEXT_MULTILINGUAL) {
+		tx_draw_styled_text_box_message_with_header(
+			&text_box, step->text_message, step->text_header);
+	} else {
+		tx_draw_styled_text_box_message(&text_box, step->text_message,
+		                                get_header(step->header));
+	}
 	if (step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
 	    step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE) {
 		if (step->text_representation == TUTORIAL_TEXT_MULTILINGUAL) {

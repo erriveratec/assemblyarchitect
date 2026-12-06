@@ -363,19 +363,19 @@ static void test_global_message_localization(void)
 		&options, TX_MSG_CLICKANY, &retained_bounds));
 	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
 	assert(retained_bounds.w == spanish_bounds.w);
-	assert(g_click_any_failed_revision == failed_revision);
+	assert(g_global_msgs_failed_revision == failed_revision);
 	assert(tx_get_bottom_msg_bounds(
 		&options, TX_MSG_CLICKANY, &retained_bounds));
 	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
-	assert(g_click_any_failed_revision == failed_revision);
+	assert(g_global_msgs_failed_revision == failed_revision);
 	g_renderer = renderer;
 
 	assert(tx_get_bottom_msg_bounds(
 		&options, TX_MSG_CLICKANY, &retained_bounds));
 	assert(g_gbl_msgs[TX_MSG_CLICKANY] == spanish);
 	tx_init_global_msgs();
-	assert(g_click_any_revision == failed_revision);
-	assert(g_click_any_failed_revision == 0);
+	assert(g_global_msgs_revision == failed_revision);
+	assert(g_global_msgs_failed_revision == 0);
 	english = g_gbl_msgs[TX_MSG_CLICKANY];
 	assert(english != NULL && english != spanish);
 	assert(tx_get_bottom_msg_bounds(
@@ -389,7 +389,7 @@ static void test_global_message_localization(void)
 
 	tx_destroy_global_msgs();
 	assert(g_gbl_msgs == NULL);
-	assert(g_click_any_revision == 0);
+	assert(g_global_msgs_revision == 0);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	tx_init_global_msgs();
 	assert(g_gbl_msgs != NULL);

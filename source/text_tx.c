@@ -39,17 +39,7 @@ static const Uint32 BORDER_OFS = 10;
 static const int MESSAGE_BOX_WIDTH = 270;
 static const int MESSAGE_BOX_HEIGHT = 270;
 
-char *SYSTEM_MESSAGE = "SYSTEM MESSAGE";
-char *SYSTEM_NOTICE  = "SYSTEM NOTICE";
-char *SYSTEM_WARNING = "SYSTEM WARNING";
-char *INSTRUCTION    = "INSTRUCTION";
-static char *INSTRUCTION_FEEDBACK = "INSTRUCTION FEEDBACK";
-
-texture_t *g_system_message = NULL;
-texture_t *g_system_notice  = NULL;
-texture_t *g_system_warning = NULL;
-texture_t *g_instruction    = NULL;
-static texture_t *g_instruction_feedback = NULL;
+static texture_t *g_header_textures[TX_INS_FEEDBACK + 1];
 
 int               g_lvl_msgs_size;
 texture_array_t **g_lvl_msgs = NULL;
@@ -60,8 +50,18 @@ tx_styled_text_t **g_msgs = NULL;
 int               g_gbl_msgs_size;
 texture_array_t **g_gbl_msgs = NULL;
 
-static uint64_t g_click_any_revision;
-static uint64_t g_click_any_failed_revision;
+static uint64_t g_global_msgs_revision;
+static uint64_t g_global_msgs_failed_revision;
+
+#ifdef TX_GLOBAL_MSG_TESTING
+static tx_header_texture_factory_t g_test_header_texture_factory;
+
+void tx_set_header_texture_factory_for_testing(
+	tx_header_texture_factory_t factory)
+{
+	g_test_header_texture_factory = factory;
+}
+#endif
 
 static int      get_h_bottom_msg(void);
 static SDL_Rect get_text_box_center_up(void);
@@ -107,34 +107,107 @@ static texture_array_t *tx_create_click_any_message(void)
 		l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE));
 }
 
-static bool tx_refresh_click_any_message(bool retry_failed_revision)
+static l10n_key_t tx_header_localization_key(int header)
+{
+	switch (header) {
+	case TX_SYSMES:
+		return L10N_KEY_DIALOG_SYSTEM_MESSAGE_HEADING;
+	case TX_SYSNOT:
+		return L10N_KEY_DIALOG_SYSTEM_NOTICE_HEADING;
+	case TX_SYSWAR:
+		return L10N_KEY_DIALOG_SYSTEM_WARNING_HEADING;
+	case TX_INS:
+		return L10N_KEY_DIALOG_INSTRUCTION_HEADING;
+	case TX_INS_FEEDBACK:
+		return L10N_KEY_DIALOG_INSTRUCTION_FEEDBACK_HEADING;
+	default:
+		return L10N_KEY_COUNT;
+	}
+}
+
+texture_t *tx_create_header_texture_for_language(
+	int header, l10n_language_t language)
+{
+	l10n_key_t key = tx_header_localization_key(header);
+	if (key == L10N_KEY_COUNT) return NULL;
+	l10n_result_t label = l10n_lookup_key_for_language(language, key);
+	if ((label.status != L10N_OK && label.status != L10N_FALLBACK) ||
+	    label.text == NULL || label.text[0] == '\0') {
+		fprintf(stderr, "tx_create_header_texture: localized header unavailable\n");
+		return NULL;
+	}
+#ifdef TX_GLOBAL_MSG_TESTING
+	if (g_test_header_texture_factory != NULL) {
+		return g_test_header_texture_factory(label.text, C_GREY);
+	}
+#endif
+	return dw_create_text_tex(label.text, C_GREY);
+}
+
+static void tx_destroy_header_set(texture_t **headers)
+{
+	if (headers == NULL) return;
+	for (int header = TX_SYSMES; header <= TX_INS_FEEDBACK; header++) {
+		dw_free_texture(headers[header]);
+		headers[header] = NULL;
+	}
+}
+
+static bool tx_create_header_set(l10n_language_t language,
+	                             texture_t **headers)
+{
+	if (headers == NULL) return false;
+	for (int header = TX_SYSMES; header <= TX_INS_FEEDBACK; header++) {
+		headers[header] =
+			tx_create_header_texture_for_language(header, language);
+		if (headers[header] == NULL) {
+			tx_destroy_header_set(headers);
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool tx_refresh_shared_revision(bool retry_failed_revision)
 {
 	uint64_t revision = l10n_revision();
 	if (revision == 0 || g_gbl_msgs == NULL ||
 	    g_gbl_msgs_size <= TX_MSG_CLICKANY) {
 		return false;
 	}
-	if (revision == g_click_any_revision) return true;
-	if (!retry_failed_revision && revision == g_click_any_failed_revision) {
+	if (revision == g_global_msgs_revision) return true;
+	if (!retry_failed_revision && revision == g_global_msgs_failed_revision) {
 		return false;
 	}
-	g_click_any_failed_revision = revision;
-	texture_array_t *replacement = tx_create_click_any_message();
-	if (replacement == NULL) {
-		fprintf(stderr, "tx_refresh_click_any_message: texture creation failed\n");
+	g_global_msgs_failed_revision = revision;
+	texture_array_t *replacement_hint = tx_create_click_any_message();
+	texture_t *replacement_headers[TX_INS_FEEDBACK + 1] = {0};
+	if (replacement_hint == NULL ||
+	    !tx_create_header_set(l10n_current_language(), replacement_headers)) {
+		dw_free_texture_array(replacement_hint);
+		tx_destroy_header_set(replacement_headers);
+		fprintf(stderr, "tx_refresh_global_msgs: shared texture creation failed\n");
 		return false;
 	}
-	texture_array_t *previous = g_gbl_msgs[TX_MSG_CLICKANY];
-	g_gbl_msgs[TX_MSG_CLICKANY] = replacement;
-	g_click_any_revision = revision;
-	g_click_any_failed_revision = 0;
-	dw_free_texture_array(previous);
+
+	texture_array_t *previous_hint = g_gbl_msgs[TX_MSG_CLICKANY];
+	g_gbl_msgs[TX_MSG_CLICKANY] = replacement_hint;
+	texture_t *previous_headers[TX_INS_FEEDBACK + 1] = {0};
+	for (int header = TX_SYSMES; header <= TX_INS_FEEDBACK; header++) {
+		previous_headers[header] = g_header_textures[header];
+		g_header_textures[header] = replacement_headers[header];
+		replacement_headers[header] = NULL;
+	}
+	g_global_msgs_revision = revision;
+	g_global_msgs_failed_revision = 0;
+	dw_free_texture_array(previous_hint);
+	tx_destroy_header_set(previous_headers);
 	return true;
 }
 
 bool tx_refresh_global_msgs(bool retry_failed_revision)
 {
-	return tx_refresh_click_any_message(retry_failed_revision);
+	return tx_refresh_shared_revision(retry_failed_revision);
 }
 
 static SDL_Rect get_error_box_bounds(void)
@@ -645,7 +718,7 @@ void tx_set_styled_text_alpha(tx_styled_text_t *message, Uint8 alpha)
 void tx_init_global_msgs(void)
 {
 	if (g_gbl_msgs != NULL) {
-		(void)tx_refresh_click_any_message(true);
+		(void)tx_refresh_global_msgs(true);
 		return;
 	}
 
@@ -667,38 +740,27 @@ void tx_init_global_msgs(void)
 		w, get_h_bottom_msg(), C_SHADOWGREY, MSG_PRESSPLAY);
 	messages[TX_MSG_PRESSBACK] = dw_create_text_tex_array_by_h(
 		w, get_h_bottom_msg(), C_SHADOWGREY, MSG_PRESSBACK);
-	texture_t *system_message = dw_create_text_tex(SYSTEM_MESSAGE, C_GREY);
-	texture_t *system_notice = dw_create_text_tex(SYSTEM_NOTICE, C_GREY);
-	texture_t *system_warning = dw_create_text_tex(SYSTEM_WARNING, C_GREY);
-	texture_t *instruction = dw_create_text_tex(INSTRUCTION, C_GREY);
-	texture_t *instruction_feedback =
-		dw_create_text_tex(INSTRUCTION_FEEDBACK, C_GREY);
+	texture_t *headers[TX_INS_FEEDBACK + 1] = {0};
 	if (messages[TX_MSG_CLICKANY] == NULL ||
 	    messages[TX_MSG_PRESSPLAY] == NULL ||
-	    messages[TX_MSG_PRESSBACK] == NULL || system_message == NULL ||
-	    system_notice == NULL || system_warning == NULL ||
-	    instruction == NULL || instruction_feedback == NULL) {
+	    messages[TX_MSG_PRESSBACK] == NULL ||
+	    !tx_create_header_set(l10n_current_language(), headers)) {
 		for (int index = 0; index < message_count; index++) {
 			dw_free_texture_array(messages[index]);
 		}
 		free(messages);
-		dw_free_texture(system_message);
-		dw_free_texture(system_notice);
-		dw_free_texture(system_warning);
-		dw_free_texture(instruction);
-		dw_free_texture(instruction_feedback);
+		tx_destroy_header_set(headers);
 		fprintf(stderr, "tx_init_global_msgs: shared texture creation failed\n");
 		return;
 	}
 	g_gbl_msgs = messages;
 	g_gbl_msgs_size = message_count;
-	g_click_any_revision = revision;
-	g_click_any_failed_revision = 0;
-	g_system_message = system_message;
-	g_system_notice = system_notice;
-	g_system_warning = system_warning;
-	g_instruction = instruction;
-	g_instruction_feedback = instruction_feedback;
+	g_global_msgs_revision = revision;
+	g_global_msgs_failed_revision = 0;
+	for (int header = TX_SYSMES; header <= TX_INS_FEEDBACK; header++) {
+		g_header_textures[header] = headers[header];
+		headers[header] = NULL;
+	}
 }
 
 void tx_destroy_global_msgs(void)
@@ -711,18 +773,9 @@ void tx_destroy_global_msgs(void)
 		g_gbl_msgs = NULL;
 	}
 	g_gbl_msgs_size = 0;
-	g_click_any_revision = 0;
-	g_click_any_failed_revision = 0;
-	dw_free_texture(g_system_message);
-	g_system_message = NULL;
-	dw_free_texture(g_system_notice);
-	g_system_notice = NULL;
-	dw_free_texture(g_system_warning);
-	g_system_warning = NULL;
-	dw_free_texture(g_instruction);
-	g_instruction = NULL;
-	dw_free_texture(g_instruction_feedback);
-	g_instruction_feedback = NULL;
+	g_global_msgs_revision = 0;
+	g_global_msgs_failed_revision = 0;
+	tx_destroy_header_set(g_header_textures);
 }
 
 /* Function: tx_free_level_text_texture
@@ -768,7 +821,7 @@ void tx_bottom_msg(const tx_text_box_options_t *options, int msg_id)
 		return;
 	}
 	if (msg_id == TX_MSG_CLICKANY) {
-		(void)tx_refresh_click_any_message(false);
+		(void)tx_refresh_global_msgs(false);
 	}
 	tx_draw_bottom_msg_texture(options, g_gbl_msgs[msg_id]);
 }
@@ -809,7 +862,7 @@ bool tx_get_bottom_msg_bounds(
 		return false;
 	}
 	if (msg_id == TX_MSG_CLICKANY) {
-		(void)tx_refresh_click_any_message(false);
+		(void)tx_refresh_global_msgs(false);
 	}
 	if (g_gbl_msgs[msg_id] == NULL) return false;
 	texture_array_t *array = g_gbl_msgs[msg_id];
@@ -999,24 +1052,24 @@ bool tx_get_text_box_rects(
 
 texture_t *tx_get_header_texture(int header)
 {
+	if (header < TX_NONE || header > TX_INS_FEEDBACK) return NULL;
+	if (header == TX_NONE) return NULL;
+	(void)tx_refresh_global_msgs(false);
 	switch (header) {
-	case TX_NONE:
-		return NULL;
-
 	case TX_SYSMES:
-		return g_system_message;
+		return g_header_textures[TX_SYSMES];
 
 	case TX_SYSNOT:
-		return g_system_notice;
+		return g_header_textures[TX_SYSNOT];
 
 	case TX_SYSWAR:
-		return g_system_warning;
+		return g_header_textures[TX_SYSWAR];
 
 	case TX_INS:
-		return g_instruction;
+		return g_header_textures[TX_INS];
 
 	case TX_INS_FEEDBACK:
-		return g_instruction_feedback;
+		return g_header_textures[TX_INS_FEEDBACK];
 
 	default:
 		return NULL;

@@ -522,7 +522,9 @@ static void test_typed_lookup(void)
 		"result.message.code_limit_exceeded",
 		"result.message.output_buffer_incomplete",
 		"panel.registers.heading", "panel.immediates.heading",
-		"panel.instructions.heading"
+		"panel.instructions.heading", "dialog.system_message.heading",
+		"dialog.system_notice.heading", "dialog.system_warning.heading",
+		"dialog.instruction.heading"
 	};
 	assert(sizeof(expected) / sizeof(expected[0]) == L10N_KEY_COUNT);
 	assert(l10n_key_name((l10n_key_t)-1) == NULL);
@@ -543,6 +545,14 @@ static void test_typed_lookup(void)
 	              "SYSTEM ALERT") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
 	              "Do you want to restart the current level?") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_SYSTEM_MESSAGE_HEADING).text, "SYSTEM MESSAGE") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_SYSTEM_NOTICE_HEADING).text, "SYSTEM NOTICE") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_SYSTEM_WARNING_HEADING).text, "SYSTEM WARNING") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_INSTRUCTION_HEADING).text, "INSTRUCTION") == 0);
 	assert(strcmp(l10n_lookup_key(
 		L10N_KEY_DIALOG_INSTRUCTION_FEEDBACK_HEADING).text,
 		"INSTRUCTION FEEDBACK") == 0);
@@ -571,6 +581,17 @@ static void test_typed_lookup(void)
 	              "ALERTA DEL SISTEMA") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
 	              "¿Deseas reiniciar el nivel actual?") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_SYSTEM_MESSAGE_HEADING).text,
+		"MENSAJE DEL SISTEMA") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_SYSTEM_NOTICE_HEADING).text,
+		"AVISO DEL SISTEMA") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_SYSTEM_WARNING_HEADING).text,
+		"ADVERTENCIA DEL SISTEMA") == 0);
+	assert(strcmp(l10n_lookup_key(
+		L10N_KEY_DIALOG_INSTRUCTION_HEADING).text, "INSTRUCCIÓN") == 0);
 	assert(strcmp(l10n_lookup_key(
 		L10N_KEY_DIALOG_INSTRUCTION_FEEDBACK_HEADING).text,
 		"RETROALIMENTACIÓN") == 0);
@@ -615,6 +636,9 @@ static void test_typed_lookup(void)
 	l10n_result_t explicit_spanish = l10n_lookup_key_for_language(
 		L10N_SPANISH, L10N_KEY_MESSAGE_READY);
 	assert(explicit_spanish.status == L10N_FALLBACK);
+	assert(l10n_lookup_key_for_language(
+		L10N_SPANISH, L10N_KEY_DIALOG_INSTRUCTION_HEADING).status ==
+		L10N_OK);
 	assert(l10n_current_language() == L10N_ENGLISH);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	allocations_before_failure = 0;
@@ -638,6 +662,18 @@ static void test_typed_lookup(void)
 	assert(fclose(capture) == 0);
 	assert(l10n_init(en.path, es.path) == L10N_OK);
 	assert(l10n_lookup_key(L10N_KEY_MESSAGE_READY).status == L10N_OK);
+	l10n_shutdown();
+	discard(&en);
+	discard(&es);
+
+	en = catalog_fixture("data/locales/en.cfg", NULL, NULL);
+	es = catalog_fixture(
+		"data/locales/es.cfg", "dialog.instruction.heading", NULL);
+	assert(l10n_init(en.path, es.path) == L10N_OK);
+	l10n_result_t header_fallback = l10n_lookup_key_for_language(
+		L10N_SPANISH, L10N_KEY_DIALOG_INSTRUCTION_HEADING);
+	assert(header_fallback.status == L10N_FALLBACK);
+	assert(strcmp(header_fallback.text, "INSTRUCTION") == 0);
 	l10n_shutdown();
 	discard(&en);
 	discard(&es);

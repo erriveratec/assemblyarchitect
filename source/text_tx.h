@@ -78,17 +78,28 @@ bool tx_get_text_box_rects(const tx_text_box_options_t *options,
 						   SDL_Rect *box, SDL_Rect *content,
 						   int *text_height);
 
-/* Initializes the shared messages and refreshes the localized dismissal hint
- * when the committed localization revision changes. */
+/* Initializes shared messages and localized headers for the active language. */
 void tx_init_global_msgs(void);
-/* Stages and commits the localized shared-message set for the active revision.
- * A true retry flag permits one explicit retry of a previously failed revision. */
+/* Stages and commits the localized dismissal hint and all shared headers as one
+ * set for the active revision. A true retry flag permits one explicit retry of
+ * a previously failed revision. */
 bool tx_refresh_global_msgs(bool retry_failed_revision);
 /* Frees shared dismissal-message and header textures; safe to call repeatedly. */
 void tx_destroy_global_msgs(void);
 /* Creates an owned dismissal hint only when the requested translation exists. */
 texture_array_t *tx_create_click_any_message_for_language(
 	l10n_language_t language);
+/* Creates an owned localized header. Missing translations use the standard
+ * English fallback. TX_NONE, invalid IDs, unavailable translations, and
+ * texture failures return NULL. */
+texture_t *tx_create_header_texture_for_language(
+	int header, l10n_language_t language);
+#ifdef TX_GLOBAL_MSG_TESTING
+typedef texture_t *(*tx_header_texture_factory_t)(
+	const char *text, SDL_Color color);
+void tx_set_header_texture_factory_for_testing(
+	tx_header_texture_factory_t factory);
+#endif
 /* Draws a borrowed dismissal hint without refreshing the shared messages. */
 void tx_draw_bottom_msg_texture(
 	const tx_text_box_options_t *options, texture_array_t *message);
@@ -183,7 +194,9 @@ enum header {
 	TX_INS_FEEDBACK
 };
 
-/* Returns a borrowed shared header texture. The caller must not mutate or free it. */
+/* Returns a borrowed shared header texture, refreshing the shared localized
+ * set if needed. It remains valid until the next successful refresh or
+ * destruction; the caller must not mutate or free it. */
 texture_t *tx_get_header_texture(int header);
 
 enum msgs {
