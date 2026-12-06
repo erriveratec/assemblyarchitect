@@ -88,6 +88,8 @@ ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/architecture_hea
 ARCHITECTURE_HEADING_LOCALIZATION_TEST_SOURCE = tests/architecture_heading_localization_test.c
 PREFERENCES_PF_TEST_EXEC = $(TEST_BUILD_DIR)/preferences_pf_test
 PREFERENCES_PF_TEST_SOURCE = tests/preferences_pf_test.c
+LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC = $(TEST_BUILD_DIR)/language_preference_integration_test
+LANGUAGE_PREFERENCE_INTEGRATION_TEST_SOURCE = tests/language_preference_integration_test.c
 TEST_EXECS := \
 	$(UTF8_VALIDATION_TEST_EXEC) \
 	$(UTF8_TEXT_TEST_EXEC) \
@@ -125,6 +127,7 @@ TEST_EXECS := \
 	$(INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC)
 TEST_EXECS += $(RESET_MENU_LOCALIZATION_TEST_EXEC)
 TEST_EXECS += $(PREFERENCES_PF_TEST_EXEC)
+TEST_EXECS += $(LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC)
 TEST_TARGETS := $(addprefix test-,$(subst _,-,$(patsubst %_test,%,$(notdir $(TEST_EXECS)))))
 LEGACY_ROOT_TEST_EXECS := \
 	$(notdir $(TEST_EXECS)) \
@@ -204,7 +207,7 @@ test: $(TEST_TARGETS)
 	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry
 
 .PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
-.PHONY: test-sector-selection-layout test-architecture-heading-localization test-preferences-pf
+.PHONY: test-sector-selection-layout test-architecture-heading-localization test-preferences-pf test-language-preference-integration
 .PHONY: test-reset-menu-localization
 
 .PHONY: test-assets
@@ -273,7 +276,7 @@ test-buffer-label-layout: | $(TEST_BUILD_DIR)
 
 test-sector-completion-navigation: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) $(SECTOR_COMPLETION_NAVIGATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/stages.c,$(TEST_SOURCES)) -o $(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC) \
+	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/storage/save_sv.c,$(TEST_SOURCES)) -o $(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC)
 
@@ -429,6 +432,14 @@ test-preferences-pf: | $(TEST_BUILD_DIR)
 	    $(S_DIR)/storage/preferences_pf.c $(S_DIR)/localization_l10n.c \
 	    $(S_DIR)/utf8_u8.c -o $(PREFERENCES_PF_TEST_EXEC)
 	./$(PREFERENCES_PF_TEST_EXEC)
+
+test-language-preference-integration: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) -DPREFERENCES_TESTING $(LANGUAGE_PREFERENCE_INTEGRATION_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/ui/escape_menu_em.c $(S_DIR)/storage/save_sv.c \
+	        $(S_DIR)/ui/screens/select_player_sp.c,$(TEST_SOURCES)) \
+	    -o $(LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC)
 
 ############################
 # App bundle target

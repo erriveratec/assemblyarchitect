@@ -5,6 +5,8 @@
 
 #include "localization_l10n.h"
 
+#define PF_PREFERENCE_FILENAME "preferences.cfg"
+
 typedef enum pf_status_t {
 	PF_OK,
 	PF_MISSING,

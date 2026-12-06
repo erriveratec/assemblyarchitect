@@ -87,13 +87,11 @@ int main(int argc, char *args[])
 		printf("SDL could not be initialized");
 		return FAIL;
 	}
-	char language_preference_path[512];
-	const char *preference_path = NULL;
-	if (ax_get_user_data_path(language_preference_path,
-	                          sizeof(language_preference_path),
-	                          "preferences.cfg")) {
-		preference_path = language_preference_path;
-	} else {
+	char language_preference_path[512] = {0};
+	const char *preference_path = language_preference_path;
+	if (!ax_get_user_data_path(language_preference_path,
+	                           sizeof(language_preference_path),
+	                           PF_PREFERENCE_FILENAME)) {
 		SDL_Log("Could not resolve the writable language preference path");
 	}
 	char english_path[512], spanish_path[512];
@@ -103,7 +101,7 @@ int main(int argc, char *args[])
 		close_sdl();
 		return FAIL;
 	}
-	if (preference_path != NULL) {
+	if (*preference_path != '\0') {
 		l10n_language_t preferred_language;
 		pf_status_t preference_status =
 			pf_load_language(preference_path, &preferred_language);
@@ -349,5 +347,6 @@ int main(int argc, char *args[])
 	em_destroy_escape_menu();
 	lt_shutdown();
 	l10n_shutdown();
+	return SUCCESS;
 }
 

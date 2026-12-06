@@ -1,5 +1,9 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "game_mechanics_mc.h"
 #include "ui/run_result_rr.h"
 #include "tutorial_tr.h"
@@ -25,6 +29,25 @@
 #include "text_tx.h"
 #include "gameplay/win_condition_wc.h"
 #include "gameplay/operand_highlights_oh.h"
+#include "localization_l10n.h"
+#include "storage/preferences_pf.h"
+#include "storage/save_sv.h"
+
+static char reset_fixture_root[] = "/tmp/assembly-reset-preference.XXXXXX";
+static bool save_reset_to_fixture;
+
+static void test_save_resource_path(char *out, size_t out_size,
+                                    const char *relative)
+{
+	assert(strncmp(relative, "data/saves", strlen("data/saves")) == 0);
+	int length = snprintf(out, out_size, "%s/%s", reset_fixture_root,
+	                      relative);
+	assert(length >= 0 && (size_t)length < out_size);
+}
+
+#define ax_get_resource_path test_save_resource_path
+#include "../source/storage/save_sv.c"
+#undef ax_get_resource_path
 
 static int operation;
 static run_result_action_t action;
@@ -251,6 +274,7 @@ static void test_hold_line(code_line_t *line)
 #define lv_upd_level_assets(level_id) test_update_level_assets(level_id)
 #define tr_load_level(level_id) test_load_tutorial(level_id)
 #include "../source/stages.c"
+#undef fl_save_level
 
 static void test_clear_code_list(void)
 {
@@ -311,6 +335,7 @@ static void test_save_level(int player_id, int level_id)
 	assert(reset_save_expected && "Unexpected level save outside reset test");
 	assert(player_id == g_player && level_id == LV_LEVEL_13);
 	save_level_calls++;
+	if (save_reset_to_fixture) fl_save_level(player_id, level_id);
 }
 
 static int expected_sector(int level_id)
@@ -400,6 +425,65 @@ static void test_confirm_reset_reinitializes_level(void)
 	assert(code_clear_calls == 1 && stage_code_reload_calls == 1);
 	assert(save_level_calls == 1 && level_asset_update_calls == 1);
 	assert(level_asset_init_calls == 1 && tutorial_reload_calls == 1);
+}
+
+static void test_reset_preserves_global_preference(void)
+{
+	assert(mkdtemp(reset_fixture_root) != NULL);
+	char data_path[512], save_directory[512], preference_path[512];
+	int length = snprintf(data_path, sizeof(data_path), "%s/data",
+	                      reset_fixture_root);
+	assert(length > 0 && (size_t)length < sizeof(data_path));
+	length = snprintf(save_directory, sizeof(save_directory), "%s/data/saves",
+	                  reset_fixture_root);
+	assert(length > 0 && (size_t)length < sizeof(save_directory));
+	length = snprintf(preference_path, sizeof(preference_path), "%s/%s",
+	                  reset_fixture_root, PF_PREFERENCE_FILENAME);
+	assert(length > 0 && (size_t)length < sizeof(preference_path));
+	assert(mkdir(data_path, 0700) == 0);
+	sv_save_init_default();
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(pf_save_language(preference_path, L10N_SPANISH) == PF_OK);
+
+	bool levels[LV_LEVEL_QUANTITY];
+	sv_load_architect(FL_PLAYER_2, levels);
+	assert(!levels[LV_LEVEL_13]);
+	struct stat before, after;
+	assert(stat(preference_path, &before) == 0);
+	save_reset_to_fixture = true;
+	test_confirm_reset_reinitializes_level();
+	save_reset_to_fixture = false;
+	sv_load_architect(FL_PLAYER_2, levels);
+	assert(levels[LV_LEVEL_13]);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert(l10n_revision() == 2);
+	assert(stat(preference_path, &after) == 0);
+	assert(before.st_ino == after.st_ino);
+	l10n_language_t saved_language = L10N_ENGLISH;
+	assert(pf_load_language(preference_path, &saved_language) == PF_OK);
+	assert(saved_language == L10N_SPANISH);
+	FILE *preference = fopen(preference_path, "rb");
+	assert(preference != NULL);
+	char contents[32];
+	size_t count = fread(contents, 1, sizeof(contents), preference);
+	assert(!ferror(preference));
+	assert(fclose(preference) == 0);
+	assert(count == strlen("language = es\n"));
+	assert(memcmp(contents, "language = es\n", count) == 0);
+	l10n_shutdown();
+
+	assert(remove(preference_path) == 0);
+	for (int player = FL_PLAYER_1; player <= FL_PLAYER_3; player++) {
+		char save_path[512];
+		length = snprintf(save_path, sizeof(save_path), "%s/player_%02d.sav",
+		                  save_directory, player);
+		assert(length > 0 && (size_t)length < sizeof(save_path));
+		assert(remove(save_path) == 0);
+	}
+	assert(rmdir(save_directory) == 0);
+	assert(rmdir(data_path) == 0);
+	assert(rmdir(reset_fixture_root) == 0);
 }
 
 static void assert_exit(int level_id, int destination)
@@ -672,6 +756,7 @@ int main(void)
 	test_execution_unlock_and_replay();
 	test_win_result_repeated_frames();
 	test_result_pointer_priority();
+	test_reset_preserves_global_preference();
 	puts("Sector completion navigation tests passed (all levels, boundaries, exits, replay, repeated frames, unlock guard)");
 	return 0;
 }

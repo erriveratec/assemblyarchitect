@@ -31,9 +31,13 @@ temporary file and atomic rename, preserving the previous preference on failure.
 `main` loads and applies a valid preference immediately after localization
 catalog initialization, before level text or localized UI assets are constructed.
 The escape-language menu persists only a successful change; a write failure
-does not undo the current-session language. Storage functions accept an explicit
-path, allowing tests and callers to isolate preferences from the real user
-directory.
+does not undo the current-session language. If startup cannot resolve the path,
+the menu retries resolution on each later effective language change; selecting
+the current language and rendering perform no preference I/O. The menu borrows
+the startup path buffer, whose empty value requests retry; a NULL path retains
+the explicit persistence opt-out. Recovered paths are local to the save call.
+Storage functions accept an explicit path, allowing tests and callers to isolate
+preferences from the real user directory.
 
 The immutable registry in `localization_l10n` is the source of truth for
 required code-owned keys. Its typed identifiers map to stable catalog names,

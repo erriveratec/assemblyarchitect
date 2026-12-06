@@ -7,6 +7,7 @@
 #include "media/audio_au.h"
 #include "ui/escape_menu_em.h"
 #include "ui/button_bt.h"
+#include "aux.h"
 #include "draw_dw.h"
 #include "sdl_config.h"
 #include "localization_l10n.h"
@@ -311,8 +312,18 @@ static bool em_apply_language(l10n_language_t language)
 		return false;
 	}
 	em_commit_assets(ESC_MENU_VIEW_LANGUAGE, &assets);
-	pf_status_t preference_status = pf_save_language(
-		g_escape_menu_state.language_preference_path, language);
+	const char *preference_path = g_escape_menu_state.language_preference_path;
+	char recovered_path[512];
+	if (preference_path != NULL && *preference_path == '\0') {
+		if (!ax_get_user_data_path(recovered_path, sizeof(recovered_path),
+		                           PF_PREFERENCE_FILENAME)) {
+			SDL_Log("Language changed to '%s', but the writable preference path could not be resolved",
+			        l10n_language_code(language));
+			return true;
+		}
+		preference_path = recovered_path;
+	}
+	pf_status_t preference_status = pf_save_language(preference_path, language);
 	if (preference_status != PF_OK) {
 		SDL_Log("Language changed to '%s', but its preference could not be saved (%s)",
 		        l10n_language_code(language),
