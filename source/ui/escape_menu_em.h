@@ -6,7 +6,6 @@
 #include <stdbool.h>
 #include <SDL.h>
 
-
 typedef enum EscapeMenuAction {
 	ESC_MENU_NONE,
 	ESC_MENU_RESUME,
@@ -36,8 +35,9 @@ bool em_get_escape_state(void);
 EscapeMenuView em_get_menu_view(void);
 bool em_owns_frame_input(bool was_active, bool is_active);
 /* Requires localization. Builds transactionally; repeated calls rebuild, and
- * failure preserves existing assets. Buttons own their label textures. */
-bool em_init_escape_menu(void);
+ * failure preserves existing assets. Buttons own their label textures. The
+ * preference path is borrowed until destroy; NULL disables persistence only. */
+bool em_init_escape_menu(const char *language_preference_path);
 /* Requires initialized menu assets and localization. Rebuilds the localized
  * text for the current view, language, and display mode; failure preserves all
  * existing assets and success preserves visibility and button state. */

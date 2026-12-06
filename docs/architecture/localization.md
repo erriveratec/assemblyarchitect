@@ -19,6 +19,22 @@ equality. Explicit-language typed lookup lets owners stage replacement assets
 without changing the active language; it reports lookup diagnostics against
 the requested language.
 
+The application-wide preferred language is persisted by
+`source/storage/preferences_pf`. Its plain-text `preferences.cfg` contains one
+canonical `language = en` or `language = es` entry. The path is resolved from
+SDL's writable per-user preference directory (`erriveratec/AssemblyArchitect`),
+separate from packaged resources and per-player saves. A missing file is a
+normal first-run condition; malformed, unsupported, or unreadable files are
+reported and startup retains English. The first file is created only after a
+successful player-initiated language change. Writes use a same-directory
+temporary file and atomic rename, preserving the previous preference on failure.
+`main` loads and applies a valid preference immediately after localization
+catalog initialization, before level text or localized UI assets are constructed.
+The escape-language menu persists only a successful change; a write failure
+does not undo the current-session language. Storage functions accept an explicit
+path, allowing tests and callers to isolate preferences from the real user
+directory.
+
 The immutable registry in `localization_l10n` is the source of truth for
 required code-owned keys. Its typed identifiers map to stable catalog names,
 not translated values; the catalogs own the translations. Code-owned strings

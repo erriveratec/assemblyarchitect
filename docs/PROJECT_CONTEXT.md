@@ -39,6 +39,8 @@ Before a significant change, read:
 - `level_text_lt`: validated English/Spanish hover and challenge prose loaded from each implemented level directory, separate from mechanics
 - `localization_l10n`: immutable translation catalogs, language state and fallback;
   see [localization](architecture/localization.md)
+- `preferences_pf`: application-wide language preference persistence, separate
+  from per-player progress and packaged resources
 
 Update this list when responsibility ownership changes.
 

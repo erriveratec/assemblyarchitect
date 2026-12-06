@@ -45,6 +45,9 @@ enum box_member {
 	MEMBER_MAX};
 
 void ax_get_resource_path(char *out, size_t out_size, const char *relative);
+/* Writes a writable SDL user-data path into caller-owned storage. Returns
+ * false for invalid input, path resolution failure, or output truncation. */
+bool ax_get_user_data_path(char *out, size_t out_size, const char *relative);
 char *ax_number_to_string(int number);
 /* Returns false for invalid input, render failure, or text that does not fit. */
 bool check_text_fits_width_by_height(char *t, int h, int w);

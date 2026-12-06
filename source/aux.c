@@ -68,6 +68,33 @@ void ax_get_resource_path(char *out, size_t out_size, const char *relative)
 	SDL_free(base);
 }
 
+bool ax_get_user_data_path(char *out, size_t out_size, const char *relative)
+{
+	if (out == NULL || out_size == 0) {
+		return false;
+	}
+	out[0] = '\0';
+	if (relative == NULL || *relative == '\0') {
+		return false;
+	}
+	char *base = SDL_GetPrefPath("erriveratec", "AssemblyArchitect");
+	if (base == NULL) {
+		return false;
+	}
+
+	size_t base_length = strlen(base);
+	const char *separator =
+		base_length > 0 && base[base_length - 1] != '/' ? "/" : "";
+	int written = snprintf(out, out_size, "%s%s%s", base, separator,
+	                       relative);
+	SDL_free(base);
+	if (written < 0 || (size_t)written >= out_size) {
+		out[0] = '\0';
+		return false;
+	}
+	return true;
+}
+
 bool ax_chk_mouse_hover_rect(SDL_Rect rect)
 {
 	int mouse_x = ms_get_mouse_x();

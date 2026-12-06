@@ -22,6 +22,7 @@ claim that every invariant is proven.
 | `source/list.{c,h}` | Generic nodes; values are managed by callers |
 | `source/stages.c` | Edit/input sequencing, held-line state, stage initialization/destruction, run/reset/result orchestration, and modal frame priority |
 | `source/storage/save_sv.c`, `source/file_fl.c` | Text saves, level configuration, code serialization and storage delegation |
+| `source/storage/preferences_pf.c` | Global language preference parsing and atomic persistence, independent of player progress |
 | `source/game_mechanics_mc.c` | Execution, register/buffer transfers, jump dispatch |
 | `source/gameplay/code_state_cs.c` | Held-line and code-state queries for tutorial/interaction decisions |
 | `source/level_text_lt.{c,h}` | Strict English/Spanish repository loaded from each implemented level's `text.cfg`; canonical mechanics remain in `level.cfg` |

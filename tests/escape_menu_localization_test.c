@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "localization_l10n.h"
 #include <SDL_ttf.h>
@@ -45,6 +47,9 @@ static iface_btn_t *clicked_button;
 static bool fullscreen;
 static bool fail_fullscreen_toggle;
 static bool fail_fullscreen_toggle_changes_state;
+static char test_language_preference_path[512];
+static char test_language_preference_directory[] =
+	"/tmp/assembly-menu-language-test.XXXXXX";
 
 static texture_t *test_create_text_tex(const char *text, SDL_Color color);
 static void test_free_texture(texture_t *texture);
@@ -57,6 +62,34 @@ static iface_btn_t *test_create_iface_button(SDL_Rect rect, texture_t *texture,
 static void test_destroy_iface_button(iface_btn_t *button);
 static int test_toggle_fullscreen(void);
 static bool test_is_fullscreen(void);
+
+static void assert_language_file(const char *path, const char *code)
+{
+	char expected[32];
+	int length = snprintf(expected, sizeof(expected), "language = %s\n", code);
+	assert(length > 0 && (size_t)length < sizeof(expected));
+	FILE *file = fopen(path, "rb");
+	assert(file != NULL);
+	char actual[32];
+	size_t count = fread(actual, 1, sizeof(actual), file);
+	assert(!ferror(file));
+	assert(fclose(file) == 0);
+	assert(count == (size_t)length);
+	assert(memcmp(actual, expected, count) == 0);
+}
+
+static void assert_saved_language(const char *code)
+{
+	assert_language_file(test_language_preference_path, code);
+}
+
+static void write_language_preference(const char *code)
+{
+	FILE *file = fopen(test_language_preference_path, "wb");
+	assert(file != NULL);
+	assert(fprintf(file, "language = %s\n", code) > 0);
+	assert(fclose(file) == 0);
+}
 
 #define dw_create_text_tex test_create_text_tex
 #define dw_free_texture test_free_texture
@@ -381,7 +414,7 @@ static void test_initialization_failures(void)
 	for (int failure = 0; failure < 5; failure++) {
 		reset_text_calls();
 		fail_text_at = failure;
-		assert(!em_init_escape_menu());
+		assert(!em_init_escape_menu(test_language_preference_path));
 		assert_no_assets();
 	}
 
@@ -389,7 +422,7 @@ static void test_initialization_failures(void)
 		reset_text_calls();
 		button_call_count = 0;
 		fail_button_at = failure;
-		assert(!em_init_escape_menu());
+		assert(!em_init_escape_menu(test_language_preference_path));
 		fail_button_at = -1;
 		assert_no_assets();
 	}
@@ -404,7 +437,7 @@ static void test_refresh_is_transactional(void)
 		size_t freed_before = freed_texture_count;
 		reset_text_calls();
 		fail_text_at = failure;
-		assert(!em_init_escape_menu());
+		assert(!em_init_escape_menu(test_language_preference_path));
 		assert_snapshot_unchanged(old_assets);
 		assert(freed_texture_count == freed_before + (size_t)failure);
 		assert(count_live_textures() == 5);
@@ -512,6 +545,7 @@ static void test_menu_navigation_and_language_transactions(void)
 	clicked_button = current_button(1);
 	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
 	assert(l10n_current_language() == L10N_SPANISH);
+	assert_saved_language("es");
 	assert(rect_equal(menu_rect, em_get_menu_rect()));
 	assert_texts(ESC_MENU_VIEW_LANGUAGE, "IDIOMA", "INGLÉS", "ESPAÑOL",
 	             "ATRÁS", NULL);
@@ -521,7 +555,10 @@ static void test_menu_navigation_and_language_transactions(void)
 	assert(strcmp(texture_text(current_button(1)->t), "ESPAÑOL") == 0);
 
 	calls_before = text_call_count;
+	write_language_preference("en");
 	assert(em_apply_language(L10N_SPANISH));
+	assert_saved_language("en");
+	write_language_preference("es");
 	assert(text_call_count == calls_before);
 	asset_snapshot_t spanish_assets = snapshot_assets();
 	clicked_button = current_button(1);
@@ -558,6 +595,17 @@ static void test_menu_navigation_and_language_transactions(void)
 		assert(count_live_textures() == 4);
 		assert(live_button_count == 3);
 	}
+
+	fail_text_at = -1;
+	clicked_button = current_button(0);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_ENGLISH);
+	assert_saved_language("en");
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert_saved_language("es");
+	spanish_assets = snapshot_assets();
 
 	fullscreen = true;
 	reset_text_calls();
@@ -657,7 +705,7 @@ static void test_lifecycle_and_unavailable_language(void)
 	em_destroy_escape_menu();
 	assert_no_assets();
 
-	assert(em_init_escape_menu());
+	assert(em_init_escape_menu(test_language_preference_path));
 	assert(em_get_menu_view() == ESC_MENU_VIEW_MAIN);
 	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
 	             "TOGGLE FULL SCREEN", "LANGUAGE", "EXIT GAME");
@@ -673,13 +721,13 @@ static void test_lifecycle_and_unavailable_language(void)
 	assert_no_assets();
 
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
-	assert(em_init_escape_menu());
+	assert(em_init_escape_menu(test_language_preference_path));
 	em_destroy_escape_menu();
 
 	l10n_shutdown();
 	assert(l10n_init("data/locales/en.cfg",
 	                 "/nonexistent/assembly-language-catalog.cfg") == L10N_OK);
-	assert(em_init_escape_menu());
+	assert(em_init_escape_menu(test_language_preference_path));
 	em_toggle_escape_menu();
 	clicked_button = current_button(2);
 	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
@@ -696,10 +744,55 @@ static void test_lifecycle_and_unavailable_language(void)
 	em_destroy_escape_menu();
 	assert_no_assets();
 	l10n_shutdown();
+
+	char failed_preference_path[512];
+	int path_length = snprintf(failed_preference_path,
+	                           sizeof(failed_preference_path),
+	                           "%s/missing/preferences.cfg",
+	                           test_language_preference_directory);
+	assert(path_length > 0 &&
+	       (size_t)path_length < sizeof(failed_preference_path));
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	assert(em_init_escape_menu(failed_preference_path));
+	em_toggle_escape_menu();
+	clicked_button = current_button(2);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert(access(failed_preference_path, F_OK) != 0);
+	char failed_preference_directory[512];
+	path_length = snprintf(failed_preference_directory,
+	                       sizeof(failed_preference_directory),
+	                       "%s/missing", test_language_preference_directory);
+	assert(path_length > 0 &&
+	       (size_t)path_length < sizeof(failed_preference_directory));
+	assert(mkdir(failed_preference_directory, 0700) == 0);
+	clicked_button = current_button(0);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_ENGLISH);
+	assert_language_file(failed_preference_path, "en");
+	clicked_button = current_button(1);
+	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
+	assert(l10n_current_language() == L10N_SPANISH);
+	assert_language_file(failed_preference_path, "es");
+	em_destroy_escape_menu();
+	assert_no_assets();
+	assert(remove(failed_preference_path) == 0);
+	assert(rmdir(failed_preference_directory) == 0);
+	l10n_shutdown();
 }
 
 int main(void)
 {
+	assert(mkdtemp(test_language_preference_directory) != NULL);
+	int preference_path_length = snprintf(
+		test_language_preference_path, sizeof(test_language_preference_path),
+		"%s/preferences.cfg", test_language_preference_directory);
+	assert(preference_path_length > 0 &&
+	       (size_t)preference_path_length <
+		       sizeof(test_language_preference_path));
 	assert(EM_BUTTON_RESUME == 0);
 	assert(EM_BUTTON_FULLSCREEN == 1);
 	assert(EM_BUTTON_EXIT == 2);
@@ -708,7 +801,7 @@ int main(void)
 	assert(ESC_MENU_FULLSCREEN == 2);
 	assert(ESC_MENU_EXIT == 3);
 	assert(!em_refresh_escape_menu_text());
-	assert(!em_init_escape_menu());
+	assert(!em_init_escape_menu(test_language_preference_path));
 	em_toggle_escape_menu();
 	assert(!em_get_escape_state());
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
@@ -721,7 +814,7 @@ int main(void)
 	reset_text_calls();
 	button_call_count = 0;
 	fail_button_at = -1;
-	assert(em_init_escape_menu());
+	assert(em_init_escape_menu(test_language_preference_path));
 	assert_texts(ESC_MENU_VIEW_MAIN, "ESC MENU", "RETURN TO GAME",
 	             "TOGGLE FULL SCREEN", "LANGUAGE", "EXIT GAME");
 	assert_geometry(ESC_MENU_VIEW_MAIN);
@@ -738,6 +831,8 @@ int main(void)
 	g_font = NULL;
 	TTF_Quit();
 	SDL_Quit();
+	remove(test_language_preference_path);
+	assert(rmdir(test_language_preference_directory) == 0);
 	puts("escape menu localization tests passed");
 	return 0;
 }

@@ -10,6 +10,7 @@
 #include "draw_dw.h"
 #include "sdl_config.h"
 #include "localization_l10n.h"
+#include "storage/preferences_pf.h"
 
 enum {
 	ESC_MENU_BOX_W = 420,
@@ -30,6 +31,7 @@ typedef struct em_assets_t {
 typedef struct em_state_t {
 	em_assets_t assets;
 	EscapeMenuView view;
+	const char *language_preference_path;
 	bool visible;
 	bool initialized;
 } em_state_t;
@@ -309,6 +311,13 @@ static bool em_apply_language(l10n_language_t language)
 		return false;
 	}
 	em_commit_assets(ESC_MENU_VIEW_LANGUAGE, &assets);
+	pf_status_t preference_status = pf_save_language(
+		g_escape_menu_state.language_preference_path, language);
+	if (preference_status != PF_OK) {
+		SDL_Log("Language changed to '%s', but its preference could not be saved (%s)",
+		        l10n_language_code(language),
+		        pf_status_name(preference_status));
+	}
 	return true;
 }
 
@@ -384,7 +393,7 @@ bool em_owns_frame_input(bool was_active, bool is_active)
 	return was_active || is_active;
 }
 
-bool em_init_escape_menu(void)
+bool em_init_escape_menu(const char *language_preference_path)
 {
 	EscapeMenuView view = g_escape_menu_state.initialized ?
 		g_escape_menu_state.view : ESC_MENU_VIEW_MAIN;
@@ -394,6 +403,7 @@ bool em_init_escape_menu(void)
 		return false;
 	}
 	em_commit_assets(view, &assets);
+	g_escape_menu_state.language_preference_path = language_preference_path;
 	return true;
 }
 

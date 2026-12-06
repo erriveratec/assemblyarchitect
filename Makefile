@@ -86,6 +86,8 @@ RESET_MENU_LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/reset_menu_localization_te
 RESET_MENU_LOCALIZATION_TEST_SOURCE = tests/reset_menu_localization_test.c
 ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC = $(TEST_BUILD_DIR)/architecture_heading_localization_test
 ARCHITECTURE_HEADING_LOCALIZATION_TEST_SOURCE = tests/architecture_heading_localization_test.c
+PREFERENCES_PF_TEST_EXEC = $(TEST_BUILD_DIR)/preferences_pf_test
+PREFERENCES_PF_TEST_SOURCE = tests/preferences_pf_test.c
 TEST_EXECS := \
 	$(UTF8_VALIDATION_TEST_EXEC) \
 	$(UTF8_TEXT_TEST_EXEC) \
@@ -122,6 +124,7 @@ TEST_EXECS := \
 	$(OPERAND_FEEDBACK_TEST_EXEC) \
 	$(INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC)
 TEST_EXECS += $(RESET_MENU_LOCALIZATION_TEST_EXEC)
+TEST_EXECS += $(PREFERENCES_PF_TEST_EXEC)
 TEST_TARGETS := $(addprefix test-,$(subst _,-,$(patsubst %_test,%,$(notdir $(TEST_EXECS)))))
 LEGACY_ROOT_TEST_EXECS := \
 	$(notdir $(TEST_EXECS)) \
@@ -201,7 +204,7 @@ test: $(TEST_TARGETS)
 	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry
 
 .PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
-.PHONY: test-sector-selection-layout test-architecture-heading-localization
+.PHONY: test-sector-selection-layout test-architecture-heading-localization test-preferences-pf
 .PHONY: test-reset-menu-localization
 
 .PHONY: test-assets
@@ -420,6 +423,12 @@ test-architecture-heading-localization: | $(TEST_BUILD_DIR)
 	    -o $(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC)
+
+test-preferences-pf: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) -DPREFERENCES_TESTING $(PREFERENCES_PF_TEST_SOURCE) \
+	    $(S_DIR)/storage/preferences_pf.c $(S_DIR)/localization_l10n.c \
+	    $(S_DIR)/utf8_u8.c -o $(PREFERENCES_PF_TEST_EXEC)
+	./$(PREFERENCES_PF_TEST_EXEC)
 
 ############################
 # App bundle target

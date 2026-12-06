@@ -9,6 +9,7 @@
 #include "stage_buttons_sb.h"
 #include "dimensions_dm.h"
 #include "storage/save_sv.h"
+#include "storage/preferences_pf.h"
 #include "text_tx.h"
 #include "instruction_window_iw.h"
 #include "registers_rg.h"
@@ -32,7 +33,7 @@
 #define BG_COLOR_RED 0xFF0000FF
 #define BG_COLOR_GREEN 0x00FF00FF
 
-static bool initialize_game_assets(void);
+static bool initialize_game_assets(const char *language_preference_path);
 
 /* Function: initialize_game_assets
  * ----------------------------------------------------------------------------
@@ -44,9 +45,9 @@ static bool initialize_game_assets(void);
  * Return:
  *	LV_STUDIO_SCREEN
  */
-static bool initialize_game_assets(void)
+static bool initialize_game_assets(const char *language_preference_path)
 {
-	if (!em_init_escape_menu()) {
+	if (!em_init_escape_menu(language_preference_path)) {
 		return false;
 	}
 	if (!rm_init_rst_menu()) {
@@ -86,12 +87,37 @@ int main(int argc, char *args[])
 		printf("SDL could not be initialized");
 		return FAIL;
 	}
+	char language_preference_path[512];
+	const char *preference_path = NULL;
+	if (ax_get_user_data_path(language_preference_path,
+	                          sizeof(language_preference_path),
+	                          "preferences.cfg")) {
+		preference_path = language_preference_path;
+	} else {
+		SDL_Log("Could not resolve the writable language preference path");
+	}
 	char english_path[512], spanish_path[512];
 	ax_get_resource_path(english_path, sizeof(english_path), "data/locales/en.cfg");
 	ax_get_resource_path(spanish_path, sizeof(spanish_path), "data/locales/es.cfg");
 	if (l10n_init(english_path, spanish_path) != L10N_OK) {
 		close_sdl();
 		return FAIL;
+	}
+	if (preference_path != NULL) {
+		l10n_language_t preferred_language;
+		pf_status_t preference_status =
+			pf_load_language(preference_path, &preferred_language);
+		if (preference_status == PF_OK) {
+			l10n_status_t language_status =
+				l10n_set_language(preferred_language);
+			if (language_status != L10N_OK) {
+				SDL_Log("Stored language '%s' is unavailable; using English",
+				        l10n_language_code(preferred_language));
+			}
+		} else if (preference_status != PF_MISSING) {
+			SDL_Log("Language preference could not be loaded (%s); using English",
+			        pf_status_name(preference_status));
+		}
 	}
 	if (LV_SECTOR_2_START != LT_IMPLEMENTED_LEVEL_COUNT) {
 		fprintf(stderr, "Level-text coverage does not match implemented sectors\n");
@@ -114,7 +140,7 @@ int main(int argc, char *args[])
 	au_load_audio_media();
 	load_media();
 	sv_save_init_default();
-	if (!initialize_game_assets()) {
+	if (!initialize_game_assets(preference_path)) {
 		ifb_destroy();
 		tx_destroy_global_msgs();
 		im_destroy_imm_assets();

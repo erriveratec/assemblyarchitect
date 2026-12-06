@@ -309,7 +309,7 @@ end
 puts 'Infrastructure contracts passed: four digests, offline mount guards, portable links and relocation'
 
 agents = Dir['.github/agents/*.agent.md']
-require_check(agents.length == 5, 'Expected five agents')
+require_check(agents.length == 6, 'Expected six agents')
 agents.each do |path|
   content = File.read(path)
   require_check(content.start_with?("---\n"), "No frontmatter: #{path}")
