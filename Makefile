@@ -48,6 +48,8 @@ VALUE_BOX_TRANSPORT_TEST_EXEC = $(TEST_BUILD_DIR)/value_box_transport_test
 VALUE_BOX_TRANSPORT_TEST_SOURCE = tests/value_box_transport_test.c
 REGISTERS_HIGHLIGHT_GEOMETRY_TEST_EXEC = $(TEST_BUILD_DIR)/registers_highlight_geometry_test
 REGISTERS_HIGHLIGHT_GEOMETRY_TEST_SOURCE = tests/registers_highlight_geometry_test.c
+REGISTER_SELECTION_HIT_TEST_EXEC = $(TEST_BUILD_DIR)/register_selection_hit_test
+REGISTER_SELECTION_HIT_TEST_SOURCE = tests/register_selection_hit_test.c
 DISPLAY_RESIZE_TEST_EXEC = $(TEST_BUILD_DIR)/display_resize_test
 DISPLAY_RESIZE_TEST_SOURCE = tests/display_resize_test.c
 DRAWING_OUTLINE_TEST_EXEC = $(TEST_BUILD_DIR)/drawing_outline_test
@@ -113,6 +115,7 @@ TEST_EXECS := \
 	$(RUN_RESULT_RENDER_ORDER_TEST_EXEC) \
 	$(VALUE_BOX_TRANSPORT_TEST_EXEC) \
 	$(REGISTERS_HIGHLIGHT_GEOMETRY_TEST_EXEC) \
+	$(REGISTER_SELECTION_HIT_TEST_EXEC) \
 	$(DISPLAY_RESIZE_TEST_EXEC) \
 	$(DRAWING_OUTLINE_TEST_EXEC) \
 	$(CODE_LAYOUT_CLY_TEST_EXEC) \
@@ -204,7 +207,8 @@ test: $(TEST_TARGETS)
 	test-tutorial-text test-sector-completion-navigation test-buffer-label-layout \
 	test-execution-arrow-geometry test-text-box-layout test-tutorial-arrow-animation \
 	test-highlight-animation-sync test-modal-pointer-capture test-run-result-render-order \
-	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry
+	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry \
+	test-register-selection-hit
 
 .PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
 .PHONY: test-sector-selection-layout test-architecture-heading-localization test-preferences-pf test-language-preference-integration
@@ -238,6 +242,12 @@ test-registers-highlight-geometry: | $(TEST_BUILD_DIR)
 	    $(filter-out $(S_DIR)/registers_rg.c,$(TEST_SOURCES)) -o $(REGISTERS_HIGHLIGHT_GEOMETRY_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(REGISTERS_HIGHLIGHT_GEOMETRY_TEST_EXEC)
+
+test-register-selection-hit: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $(REGISTER_SELECTION_HIT_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/registers_rg.c,$(TEST_SOURCES)) -o $(REGISTER_SELECTION_HIT_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(REGISTER_SELECTION_HIT_TEST_EXEC)
 
 test-highlight-animation-sync: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) -DTR_TUTORIAL_TESTING -DCW_PROGRAM_TESTING $(HIGHLIGHT_ANIMATION_SYNC_TEST_SOURCE) $(TEST_SOURCES) -o $(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC) \

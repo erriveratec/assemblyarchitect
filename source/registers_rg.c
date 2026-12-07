@@ -41,6 +41,8 @@ static bool g_zero_flag_highlight;
 
 static void set_register_box_member(int value, int member);
 reg_t *create_register(int id, btn_t *b);
+static SDL_Rect get_register_hit_rect(const reg_t *reg);
+static reg_t *find_released_register(void);
 static void destroy_register_list(void);
 static void draw_register_text(void);
 static void draw_register_box(void);
@@ -859,6 +861,38 @@ error:
 	return;
 }
 
+static SDL_Rect get_register_hit_rect(const reg_t *reg)
+{
+	assert(reg != NULL && "The register pointer is NULL");
+	assert(reg->b != NULL && "The register button pointer is NULL");
+
+	/* bt_chk_rel_btn keeps the union's outer edges exclusive. */
+	SDL_Rect hit_rect = {0};
+	SDL_UnionRect(&reg->value.box, &reg->b->r, &hit_rect);
+	assert(hit_rect.w > 0 && hit_rect.h > 0 &&
+	       "The register interaction rectangle is empty");
+	return hit_rect;
+}
+
+/* Returns the borrowed first register under a left-button release. */
+static reg_t *find_released_register(void)
+{
+	List *registers = rg_get_register_list();
+	assert(registers != NULL && "The registers pointer cannot be NULL");
+
+	LIST_FOREACH(registers, first, next, cur) {
+		reg_t *reg = cur->value;
+		btn_t button = {
+			.r = get_register_hit_rect(reg),
+			.enabled = true
+		};
+		if (bt_chk_rel_btn(&button, NULL)) {
+			return reg;
+		}
+	}
+	return NULL;
+}
+
 /* Function: rg_draw_registers
  * -----------------------------------------------------------------------------
  * This function displays the list of register that will be available in a level
@@ -886,8 +920,7 @@ void rg_draw_registers(float animation_limit)
 	LIST_FOREACH(registers, first, next, cur){
 		reg_t *reg = cur->value;
 		btn_t *button = reg->b;
-		SDL_Rect hover_rect = reg->value.box;
-		hover_rect.h += button->r.h;
+		SDL_Rect hover_rect = get_register_hit_rect(reg);
 		if (g_register_highlight) {
 			draw_register_button_highlight(button);
 #if RG_HIGHLIGHT_REGISTER_VALUES
@@ -1125,27 +1158,10 @@ bool rg_chk_rel_in_reg(void)
 {
 	List *registers = rg_get_register_list();
 	assert(registers != NULL && "The registers pointer cannot be NULL");
-   	bool selected = false;
-
-	if (sb_chk_rst_esc_menu_active() == false){
-		LIST_FOREACH(registers, first, next, cur){ 
-		   
-			reg_t *c = cur->value;
-			SDL_Rect r = {.x = c->value.box.x, 
-						  .y = c->value.box.y, 
-						  .w = c->value.box.w, 
-						  .h = c->value.box.h};
-			
-			btn_t b = {.r = r};
-			b.enabled = true;
-			if (bt_chk_rel_btn(c->b, NULL) == true 
-				|| bt_chk_rel_btn(&b, NULL) == true){
-				selected = true;
-				break;
-			} 
-		}
+	if (sb_chk_rst_esc_menu_active()) {
+		return false;
 	}
-   	return selected;
+	return find_released_register() != NULL;
 }
 
 /* Function: rg_greate_operand_of_selected_register
@@ -1158,39 +1174,15 @@ bool rg_chk_rel_in_reg(void)
 */
 operand_t *rg_create_sel_reg_op(void)
 {
-	List *registers = rg_get_register_list();
-	operand_t *o = NULL;
+	reg_t *reg = find_released_register();
+	if (reg == NULL) {
+		return NULL;
+	}
 
-   	LIST_FOREACH(registers, first, next, cur){ 
-
-		reg_t *c = cur->value;
-		SDL_Rect r = {.x = c->value.box.x, 
-					  .y = c->value.box.y, 
-					  .w = c->value.box.w, 
-					  .h = c->value.box.h};
-
-		btn_t b = {.r = r};
-		b.enabled = true;
-	   	if (bt_chk_rel_btn(c->b, NULL) == true
-			|| bt_chk_rel_btn(&b, NULL) == true){
-			
-			texture_t *t = cl_create_operand_texture(c->id);
-			SDL_Rect r = {.x = c->b->r.x, 
-						  .y = c->b->r.y, 
-						  .w = c->b->r.w, 
-						  .h = c->b->r.h};
-			
-			btn_t *b = bt_create_btn(r, t);
-			o = malloc(sizeof(operand_t));
-			o->b = b;
-			o->id = c->id;
-			o->jptr = NULL;
-			o->target_label_identity = 0;
-			break;
-	   	} 
-   	}
-   
-   return o;
+	operand_t *operand = rg_create_register_operand_by_id(reg->id);
+	assert(operand != NULL && "Register operand construction failed");
+	operand->b->r = reg->b->r;
+	return operand;
 }
 
 int rg_get_register_value_box_x_coord_by_id(int id)
