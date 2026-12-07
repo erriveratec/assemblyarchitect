@@ -47,7 +47,8 @@ static char *pf_trim(char *text)
 
 static pf_status_t pf_parse_line(char *line, size_t line_number,
                                  bool *language_seen,
-                                 l10n_language_t *language)
+                                 bool *tutorials_seen,
+                                 pf_preferences_t *preferences)
 {
 	char *entry = pf_trim(line);
 	if (*entry == '\0' || *entry == '#') return PF_OK;
@@ -61,24 +62,60 @@ static pf_status_t pf_parse_line(char *line, size_t line_number,
 	*delimiter = '\0';
 	char *key = pf_trim(entry);
 	char *value = pf_trim(delimiter + 1);
-	if (strcmp(key, "language") != 0 || *value == '\0' ||
-	    *language_seen) {
+	if (*value == '\0') {
 		fprintf(stderr, "preferences: invalid or duplicate entry at line %zu\n",
 		        line_number);
 		return PF_INVALID;
 	}
-	if (!l10n_language_from_code(value, language)) {
-		fprintf(stderr, "preferences: unsupported language at line %zu\n",
-		        line_number);
-		return PF_UNSUPPORTED_LANGUAGE;
+	if (strcmp(key, "language") == 0) {
+		if (*language_seen) {
+			fprintf(stderr, "preferences: invalid or duplicate entry at line %zu\n",
+			        line_number);
+			return PF_INVALID;
+		}
+		if (!l10n_language_from_code(value, &preferences->language)) {
+			fprintf(stderr, "preferences: unsupported language at line %zu\n",
+			        line_number);
+			return PF_UNSUPPORTED_LANGUAGE;
+		}
+		*language_seen = true;
+		return PF_OK;
 	}
-	*language_seen = true;
-	return PF_OK;
+	if (strcmp(key, "tutorials") == 0) {
+		if (*tutorials_seen) {
+			fprintf(stderr, "preferences: invalid or duplicate entry at line %zu\n",
+			        line_number);
+			return PF_INVALID;
+		}
+		if (strcmp(value, "enabled") == 0) {
+			preferences->tutorials_enabled = true;
+		} else if (strcmp(value, "disabled") == 0) {
+			preferences->tutorials_enabled = false;
+		} else {
+			fprintf(stderr, "preferences: invalid tutorials value at line %zu\n",
+			        line_number);
+			return PF_INVALID;
+		}
+		*tutorials_seen = true;
+		return PF_OK;
+	}
+	fprintf(stderr, "preferences: unknown entry at line %zu\n", line_number);
+	return PF_INVALID;
 }
 
-pf_status_t pf_load_language(const char *path, l10n_language_t *language)
+void pf_default_preferences(pf_preferences_t *preferences)
 {
-	if (path == NULL || *path == '\0' || language == NULL) {
+	if (preferences == NULL) return;
+	*preferences = (pf_preferences_t){
+		.language = L10N_ENGLISH,
+		.tutorials_enabled = true
+	};
+}
+
+pf_status_t pf_load_preferences(const char *path,
+                                pf_preferences_t *preferences)
+{
+	if (path == NULL || *path == '\0' || preferences == NULL) {
 		return PF_INVALID_ARGUMENT;
 	}
 	FILE *file = fopen(path, "rb");
@@ -93,7 +130,9 @@ pf_status_t pf_load_language(const char *path, l10n_language_t *language)
 	size_t length = 0;
 	size_t line_number = 1;
 	bool language_seen = false;
-	l10n_language_t parsed_language = L10N_ENGLISH;
+	bool tutorials_seen = false;
+	pf_preferences_t parsed_preferences;
+	pf_default_preferences(&parsed_preferences);
 	pf_status_t status = PF_OK;
 	int character;
 
@@ -115,7 +154,7 @@ pf_status_t pf_load_language(const char *path, l10n_language_t *language)
 			line[--length] = '\0';
 		}
 		status = pf_parse_line(line, line_number, &language_seen,
-		                       &parsed_language);
+		                       &tutorials_seen, &parsed_preferences);
 		if (status != PF_OK) break;
 		length = 0;
 		line_number++;
@@ -129,7 +168,7 @@ pf_status_t pf_load_language(const char *path, l10n_language_t *language)
 		line[length] = '\0';
 		if (line[length - 1] == '\r') line[--length] = '\0';
 		status = pf_parse_line(line, line_number, &language_seen,
-		                       &parsed_language);
+		                       &tutorials_seen, &parsed_preferences);
 	}
 	if (fclose(file) != 0 && status == PF_OK) {
 		fprintf(stderr, "preferences: close failed: %s\n", strerror(errno));
@@ -139,14 +178,22 @@ pf_status_t pf_load_language(const char *path, l10n_language_t *language)
 		fprintf(stderr, "preferences: language entry is missing\n");
 		status = PF_INVALID;
 	}
-	if (status == PF_OK) *language = parsed_language;
+	if (status == PF_OK) *preferences = parsed_preferences;
 	return status;
 }
 
-pf_status_t pf_save_language(const char *path, l10n_language_t language)
+pf_status_t pf_load_language(const char *path, l10n_language_t *language)
 {
-	const char *code = l10n_language_code(language);
-	if (path == NULL || *path == '\0' || code == NULL) {
+	if (language == NULL) return PF_INVALID_ARGUMENT;
+	pf_preferences_t preferences;
+	pf_status_t status = pf_load_preferences(path, &preferences);
+	if (status == PF_OK) *language = preferences.language;
+	return status;
+}
+
+static pf_status_t pf_write_preferences(const char *path, const char *contents)
+{
+	if (path == NULL || *path == '\0' || contents == NULL) {
 		return PF_INVALID_ARGUMENT;
 	}
 
@@ -186,7 +233,7 @@ pf_status_t pf_save_language(const char *path, l10n_language_t language)
 		return PF_IO_ERROR;
 	}
 
-	bool write_ok = fprintf(file, "language = %s\n", code) >= 0;
+	bool write_ok = fputs(contents, file) >= 0;
 	if (write_ok && fflush(file) != 0) write_ok = false;
 	if (write_ok && fsync(fileno(file)) != 0) write_ok = false;
 	int close_result = fclose(file);
@@ -213,4 +260,23 @@ pf_status_t pf_save_language(const char *path, l10n_language_t language)
 	remove(temporary_path);
 	free(temporary_path);
 	return PF_IO_ERROR;
+}
+
+pf_status_t pf_save_preferences(const char *path,
+                                const pf_preferences_t *preferences)
+{
+	if (path == NULL || *path == '\0' || preferences == NULL) {
+		return PF_INVALID_ARGUMENT;
+	}
+	const char *code = l10n_language_code(preferences->language);
+	if (code == NULL) return PF_INVALID_ARGUMENT;
+
+	char contents[64];
+	int written = snprintf(contents, sizeof(contents), "language = %s\n%s",
+	                       code, preferences->tutorials_enabled ? "" :
+	                       "tutorials = disabled\n");
+	if (written < 0 || (size_t)written >= sizeof(contents)) {
+		return PF_INVALID_ARGUMENT;
+	}
+	return pf_write_preferences(path, contents);
 }

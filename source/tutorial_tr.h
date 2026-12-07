@@ -127,6 +127,9 @@ typedef struct tutorial_state_t {
 
 bool tr_load_level(int level_id);
 void tr_clear(void);
+/* The app-wide setting survives level clear/load; tutorials default to enabled. */
+void tr_set_tutorials_enabled(bool enabled);
+bool tr_are_tutorials_enabled(void);
 int tr_get_step_count(void);
 /* Steps and their presentation assets are borrowed until the next load/clear. */
 const tutorial_step_t *tr_get_step(int index);

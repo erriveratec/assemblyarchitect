@@ -19,20 +19,34 @@ equality. Explicit-language typed lookup lets owners stage replacement assets
 without changing the active language; it reports lookup diagnostics against
 the requested language.
 
-The application-wide preferred language is persisted by
+The application-wide language and tutorial settings are persisted by
 `source/storage/preferences_pf`. Its plain-text `preferences.cfg` contains one
-canonical `language = en` or `language = es` entry. The path is resolved from
+required `language = en` or `language = es` entry and an optional
+`tutorials = enabled` or `tutorials = disabled` entry. Legacy language-only
+files load with tutorials enabled. Canonical writes omit the tutorials entry
+when enabled and write `tutorials = disabled` only when disabled, preserving
+the prior default-state file bytes. The path is resolved from
 SDL's writable per-user preference directory (`erriveratec/AssemblyArchitect`),
 separate from packaged resources and per-player saves. A missing file is a
 normal first-run condition; malformed, unsupported, or unreadable files are
 reported and startup retains English. The first file is created only after a
-successful player-initiated language change. Writes use a same-directory
-temporary file and atomic rename, preserving the previous preference on failure.
+successful player-initiated language or tutorial change. Writes use a
+same-directory temporary file and atomic rename, preserving the previous
+preference on failure.
 `main` loads and applies a valid preference immediately after localization
 catalog initialization, before level text or localized UI assets are constructed.
-The escape-language menu persists only a successful change; a write failure
-does not undo the current-session language. If startup cannot resolve the path,
-the menu retries resolution on each later effective language change; selecting
+The escape menu hierarchy is MAIN (RESUME, FULLSCREEN/WINDOWED, SETTINGS,
+EXIT), SETTINGS (LANGUAGE, TUTORIALS: ON|OFF, BACK), then LANGUAGE. Escape
+returns from LANGUAGE to SETTINGS and SETTINGS to MAIN, and closes MAIN.
+Language and tutorial changes persist only after a successful session change;
+a write failure does not undo the current-session setting. Tutorials default to
+ON and can be disabled immediately without changing per-level configuration, gameplay rules, or
+tutorial step activation state. With tutorials OFF, tutorial text, arrows,
+tutorial highlights, and step restrictions are removed, and operand-availability
+highlights and STEP/FAST controls are available in every level; with tutorials
+ON, each level's `ui.operand_highlights_enabled` and `ui.step_controls_enabled`
+settings apply. If startup cannot resolve the path, the menu retries resolution
+on each later effective preference change (language or tutorials); selecting
 the current language and rendering perform no preference I/O. The menu borrows
 the startup path buffer, whose empty value requests retry; a NULL path retains
 the explicit persistence opt-out. Recovered paths are local to the save call.
@@ -177,8 +191,8 @@ UTF-8 rendering tests verify accented-letter glyph structure as well as
 code-point coverage and exact catalog bytes.
 
 Cached localized text is refreshed explicitly by its owning UI module after a
-language change. The escape menu owns one active view at a time: its main view
-or language-selection view, including the heading and button assets.
+language change. The escape menu owns one active view at a time: its main,
+settings, or language-selection view, including the heading and button assets.
 `em_refresh_escape_menu_text` transactionally rebuilds only the current view
 from the current language and display mode without changing menu visibility.
 View transitions stage the destination assets before replacing the current

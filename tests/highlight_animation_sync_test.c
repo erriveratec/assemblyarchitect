@@ -14,8 +14,11 @@
 #include "game_mechanics_mc.h"
 #include "dimensions_dm.h"
 #include "gameplay/highlight_animation_ha.h"
+#include "gameplay/win_condition_wc.h"
 #include "immediates_im.h"
 #include "instruction_window_iw.h"
+#include "levels_lv.h"
+#include "gameplay/level_presentation_lp.h"
 #include "mouse_ms.h"
 #include "registers_rg.h"
 #include "sdl_config.h"
@@ -23,6 +26,7 @@
 #include "test_production_font.h"
 #include "tutorial_tr.h"
 #include "tutorial_tr_internal.h"
+#include "ui/escape_menu_em.h"
 #include "ui/ui_metrics_um.h"
 #include "localization_l10n.h"
 
@@ -1139,6 +1143,135 @@ static void test_pending_operand_uses_shared_phase(void)
 	clear_highlight_targets();
 }
 
+/* Only the availability source can be active: no tutorial step is loaded. */
+static void assert_destination_availability(bool expected)
+{
+	float progress;
+	float limit = (float)dw_get_animation_limit();
+	assert(rg_get_register_highlight_progress(&progress, limit) == expected);
+	assert(bf_get_output_buffer_highlight_progress(&progress, limit) ==
+	       expected);
+	assert(!bf_get_input_buffer_highlight_progress(&progress, limit));
+	assert(!im_get_highlight_progress(&progress, limit));
+}
+
+static void test_operand_availability_follows_tutorial_setting(void)
+{
+	static instruction_t instruction = {.id = MOV};
+	static btn_t instruction_button;
+	static code_line_t line;
+	instruction.b = &instruction_button;
+	line = (code_line_t){.ins = &instruction, .state = MISSING_BOTH};
+	cw_init_code_window_texture();
+	assert(cp_insert(cw_get_program_for_testing(), 0, &line) == CP_OK);
+	for (int step = 0; step < 1000 && !cw_check_code_sorted(); step++) {
+		cw_sort_code();
+	}
+	assert(cw_check_code_sorted());
+	assert(cw_get_code_line_pending_operand() == &line);
+	create_register_list();
+	rg_add_register_to_list(RAX);
+	bf_create_input_list();
+	bf_create_output_list();
+	assert(wc_create_expected_output());
+	assert(em_init_escape_menu(NULL));
+	tr_clear();
+	clear_highlight_targets();
+
+	/* Designed tutorial levels disable availability only while guided. */
+	lp_configure(false, false, false, false, false, true);
+	tr_set_tutorials_enabled(false);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert_destination_availability(true);
+	tr_set_tutorials_enabled(true);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert_destination_availability(false);
+	tr_set_tutorials_enabled(false);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert_destination_availability(true);
+
+	em_toggle_escape_menu();
+	assert(em_get_escape_state());
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert_destination_availability(false);
+	em_toggle_escape_menu();
+	assert(!em_get_escape_state());
+	lv_prepare_level_frame(LV_LEVEL_0, MC_WIN);
+	assert_destination_availability(false);
+
+	lp_configure(false, false, false, false, true, true);
+	tr_set_tutorials_enabled(true);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert_destination_availability(true);
+	lv_prepare_level_frame(LV_LEVEL_16, NO_OPERATION);
+	assert_destination_availability(true);
+	tr_set_tutorials_enabled(false);
+	lv_prepare_level_frame(LV_LEVEL_16, NO_OPERATION);
+	assert_destination_availability(true);
+
+	tr_set_tutorials_enabled(true);
+	em_destroy_escape_menu();
+	rg_destroy_register_list();
+	bf_destroy_buffer_lists();
+	wc_destroy_expected_output();
+	code_line_t *removed = NULL;
+	assert(cp_remove(cw_get_program_for_testing(), 0, &removed) == CP_OK);
+	assert(removed == &line);
+	tr_clear();
+	clear_highlight_targets();
+}
+
+static void test_step_controls_follow_tutorial_setting(void)
+{
+	bf_create_input_list();
+	bf_create_output_list();
+	assert(wc_create_expected_output());
+	assert(em_init_escape_menu(NULL));
+	tr_clear();
+
+	/* Levels 00-03 hide STEP/FAST only while the tutorial introduces PLAY. */
+	lp_configure(false, false, false, false, false, false);
+	tr_set_tutorials_enabled(false);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert(sb_are_step_btns_avail());
+	tr_set_tutorials_enabled(true);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert(!sb_are_step_btns_avail());
+	tr_set_tutorials_enabled(false);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert(sb_are_step_btns_avail());
+
+	em_toggle_escape_menu();
+	assert(em_get_escape_state());
+	tr_set_tutorials_enabled(true);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert(!sb_are_step_btns_avail());
+	tr_set_tutorials_enabled(false);
+	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);
+	assert(sb_are_step_btns_avail());
+	em_toggle_escape_menu();
+	assert(!em_get_escape_state());
+
+	lp_configure(false, false, false, false, false, true);
+	tr_set_tutorials_enabled(true);
+	lv_prepare_level_frame(LV_LEVEL_4, NO_OPERATION);
+	assert(sb_are_step_btns_avail());
+	lv_prepare_level_frame(LV_LEVEL_16, NO_OPERATION);
+	assert(sb_are_step_btns_avail());
+	tr_set_tutorials_enabled(false);
+	lv_prepare_level_frame(LV_LEVEL_16, NO_OPERATION);
+	assert(sb_are_step_btns_avail());
+
+	tr_set_tutorials_enabled(true);
+	lp_configure(false, false, false, false, false, true);
+	sb_set_step_btns_avail(true);
+	em_destroy_escape_menu();
+	bf_destroy_buffer_lists();
+	wc_destroy_expected_output();
+	tr_clear();
+	clear_highlight_targets();
+}
+
 int main(void)
 {
 	initialize_test_graphics();
@@ -1158,6 +1291,8 @@ int main(void)
 	test_highlight_foregrounds_and_normal_tints();
 	test_pending_rect_geometry_helper();
 	test_pending_operand_uses_shared_phase();
+	test_operand_availability_follows_tutorial_setting();
+	test_step_controls_follow_tutorial_setting();
 	cw_destroy_code_window_assets();
 	l10n_shutdown();
 	destroy_test_graphics();

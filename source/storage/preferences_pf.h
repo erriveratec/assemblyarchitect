@@ -16,10 +16,21 @@ typedef enum pf_status_t {
 	PF_INVALID_ARGUMENT
 } pf_status_t;
 
+typedef struct pf_preferences_t {
+	l10n_language_t language;
+	bool tutorials_enabled;
+} pf_preferences_t;
+
+/* Initializes a complete record to the first-run defaults. */
+void pf_default_preferences(pf_preferences_t *preferences);
+/* The path is borrowed for the call. The output is written only on PF_OK. */
+pf_status_t pf_load_preferences(const char *path,
+                                pf_preferences_t *preferences);
+/* Writes the complete record using an atomic same-directory replace. */
+pf_status_t pf_save_preferences(const char *path,
+                                const pf_preferences_t *preferences);
 /* The path is borrowed for the call. The output is written only on PF_OK. */
 pf_status_t pf_load_language(const char *path, l10n_language_t *language);
-/* Writes the canonical language code using an atomic same-directory replace. */
-pf_status_t pf_save_language(const char *path, l10n_language_t language);
 /* Returns a static diagnostic label. */
 const char *pf_status_name(pf_status_t status);
 

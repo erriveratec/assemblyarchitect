@@ -308,8 +308,11 @@ static void test_physical_resize_preserves_logical_layout(void)
 		em_get_menu_rect(),
 		em_get_button_rect(EM_BUTTON_RESUME),
 		em_get_button_rect(EM_BUTTON_FULLSCREEN),
-		em_get_button_rect(EM_BUTTON_LANGUAGE),
+		em_get_button_rect(EM_BUTTON_SETTINGS),
 		em_get_button_rect(EM_BUTTON_EXIT),
+		em_get_button_rect(EM_BUTTON_LANGUAGE),
+		em_get_button_rect(EM_BUTTON_TUTORIALS),
+		em_get_button_rect(EM_BUTTON_SETTINGS_BACK),
 		em_get_button_rect(EM_BUTTON_LANGUAGE_ENGLISH),
 		em_get_button_rect(EM_BUTTON_LANGUAGE_SPANISH),
 		em_get_button_rect(EM_BUTTON_BACK),
@@ -320,10 +323,10 @@ static void test_physical_resize_preserves_logical_layout(void)
 		bf_get_input_buffer_bounds(),
 		bf_get_output_buffer_bounds()
 	};
-	for (size_t index = 0; index < 13; index++) {
+	for (size_t index = 0; index <= 15; index++) {
 		assert(rect_inside(geometry[index], canvas));
 	}
-	for (size_t index = 2; index <= 8; index++) {
+	for (size_t index = 2; index <= 11; index++) {
 		assert(rect_inside(geometry[index], geometry[1]));
 	}
 
@@ -346,16 +349,19 @@ static void test_physical_resize_preserves_logical_layout(void)
 			case 1: current = em_get_menu_rect(); break;
 			case 2: current = em_get_button_rect(EM_BUTTON_RESUME); break;
 			case 3: current = em_get_button_rect(EM_BUTTON_FULLSCREEN); break;
-			case 4: current = em_get_button_rect(EM_BUTTON_LANGUAGE); break;
+			case 4: current = em_get_button_rect(EM_BUTTON_SETTINGS); break;
 			case 5: current = em_get_button_rect(EM_BUTTON_EXIT); break;
-			case 6: current = em_get_button_rect(EM_BUTTON_LANGUAGE_ENGLISH); break;
-			case 7: current = em_get_button_rect(EM_BUTTON_LANGUAGE_SPANISH); break;
-			case 8: current = em_get_button_rect(EM_BUTTON_BACK); break;
-			case 9: current = sb_get_stage_btns(); break;
-			case 10: current = im_get_grid_bounds(); break;
-			case 11: current = il_get_initial_instruction_bounds(); break;
-			case 12: current = rg_get_register_box(); break;
-			case 13: current = bf_get_input_buffer_bounds(); break;
+			case 6: current = em_get_button_rect(EM_BUTTON_LANGUAGE); break;
+			case 7: current = em_get_button_rect(EM_BUTTON_TUTORIALS); break;
+			case 8: current = em_get_button_rect(EM_BUTTON_SETTINGS_BACK); break;
+			case 9: current = em_get_button_rect(EM_BUTTON_LANGUAGE_ENGLISH); break;
+			case 10: current = em_get_button_rect(EM_BUTTON_LANGUAGE_SPANISH); break;
+			case 11: current = em_get_button_rect(EM_BUTTON_BACK); break;
+			case 12: current = sb_get_stage_btns(); break;
+			case 13: current = im_get_grid_bounds(); break;
+			case 14: current = il_get_initial_instruction_bounds(); break;
+			case 15: current = rg_get_register_box(); break;
+			case 16: current = bf_get_input_buffer_bounds(); break;
 			default: current = bf_get_output_buffer_bounds(); break;
 			}
 			assert(rect_equal(current, geometry[rect_index]));

@@ -551,10 +551,13 @@ static void test_immediate_grid_geometry_on_canonical_canvas(void)
 static void test_operand_highlight_configuration(void)
 {
 	assert(!lp_are_operand_highlights_enabled());
-	lp_configure(false, false, false, false, true);
+	assert(lp_are_step_controls_enabled());
+	lp_configure(false, false, false, false, true, false);
 	assert(lp_are_operand_highlights_enabled());
-	lp_configure(false, false, false, false, false);
+	assert(!lp_are_step_controls_enabled());
+	lp_configure(false, false, false, false, false, true);
 	assert(!lp_are_operand_highlights_enabled());
+	assert(lp_are_step_controls_enabled());
 }
 
 static void test_saved_operand_states(void)
@@ -723,7 +726,7 @@ static void reset_highlight_fixture(void)
 	im_set_imm_up_avail(false);
 	cw_set_code_box_highlight(false);
 	cw_set_challenge_highlight(false);
-	lp_configure(false, false, false, false, false);
+	lp_configure(false, false, false, false, false, true);
 	ha_reset();
 	ms_init_mouse();
 }

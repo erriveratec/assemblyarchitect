@@ -502,6 +502,8 @@ static void test_typed_lookup(void)
 		"language.english", "language.spanish", "menu.escape.fullscreen",
 		"menu.escape.heading", "menu.escape.language", "menu.escape.quit",
 		"menu.escape.resume", "menu.escape.windowed", "menu.language.heading",
+		"menu.escape.settings", "menu.settings.heading",
+		"menu.settings.tutorials_on", "menu.settings.tutorials_off",
 		"message.ready", "message.click_anywhere",
 		"dialog.instruction_feedback.heading",
 		"navigation.back", "navigation.continue",

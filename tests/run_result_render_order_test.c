@@ -624,7 +624,7 @@ static void test_transactional_refresh(void)
 
 static void test_render_order(int level, int operation, bool flags_visible)
 {
-	lp_configure(false, false, false, flags_visible, true);
+	lp_configure(false, false, false, flags_visible, true, true);
 	event_count = 0;
 	stage_drawings(level, operation);
 	size_t cursor = 0;

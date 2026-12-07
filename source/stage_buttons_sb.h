@@ -44,6 +44,7 @@ SDL_Rect sb_get_sb_rect(int member);
 
 
 void sb_set_step_btns_avail(bool state);
+bool sb_are_step_btns_avail(void);
 
 void sb_draw_rst_btn(void);
 void sb_init_rst_btn(void);

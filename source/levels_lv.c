@@ -227,8 +227,19 @@ static void level_generic(void)
 	tr_render_current();
 }
 
+/* Level configs disable availability highlights and STEP/FAST controls only
+ * because a tutorial guides operand choice and introduces execution there;
+ * without tutorials, every level provides them. */
+static bool lv_is_tutorial_gated_feature_active(bool level_enabled)
+{
+	return !tr_are_tutorials_enabled() || level_enabled;
+}
+
 void lv_prepare_level_frame(int level, int operation_id)
 {
+	/* Updated before the menu return so a Tutorials toggle applies at once. */
+	sb_set_step_btns_avail(
+		lv_is_tutorial_gated_feature_active(lp_are_step_controls_enabled()));
 	if (sb_chk_rst_esc_menu_active()) {
 		oh_clear();
 		return;
@@ -243,7 +254,9 @@ void lv_prepare_level_frame(int level, int operation_id)
 	bool selection_possible = operation_id == NO_OPERATION &&
 	                          cw_check_code_sorted() &&
 	                          !context.holding_instruction && !context.playing;
-	oh_update(lp_are_operand_highlights_enabled(), selection_possible);
+	oh_update(
+		lv_is_tutorial_gated_feature_active(lp_are_operand_highlights_enabled()),
+		selection_possible);
 }
 
 static void draw_contextual_features(float animation_limit)

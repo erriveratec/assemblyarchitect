@@ -3419,6 +3419,42 @@ static void test_runtime_tutorial_state_preservation(void)
 	bool overview_active = overview->active;
 	bool welcome_active = tr_is_active("fixture_welcome");
 	assert(overview_active && !welcome_active);
+	float tutorial_highlight_progress = 0.0f;
+	assert(cw_get_challenge_highlight_progress(
+		&tutorial_highlight_progress, cw_get_challenge_highlight_limit()));
+	assert(!ir_is_code_editable());
+	tr_set_tutorials_enabled(false);
+	assert(!tr_are_tutorials_enabled());
+	assert(tr_update(&level_03_context) == NULL);
+	assert(ir_is_code_editable());
+	assert(tr_is_active("fixture_overview") == overview_active);
+	assert(!cw_get_challenge_highlight_progress(
+		&tutorial_highlight_progress, cw_get_challenge_highlight_limit()));
+	assert(!bf_get_input_buffer_highlight_progress(
+		&tutorial_highlight_progress, cw_get_challenge_highlight_limit()));
+	assert(!rg_get_register_highlight_progress(
+		&tutorial_highlight_progress, cw_get_challenge_highlight_limit()));
+	assert(!iw_get_highlight_instruction_progress(
+		&tutorial_highlight_progress));
+	tx_text_box_options_t disabled_options =
+		tr_get_text_box_options_for_testing(overview);
+	SDL_Rect disabled_box;
+	assert(tx_get_text_box_rects(&disabled_options, &disabled_box,
+	                             NULL, NULL));
+	render_current_tutorial_on_black();
+	unsigned char *disabled_pixels = capture_tutorial_area(disabled_box);
+	for (size_t pixel = 0;
+	     pixel < (size_t)disabled_box.w * (size_t)disabled_box.h; pixel++) {
+		assert(disabled_pixels[pixel * 4] == 0);
+		assert(disabled_pixels[pixel * 4 + 1] == 0);
+		assert(disabled_pixels[pixel * 4 + 2] == 0);
+	}
+	free(disabled_pixels);
+	tr_set_tutorials_enabled(true);
+	assert(tr_are_tutorials_enabled());
+	assert(tr_update(&level_03_context) == overview);
+	assert(!ir_is_code_editable());
+	assert(tr_is_active("fixture_overview") == overview_active);
 
 	const code_program_t *level_03_program = cw_get_code_program();
 	List *level_03_input = get_input_list();

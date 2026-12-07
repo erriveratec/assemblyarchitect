@@ -444,7 +444,11 @@ static void test_reset_preserves_global_preference(void)
 	sv_save_init_default();
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
-	assert(pf_save_language(preference_path, L10N_SPANISH) == PF_OK);
+	pf_preferences_t preferences = {
+		.language = L10N_SPANISH,
+		.tutorials_enabled = true
+	};
+	assert(pf_save_preferences(preference_path, &preferences) == PF_OK);
 
 	bool levels[LV_LEVEL_QUANTITY];
 	sv_load_architect(FL_PLAYER_2, levels);
@@ -465,7 +469,7 @@ static void test_reset_preserves_global_preference(void)
 	assert(saved_language == L10N_SPANISH);
 	FILE *preference = fopen(preference_path, "rb");
 	assert(preference != NULL);
-	char contents[32];
+	char contents[64];
 	size_t count = fread(contents, 1, sizeof(contents), preference);
 	assert(!ferror(preference));
 	assert(fclose(preference) == 0);

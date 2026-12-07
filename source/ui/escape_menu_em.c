@@ -12,6 +12,7 @@
 #include "sdl_config.h"
 #include "localization_l10n.h"
 #include "storage/preferences_pf.h"
+#include "tutorial_tr.h"
 
 enum {
 	ESC_MENU_BOX_W = 420,
@@ -19,9 +20,7 @@ enum {
 	ESC_MENU_BUTTON_H = 60,
 	ESC_MENU_BUTTON_SPACE = 12,
 	ESC_MENU_CONTENT_MARGIN = 18,
-	ESC_MENU_MAX_BUTTONS = 4,
-	ESC_MENU_MAIN_BUTTONS = 4,
-	ESC_MENU_LANGUAGE_BUTTONS = 3
+	ESC_MENU_MAX_BUTTONS = 4
 };
 
 typedef struct em_assets_t {
@@ -32,23 +31,82 @@ typedef struct em_assets_t {
 typedef struct em_state_t {
 	em_assets_t assets;
 	EscapeMenuView view;
-	const char *language_preference_path;
+	const char *preference_path;
 	bool visible;
 	bool initialized;
 } em_state_t;
 
+typedef struct em_view_descriptor_t {
+	EscapeMenuView view;
+	l10n_key_t heading_key;
+	const EscapeMenuButton *buttons;
+	size_t button_count;
+} em_view_descriptor_t;
+
+typedef struct em_snapshot_t {
+	l10n_language_t language;
+	bool fullscreen;
+	bool tutorials_enabled;
+} em_snapshot_t;
+
+static const EscapeMenuButton em_main_buttons[] = {
+	EM_BUTTON_RESUME, EM_BUTTON_FULLSCREEN, EM_BUTTON_SETTINGS, EM_BUTTON_EXIT
+};
+static const EscapeMenuButton em_settings_buttons[] = {
+	EM_BUTTON_LANGUAGE, EM_BUTTON_TUTORIALS, EM_BUTTON_SETTINGS_BACK
+};
+static const EscapeMenuButton em_language_buttons[] = {
+	EM_BUTTON_LANGUAGE_ENGLISH, EM_BUTTON_LANGUAGE_SPANISH, EM_BUTTON_BACK
+};
+
+static const em_view_descriptor_t em_views[] = {
+	{
+		.view = ESC_MENU_VIEW_MAIN,
+		.heading_key = L10N_KEY_MENU_ESCAPE_HEADING,
+		.buttons = em_main_buttons,
+		.button_count = sizeof(em_main_buttons) / sizeof(em_main_buttons[0])
+	},
+	{
+		.view = ESC_MENU_VIEW_SETTINGS,
+		.heading_key = L10N_KEY_MENU_SETTINGS_HEADING,
+		.buttons = em_settings_buttons,
+		.button_count = sizeof(em_settings_buttons) /
+		                sizeof(em_settings_buttons[0])
+	},
+	{
+		.view = ESC_MENU_VIEW_LANGUAGE,
+		.heading_key = L10N_KEY_MENU_LANGUAGE_HEADING,
+		.buttons = em_language_buttons,
+		.button_count = sizeof(em_language_buttons) /
+		                sizeof(em_language_buttons[0])
+	}
+};
+
+_Static_assert(sizeof(em_main_buttons) / sizeof(em_main_buttons[0]) ==
+	               ESC_MENU_MAX_BUTTONS,
+               "main escape menu exceeds its button capacity");
+_Static_assert(sizeof(em_settings_buttons) / sizeof(em_settings_buttons[0]) <=
+	               ESC_MENU_MAX_BUTTONS,
+               "settings menu exceeds its button capacity");
+_Static_assert(sizeof(em_language_buttons) / sizeof(em_language_buttons[0]) <=
+	               ESC_MENU_MAX_BUTTONS,
+               "language menu exceeds its button capacity");
+
 static em_state_t g_escape_menu_state;
+
+static const em_view_descriptor_t *em_get_view_descriptor(EscapeMenuView view)
+{
+	for (size_t index = 0;
+	     index < sizeof(em_views) / sizeof(em_views[0]); index++) {
+		if (em_views[index].view == view) return &em_views[index];
+	}
+	return NULL;
+}
 
 static size_t em_button_count(EscapeMenuView view)
 {
-	switch (view) {
-	case ESC_MENU_VIEW_MAIN:
-		return ESC_MENU_MAIN_BUTTONS;
-	case ESC_MENU_VIEW_LANGUAGE:
-		return ESC_MENU_LANGUAGE_BUTTONS;
-	default:
-		return 0;
-	}
+	const em_view_descriptor_t *descriptor = em_get_view_descriptor(view);
+	return descriptor != NULL ? descriptor->button_count : 0;
 }
 
 static int em_button_group_height(EscapeMenuView view)
@@ -63,8 +121,9 @@ static int em_button_group_height(EscapeMenuView view)
 
 SDL_Rect em_get_menu_rect(void)
 {
-	/* Keep 18 logical pixels above and below the main-view group. */
-	int content_height = em_button_group_height(ESC_MENU_VIEW_MAIN) +
+	/* Keep the existing frame height, based on the largest view. */
+	int content_height = ESC_MENU_MAX_BUTTONS * ESC_MENU_BUTTON_H +
+	                     (ESC_MENU_MAX_BUTTONS - 1) * ESC_MENU_BUTTON_SPACE +
 	                     2 * ESC_MENU_CONTENT_MARGIN;
 	int outer_height = 0;
 	if (!dw_get_iface_outer_height_for_content(content_height, &outer_height)) {
@@ -117,48 +176,45 @@ static bool em_lookup_text(l10n_language_t language, l10n_key_t key,
 	return true;
 }
 
-static l10n_key_t em_heading_key(EscapeMenuView view)
+static em_snapshot_t em_current_snapshot(void)
 {
-	switch (view) {
-	case ESC_MENU_VIEW_MAIN:
-		return L10N_KEY_MENU_ESCAPE_HEADING;
-	case ESC_MENU_VIEW_LANGUAGE:
-		return L10N_KEY_MENU_LANGUAGE_HEADING;
+	return (em_snapshot_t){
+		.language = l10n_current_language(),
+		.fullscreen = sdl_is_fullscreen(),
+		.tutorials_enabled = tr_are_tutorials_enabled()
+	};
+}
+
+static l10n_key_t em_button_key(EscapeMenuButton button,
+	                            const em_snapshot_t *snapshot)
+{
+	if (snapshot == NULL) return L10N_KEY_COUNT;
+	switch (button) {
+	case EM_BUTTON_RESUME:
+		return L10N_KEY_MENU_ESCAPE_RESUME;
+	case EM_BUTTON_FULLSCREEN:
+		return snapshot->fullscreen ? L10N_KEY_MENU_ESCAPE_WINDOWED :
+			L10N_KEY_MENU_ESCAPE_FULLSCREEN;
+	case EM_BUTTON_SETTINGS:
+		return L10N_KEY_MENU_ESCAPE_SETTINGS;
+	case EM_BUTTON_EXIT:
+		return L10N_KEY_MENU_ESCAPE_QUIT;
+	case EM_BUTTON_LANGUAGE:
+		return L10N_KEY_MENU_ESCAPE_LANGUAGE;
+	case EM_BUTTON_TUTORIALS:
+		return snapshot->tutorials_enabled ?
+			L10N_KEY_MENU_SETTINGS_TUTORIALS_ON :
+			L10N_KEY_MENU_SETTINGS_TUTORIALS_OFF;
+	case EM_BUTTON_SETTINGS_BACK:
+	case EM_BUTTON_BACK:
+		return L10N_KEY_NAVIGATION_BACK;
+	case EM_BUTTON_LANGUAGE_ENGLISH:
+		return L10N_KEY_LANGUAGE_ENGLISH;
+	case EM_BUTTON_LANGUAGE_SPANISH:
+		return L10N_KEY_LANGUAGE_SPANISH;
 	default:
 		return L10N_KEY_COUNT;
 	}
-}
-
-static l10n_key_t em_button_key(EscapeMenuView view, size_t index)
-{
-	if (view == ESC_MENU_VIEW_MAIN) {
-		switch (index) {
-		case 0:
-			return L10N_KEY_MENU_ESCAPE_RESUME;
-		case 1:
-			return sdl_is_fullscreen() ?
-				L10N_KEY_MENU_ESCAPE_WINDOWED : L10N_KEY_MENU_ESCAPE_FULLSCREEN;
-		case 2:
-			return L10N_KEY_MENU_ESCAPE_LANGUAGE;
-		case 3:
-			return L10N_KEY_MENU_ESCAPE_QUIT;
-		default:
-			return L10N_KEY_COUNT;
-		}
-	}
-	if (view == ESC_MENU_VIEW_LANGUAGE) {
-		switch (index) {
-		case 0:
-			return L10N_KEY_LANGUAGE_ENGLISH;
-		case 1:
-			return L10N_KEY_LANGUAGE_SPANISH;
-		case 2:
-			return L10N_KEY_NAVIGATION_BACK;
-		default:
-			return L10N_KEY_COUNT;
-		}
-	}
-	return L10N_KEY_COUNT;
 }
 
 static bool em_create_button(iface_btn_t **button, SDL_Rect rect,
@@ -197,14 +253,17 @@ static void em_destroy_assets(em_assets_t *assets)
 	memset(assets, 0, sizeof(*assets));
 }
 
-static bool em_build_assets(EscapeMenuView view, l10n_language_t language,
+static bool em_build_assets(EscapeMenuView view,
+	                        const em_snapshot_t *snapshot,
 	                        em_assets_t *assets)
 {
+	const em_view_descriptor_t *descriptor = em_get_view_descriptor(view);
 	size_t count = em_button_count(view);
-	l10n_key_t heading_key = em_heading_key(view);
+	l10n_key_t heading_key = descriptor != NULL ?
+		descriptor->heading_key : L10N_KEY_COUNT;
 	const char *heading = NULL;
-	if (count == 0 || heading_key == L10N_KEY_COUNT ||
-	    !em_lookup_text(language, heading_key, &heading)) {
+	if (snapshot == NULL || count == 0 || heading_key == L10N_KEY_COUNT ||
+	    !em_lookup_text(snapshot->language, heading_key, &heading)) {
 		return false;
 	}
 
@@ -215,10 +274,11 @@ static bool em_build_assets(EscapeMenuView view, l10n_language_t language,
 	}
 
 	for (size_t index = 0; index < count; index++) {
-		l10n_key_t key = em_button_key(view, index);
+		EscapeMenuButton button_id = descriptor->buttons[index];
+		l10n_key_t key = em_button_key(button_id, snapshot);
 		const char *text = NULL;
 		if (key == L10N_KEY_COUNT ||
-		    !em_lookup_text(language, key, &text)) {
+		    !em_lookup_text(snapshot->language, key, &text)) {
 			return false;
 		}
 
@@ -228,9 +288,10 @@ static bool em_build_assets(EscapeMenuView view, l10n_language_t language,
 			previous = g_escape_menu_state.assets.buttons[index];
 		}
 		bool enabled = previous != NULL ? previous->enabled : true;
-		if (view == ESC_MENU_VIEW_LANGUAGE && index < 2) {
-			enabled = (index == 0 && language != L10N_ENGLISH) ||
-			          (index == 1 && language != L10N_SPANISH);
+		if (button_id == EM_BUTTON_LANGUAGE_ENGLISH) {
+			enabled = snapshot->language != L10N_ENGLISH;
+		} else if (button_id == EM_BUTTON_LANGUAGE_SPANISH) {
+			enabled = snapshot->language != L10N_SPANISH;
 		}
 		SDL_Rect rect = previous != NULL ? previous->r :
 			em_button_rect(view, index);
@@ -263,12 +324,39 @@ static bool em_change_view(EscapeMenuView view)
 	}
 
 	em_assets_t assets = {0};
-	if (!em_build_assets(view, l10n_current_language(), &assets)) {
+	em_snapshot_t snapshot = em_current_snapshot();
+	if (!em_build_assets(view, &snapshot, &assets)) {
 		em_destroy_assets(&assets);
 		return false;
 	}
 	em_commit_assets(view, &assets);
 	return true;
+}
+
+static void em_persist_preferences(void)
+{
+	const char *preference_path = g_escape_menu_state.preference_path;
+	if (preference_path == NULL) return;
+
+	char recovered_path[512];
+	if (*preference_path == '\0') {
+		if (!ax_get_user_data_path(recovered_path, sizeof(recovered_path),
+		                           PF_PREFERENCE_FILENAME)) {
+			SDL_Log("Preference changed, but the writable preference path could not be resolved");
+			return;
+		}
+		preference_path = recovered_path;
+	}
+
+	pf_preferences_t preferences = {
+		.language = l10n_current_language(),
+		.tutorials_enabled = tr_are_tutorials_enabled()
+	};
+	pf_status_t status = pf_save_preferences(preference_path, &preferences);
+	if (status != PF_OK) {
+		SDL_Log("Preference changed, but preferences could not be saved (%s)",
+		        pf_status_name(status));
+	}
 }
 
 static bool em_apply_language(l10n_language_t language)
@@ -299,7 +387,9 @@ static bool em_apply_language(l10n_language_t language)
 	}
 
 	em_assets_t assets = {0};
-	if (!em_build_assets(ESC_MENU_VIEW_LANGUAGE, language, &assets)) {
+	em_snapshot_t snapshot = em_current_snapshot();
+	snapshot.language = language;
+	if (!em_build_assets(ESC_MENU_VIEW_LANGUAGE, &snapshot, &assets)) {
 		em_destroy_assets(&assets);
 		return false;
 	}
@@ -312,45 +402,74 @@ static bool em_apply_language(l10n_language_t language)
 		return false;
 	}
 	em_commit_assets(ESC_MENU_VIEW_LANGUAGE, &assets);
-	const char *preference_path = g_escape_menu_state.language_preference_path;
-	char recovered_path[512];
-	if (preference_path != NULL && *preference_path == '\0') {
-		if (!ax_get_user_data_path(recovered_path, sizeof(recovered_path),
-		                           PF_PREFERENCE_FILENAME)) {
-			SDL_Log("Language changed to '%s', but the writable preference path could not be resolved",
-			        l10n_language_code(language));
-			return true;
-		}
-		preference_path = recovered_path;
-	}
-	pf_status_t preference_status = pf_save_language(preference_path, language);
-	if (preference_status != PF_OK) {
-		SDL_Log("Language changed to '%s', but its preference could not be saved (%s)",
-		        l10n_language_code(language),
-		        pf_status_name(preference_status));
-	}
+	em_persist_preferences();
 	return true;
+}
+
+static bool em_apply_tutorial_setting(void)
+{
+	if (!g_escape_menu_state.initialized ||
+	    g_escape_menu_state.view != ESC_MENU_VIEW_SETTINGS) {
+		return false;
+	}
+
+	bool enabled = !tr_are_tutorials_enabled();
+	em_snapshot_t snapshot = em_current_snapshot();
+	snapshot.tutorials_enabled = enabled;
+	em_assets_t assets = {0};
+	if (!em_build_assets(ESC_MENU_VIEW_SETTINGS, &snapshot, &assets)) {
+		SDL_Log("Could not stage escape menu tutorial setting");
+		em_destroy_assets(&assets);
+		return false;
+	}
+
+	tr_set_tutorials_enabled(enabled);
+	em_commit_assets(ESC_MENU_VIEW_SETTINGS, &assets);
+	em_persist_preferences();
+	return true;
+}
+
+static bool em_get_button_location(EscapeMenuButton button,
+	                               EscapeMenuView *view, size_t *index)
+{
+	if (view == NULL || index == NULL) return false;
+	for (size_t descriptor_index = 0;
+	     descriptor_index < sizeof(em_views) / sizeof(em_views[0]);
+	     descriptor_index++) {
+		const em_view_descriptor_t *descriptor = &em_views[descriptor_index];
+		for (size_t button_index = 0;
+		     button_index < descriptor->button_count; button_index++) {
+			if (descriptor->buttons[button_index] == button) {
+				*view = descriptor->view;
+				*index = button_index;
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 SDL_Rect em_get_button_rect(EscapeMenuButton button)
 {
-	switch (button) {
-	case EM_BUTTON_RESUME:
-		return em_button_rect(ESC_MENU_VIEW_MAIN, 0);
-	case EM_BUTTON_FULLSCREEN:
-		return em_button_rect(ESC_MENU_VIEW_MAIN, 1);
-	case EM_BUTTON_LANGUAGE:
-		return em_button_rect(ESC_MENU_VIEW_MAIN, 2);
-	case EM_BUTTON_EXIT:
-		return em_button_rect(ESC_MENU_VIEW_MAIN, 3);
-	case EM_BUTTON_LANGUAGE_ENGLISH:
-		return em_button_rect(ESC_MENU_VIEW_LANGUAGE, 0);
-	case EM_BUTTON_LANGUAGE_SPANISH:
-		return em_button_rect(ESC_MENU_VIEW_LANGUAGE, 1);
-	case EM_BUTTON_BACK:
-		return em_button_rect(ESC_MENU_VIEW_LANGUAGE, 2);
+	EscapeMenuView view;
+	size_t index;
+	return em_get_button_location(button, &view, &index) ?
+		em_button_rect(view, index) : (SDL_Rect){0};
+}
+
+static bool em_parent_view(EscapeMenuView view, EscapeMenuView *parent)
+{
+	if (parent == NULL) return false;
+	switch (view) {
+	case ESC_MENU_VIEW_LANGUAGE:
+		*parent = ESC_MENU_VIEW_SETTINGS;
+		return true;
+	case ESC_MENU_VIEW_SETTINGS:
+		*parent = ESC_MENU_VIEW_MAIN;
+		return true;
+	case ESC_MENU_VIEW_MAIN:
 	default:
-		return (SDL_Rect){0};
+		return false;
 	}
 }
 
@@ -360,10 +479,10 @@ void em_toggle_escape_menu(void)
 		SDL_Log("Cannot toggle escape menu before initialization");
 		return;
 	}
-	if (g_escape_menu_state.visible &&
-	    g_escape_menu_state.view == ESC_MENU_VIEW_LANGUAGE) {
-		if (!em_change_view(ESC_MENU_VIEW_MAIN)) {
-			SDL_Log("Could not return to the main escape menu");
+	EscapeMenuView parent;
+	if (em_parent_view(g_escape_menu_state.view, &parent)) {
+		if (!em_change_view(parent)) {
+			SDL_Log("Could not return to the parent escape menu view");
 			return;
 		}
 		if (g_sfx_iface_back_cancel) {
@@ -404,17 +523,18 @@ bool em_owns_frame_input(bool was_active, bool is_active)
 	return was_active || is_active;
 }
 
-bool em_init_escape_menu(const char *language_preference_path)
+bool em_init_escape_menu(const char *preference_path)
 {
 	EscapeMenuView view = g_escape_menu_state.initialized ?
 		g_escape_menu_state.view : ESC_MENU_VIEW_MAIN;
 	em_assets_t assets = {0};
-	if (!em_build_assets(view, l10n_current_language(), &assets)) {
+	em_snapshot_t snapshot = em_current_snapshot();
+	if (!em_build_assets(view, &snapshot, &assets)) {
 		em_destroy_assets(&assets);
 		return false;
 	}
 	em_commit_assets(view, &assets);
-	g_escape_menu_state.language_preference_path = language_preference_path;
+	g_escape_menu_state.preference_path = preference_path;
 	return true;
 }
 
@@ -425,8 +545,8 @@ bool em_refresh_escape_menu_text(void)
 	}
 
 	em_assets_t assets = {0};
-	if (!em_build_assets(g_escape_menu_state.view, l10n_current_language(),
-	                     &assets)) {
+	em_snapshot_t snapshot = em_current_snapshot();
+	if (!em_build_assets(g_escape_menu_state.view, &snapshot, &assets)) {
 		em_destroy_assets(&assets);
 		return false;
 	}
@@ -459,11 +579,25 @@ int em_update_escape_menu(bool show_menu)
 		return ESC_MENU_NONE;
 	}
 
-	if (g_escape_menu_state.view == ESC_MENU_VIEW_MAIN) {
-		if (bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[0], NULL)) {
+	const em_view_descriptor_t *descriptor =
+		em_get_view_descriptor(g_escape_menu_state.view);
+	if (descriptor == NULL) return ESC_MENU_NONE;
+
+	for (size_t index = 0; index < descriptor->button_count; index++) {
+		EscapeMenuButton button = descriptor->buttons[index];
+		Mix_Chunk *sound = button == EM_BUTTON_RESUME ? NULL :
+			(button == EM_BUTTON_BACK || button == EM_BUTTON_SETTINGS_BACK) ?
+			g_sfx_iface_back_cancel : g_sfx_select;
+		if (!bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[index],
+		                          sound)) {
+			continue;
+		}
+
+		switch (button) {
+		case EM_BUTTON_RESUME:
 			em_toggle_escape_menu();
-		} else if (bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[1],
-		                               g_sfx_select)) {
+			break;
+		case EM_BUTTON_FULLSCREEN: {
 			bool was_fullscreen = sdl_is_fullscreen();
 			int toggle_result = toggle_fullscreen();
 			if ((toggle_result == 0 ||
@@ -471,29 +605,43 @@ int em_update_escape_menu(bool show_menu)
 			    !em_refresh_escape_menu_text()) {
 				SDL_Log("Could not refresh escape menu text after display-mode change");
 			}
-		} else if (bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[2],
-		                               g_sfx_select)) {
+			break;
+		}
+		case EM_BUTTON_SETTINGS:
+			if (!em_change_view(ESC_MENU_VIEW_SETTINGS)) {
+				SDL_Log("Could not open the escape menu settings");
+			}
+			break;
+		case EM_BUTTON_EXIT:
+			return ESC_MENU_EXIT;
+		case EM_BUTTON_LANGUAGE:
 			if (!em_change_view(ESC_MENU_VIEW_LANGUAGE)) {
 				SDL_Log("Could not open the escape menu language selector");
 			}
-		} else if (bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[3],
-		                               g_sfx_select)) {
-			return ESC_MENU_EXIT;
+			break;
+		case EM_BUTTON_TUTORIALS:
+			(void)em_apply_tutorial_setting();
+			break;
+		case EM_BUTTON_SETTINGS_BACK:
+			if (!em_change_view(ESC_MENU_VIEW_MAIN)) {
+				SDL_Log("Could not return to the main escape menu");
+			}
+			break;
+		case EM_BUTTON_LANGUAGE_ENGLISH:
+			(void)em_apply_language(L10N_ENGLISH);
+			break;
+		case EM_BUTTON_LANGUAGE_SPANISH:
+			(void)em_apply_language(L10N_SPANISH);
+			break;
+		case EM_BUTTON_BACK:
+			if (!em_change_view(ESC_MENU_VIEW_SETTINGS)) {
+				SDL_Log("Could not return to escape menu settings");
+			}
+			break;
+		default:
+			break;
 		}
 		return ESC_MENU_NONE;
-	}
-
-	if (bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[0],
-	                         g_sfx_select)) {
-		(void)em_apply_language(L10N_ENGLISH);
-	} else if (bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[1],
-	                                g_sfx_select)) {
-		(void)em_apply_language(L10N_SPANISH);
-	} else if (bt_chk_rel_iface_btn(g_escape_menu_state.assets.buttons[2],
-	                                g_sfx_iface_back_cancel)) {
-		if (!em_change_view(ESC_MENU_VIEW_MAIN)) {
-			SDL_Log("Could not return to the main escape menu");
-		}
 	}
 	return ESC_MENU_NONE;
 }

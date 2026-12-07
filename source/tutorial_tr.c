@@ -28,10 +28,12 @@
 static tutorial_step_t        g_steps[TUTORIAL_MAX_STEPS];
 static int                    g_step_count;
 static const tutorial_step_t *g_current_step = NULL;
+static bool                   g_tutorials_enabled = true;
 
 static tutorial_step_t *find_step(const char *name);
 static bool tr_refresh_step_text(tutorial_step_t *step);
 static int get_header(tutorial_header_t header);
+static void tr_reset_presentation(void);
 
 _Static_assert((int)TUTORIAL_HEADER_NONE == (int)TX_NONE,
                "tutorial and shared no-header IDs must match");
@@ -158,22 +160,46 @@ static void tr_process_state_dismissals(const cs_context_t *context)
 	}
 }
 
+static void tr_reset_presentation(void)
+{
+	cw_set_challenge_highlight(false);
+	cw_set_code_box_highlight(false);
+	bf_set_buffer_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false, false);
+	rg_set_register_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
+	im_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
+	sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, STEP, false);
+	sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, FAST, false);
+	rg_set_zero_flag_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
+	iw_set_highlight_instructions(0);
+}
+
+void tr_set_tutorials_enabled(bool enabled)
+{
+	g_tutorials_enabled = enabled;
+	if (!enabled) {
+		tr_reset_presentation();
+		g_current_step = NULL;
+		ir_restore_base_rules();
+	}
+}
+
+bool tr_are_tutorials_enabled(void)
+{
+	return g_tutorials_enabled;
+}
+
 /* Updates the first matching tutorial step and applies its interaction effects. */
 const tutorial_step_t *tr_update(const cs_context_t *context)
 {
 	ir_restore_base_rules();
 
+	if (!g_tutorials_enabled) {
+		tr_reset_presentation();
+		g_current_step = NULL;
+		return NULL;
+	}
 	if (context == NULL) {
-		cw_set_challenge_highlight(false);
-		cw_set_code_box_highlight(false);
-		bf_set_buffer_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL,
-		                               false, false);
-		rg_set_register_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-		im_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-		sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, STEP, false);
-		sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, FAST, false);
-		rg_set_zero_flag_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-		iw_set_highlight_instructions(0);
+		tr_reset_presentation();
 		g_current_step = NULL;
 		return NULL;
 	}
@@ -181,16 +207,7 @@ const tutorial_step_t *tr_update(const cs_context_t *context)
 	const tutorial_step_t *step = tr_get_matching_step(context);
 
 	if (step == NULL) {
-		cw_set_challenge_highlight(false);
-		cw_set_code_box_highlight(false);
-		bf_set_buffer_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL,
-		                               false, false);
-		rg_set_register_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-		im_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-		sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, STEP, false);
-		sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, FAST, false);
-		rg_set_zero_flag_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-		iw_set_highlight_instructions(0);
+		tr_reset_presentation();
 		g_current_step = NULL;
 		return NULL;
 	}
@@ -233,7 +250,7 @@ const tutorial_step_t *tr_update(const cs_context_t *context)
 
 void tr_render_current(void)
 {
-	if (g_current_step != NULL) {
+	if (g_tutorials_enabled && g_current_step != NULL) {
 		tr_render_step(g_current_step->name);
 	}
 }
@@ -649,15 +666,7 @@ static tutorial_step_t *find_step(const char *name)
 
 void tr_clear(void)
 {
-	cw_set_challenge_highlight(false);
-	cw_set_code_box_highlight(false);
-	bf_set_buffer_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false, false);
-	rg_set_register_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-	im_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-	sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, STEP, false);
-	sb_set_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, FAST, false);
-	rg_set_zero_flag_highlight_source(UI_HIGHLIGHT_SOURCE_TUTORIAL, false);
-	iw_set_highlight_instructions(0);
+	tr_reset_presentation();
 	tr_destroy_steps(g_steps, g_step_count);
 
 	memset(g_steps, 0, sizeof(g_steps));

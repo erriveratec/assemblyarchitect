@@ -28,7 +28,7 @@ static int get_hidden_stage_buttons_y(void)
 	return dm_get_logical_height() + 150;
 }
 
-bool g_step_btns_avail = true;
+static bool g_step_btns_avail = true;
 static bool g_stage_buttons_visible = false;
 static unsigned int g_step_highlight_sources;
 static unsigned int g_fast_highlight_sources;
@@ -195,6 +195,11 @@ static SDL_Rect get_return_button_box(void)
 void sb_set_step_btns_avail(bool state)
 {
 	g_step_btns_avail = state;
+}
+
+bool sb_are_step_btns_avail(void)
+{
+	return g_step_btns_avail;
 }
 
 /* Function: sb_get_sb_rect

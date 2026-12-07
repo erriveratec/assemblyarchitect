@@ -25,6 +25,7 @@
 #include "stage_buttons_sb.h"
 #include "stages.h"
 #include "storage/preferences_pf.h"
+#include "tutorial_tr.h"
 #include "storage/save_sv.h"
 #include "test_production_font.h"
 #include "ui/button_bt.h"
@@ -60,6 +61,8 @@ static bool missing_save_at_level_text_init;
 static unsigned int level_text_init_calls;
 static l10n_language_t expected_start_language;
 static uint64_t expected_start_revision;
+static bool expected_start_tutorials_enabled = true;
+static bool startup_preference_expected_missing;
 static void (*startup_action)(void);
 static file_snapshot_t startup_preference;
 static struct stat startup_preference_stat;
@@ -74,13 +77,13 @@ static void test_log(void *context, int category, SDL_LogPriority priority,
                      const char *message)
 {
 	(void)context;
-	if (strstr(message, "Could not resolve the writable language preference path")) {
+	if (strstr(message, "Could not resolve the writable preferences path")) {
 		startup_path_logs++;
 	}
 	if (strstr(message, "writable preference path could not be resolved")) {
 		retry_path_logs++;
 	}
-	if (strstr(message, "preference could not be saved")) {
+	if (strstr(message, "preferences could not be saved")) {
 		save_failure_logs++;
 	}
 	original_log(original_log_context, category, priority, message);
@@ -204,10 +207,15 @@ static bool test_after_initial_menu(void)
 	assert(strcmp(first_menu_text, heading) == 0);
 	assert(l10n_current_language() == expected_start_language);
 	assert(l10n_revision() == expected_start_revision);
-	struct stat current_preference_stat;
-	assert(stat(preference_path, &current_preference_stat) == 0);
-	assert(current_preference_stat.st_ino == startup_preference_stat.st_ino);
-	assert_file_unchanged(preference_path, &startup_preference);
+	assert(tr_are_tutorials_enabled() == expected_start_tutorials_enabled);
+	if (startup_preference_expected_missing) {
+		assert(access(preference_path, F_OK) != 0);
+	} else {
+		struct stat current_preference_stat;
+		assert(stat(preference_path, &current_preference_stat) == 0);
+		assert(current_preference_stat.st_ino == startup_preference_stat.st_ino);
+		assert_file_unchanged(preference_path, &startup_preference);
+	}
 	if (startup_action != NULL) startup_action();
 	return false;
 }
@@ -325,6 +333,9 @@ static void select_language(l10n_language_t language)
 {
 	if (!em_get_escape_state()) em_toggle_escape_menu();
 	if (em_get_menu_view() == ESC_MENU_VIEW_MAIN) {
+		click_menu(EM_BUTTON_SETTINGS);
+	}
+	if (em_get_menu_view() == ESC_MENU_VIEW_SETTINGS) {
 		click_menu(EM_BUTTON_LANGUAGE);
 	}
 	assert(em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE);
@@ -336,6 +347,10 @@ static void close_menu(void)
 {
 	if (em_get_escape_state() &&
 	    em_get_menu_view() == ESC_MENU_VIEW_LANGUAGE) {
+		assert(em_handle_escape_key());
+	}
+	if (em_get_escape_state() &&
+	    em_get_menu_view() == ESC_MENU_VIEW_SETTINGS) {
 		assert(em_handle_escape_key());
 	}
 	if (em_get_escape_state()) assert(em_handle_escape_key());
@@ -372,8 +387,10 @@ static void run_startup(l10n_language_t language, uint64_t revision,
 	startup_path_logs = 0;
 	retry_path_logs = 0;
 	save_failure_logs = 0;
-	snapshot_file(preference_path, &startup_preference);
-	assert(stat(preference_path, &startup_preference_stat) == 0);
+	if (!startup_preference_expected_missing) {
+		snapshot_file(preference_path, &startup_preference);
+		assert(stat(preference_path, &startup_preference_stat) == 0);
+	}
 	assert(integration_application_main(0, NULL) == FAIL);
 	assert(l10n_revision() == 0);
 	assert(!g_escape_menu_state.initialized);
@@ -502,6 +519,8 @@ static void test_explicit_persistence_opt_out(void)
 
 static void test_startup_cycles(void)
 {
+	expected_start_tutorials_enabled = true;
+	startup_preference_expected_missing = false;
 	write_preference("language = es\n");
 	run_startup(L10N_SPANISH, 2, check_missing_save_and_select_english);
 	run_startup(L10N_ENGLISH, 1, select_spanish_before_restart);
@@ -534,6 +553,20 @@ static void test_startup_cycles(void)
 	assert_preference("language = es\n");
 	spanish_unavailable = false;
 
+	write_preference("language = es\ntutorials = disabled\n");
+	expected_start_tutorials_enabled = false;
+	run_startup(L10N_SPANISH, 2, NULL);
+	assert_preference("language = es\ntutorials = disabled\n");
+	expected_start_tutorials_enabled = true;
+
+	assert(remove(preference_path) == 0);
+	startup_preference_expected_missing = true;
+	run_startup(L10N_ENGLISH, 1, NULL);
+	assert(access(preference_path, F_OK) != 0);
+	startup_preference_expected_missing = false;
+	write_preference("language = en\n");
+
+	write_preference("language = es\n");
 	resolution_fails = true;
 	run_startup(L10N_ENGLISH, 1, check_recovery_and_failed_replace);
 	test_explicit_persistence_opt_out();

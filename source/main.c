@@ -28,12 +28,13 @@
 #include "media/audio_au.h"
 #include "localization_l10n.h"
 #include "level_text_lt.h"
+#include "tutorial_tr.h"
 
 #define BG_COLOR_BLACK 0x000000FF
 #define BG_COLOR_RED 0xFF0000FF
 #define BG_COLOR_GREEN 0x00FF00FF
 
-static bool initialize_game_assets(const char *language_preference_path);
+static bool initialize_game_assets(const char *preference_path);
 
 /* Function: initialize_game_assets
  * ----------------------------------------------------------------------------
@@ -45,9 +46,9 @@ static bool initialize_game_assets(const char *language_preference_path);
  * Return:
  *	LV_STUDIO_SCREEN
  */
-static bool initialize_game_assets(const char *language_preference_path)
+static bool initialize_game_assets(const char *preference_path)
 {
-	if (!em_init_escape_menu(language_preference_path)) {
+	if (!em_init_escape_menu(preference_path)) {
 		return false;
 	}
 	if (!rm_init_rst_menu()) {
@@ -87,12 +88,12 @@ int main(int argc, char *args[])
 		printf("SDL could not be initialized");
 		return FAIL;
 	}
-	char language_preference_path[512] = {0};
-	const char *preference_path = language_preference_path;
-	if (!ax_get_user_data_path(language_preference_path,
-	                           sizeof(language_preference_path),
+	char preference_path_buffer[512] = {0};
+	const char *preference_path = preference_path_buffer;
+	if (!ax_get_user_data_path(preference_path_buffer,
+	                           sizeof(preference_path_buffer),
 	                           PF_PREFERENCE_FILENAME)) {
-		SDL_Log("Could not resolve the writable language preference path");
+		SDL_Log("Could not resolve the writable preferences path");
 	}
 	char english_path[512], spanish_path[512];
 	ax_get_resource_path(english_path, sizeof(english_path), "data/locales/en.cfg");
@@ -101,22 +102,24 @@ int main(int argc, char *args[])
 		close_sdl();
 		return FAIL;
 	}
+	pf_preferences_t preferences;
+	pf_default_preferences(&preferences);
 	if (*preference_path != '\0') {
-		l10n_language_t preferred_language;
 		pf_status_t preference_status =
-			pf_load_language(preference_path, &preferred_language);
+			pf_load_preferences(preference_path, &preferences);
 		if (preference_status == PF_OK) {
 			l10n_status_t language_status =
-				l10n_set_language(preferred_language);
+				l10n_set_language(preferences.language);
 			if (language_status != L10N_OK) {
 				SDL_Log("Stored language '%s' is unavailable; using English",
-				        l10n_language_code(preferred_language));
+				        l10n_language_code(preferences.language));
 			}
 		} else if (preference_status != PF_MISSING) {
-			SDL_Log("Language preference could not be loaded (%s); using English",
+			SDL_Log("Preferences could not be loaded (%s); using defaults",
 			        pf_status_name(preference_status));
 		}
 	}
+	tr_set_tutorials_enabled(preferences.tutorials_enabled);
 	if (LV_SECTOR_2_START != LT_IMPLEMENTED_LEVEL_COUNT) {
 		fprintf(stderr, "Level-text coverage does not match implemented sectors\n");
 		l10n_shutdown();
