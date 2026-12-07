@@ -257,7 +257,7 @@ static void test_allocation_failure_cleanup(void)
 	remove_fixture_root(root);
 }
 
-static void test_production_text_contract_regressions(void)
+static void test_level_text_contract_mutations(void)
 {
 	char *root = mutated_root("Move the value", "Route the value");
 	replace_level_text(root, 0, "Mueve el valor", "Dirige el valor");
@@ -292,7 +292,7 @@ int main(void)
 {
 	assert(lt_validate_files("data/levels", stderr));
 	assert_content_contract("data/levels");
-	test_production_text_contract_regressions();
+	test_level_text_contract_mutations();
 	char *root = create_parser_fixture_root();
 	assert(lt_init(root));
 	lt_level_text_t text = {0};
@@ -303,6 +303,6 @@ int main(void)
 	test_parser_rejections();
 	test_multiline_and_repository_lifecycle();
 	test_allocation_failure_cleanup();
-	puts("level-local text parser and migration tests passed");
+	puts("level-local text parser tests passed");
 	return 0;
 }

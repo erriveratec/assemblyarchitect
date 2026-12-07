@@ -2223,13 +2223,10 @@ static void test_tutorial_mutation_regressions(void)
 	assert(validate_tutorial_root(root, stderr));
 	free(valid);
 	remove_tutorial_fixture_root(root);
-	test_tutorial_validator_boundaries();
 }
 
 static void test_tutorial_production_layout(void)
 {
-	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
-	       L10N_OK);
 	tx_init_global_msgs();
 	for (l10n_language_t language = L10N_ENGLISH;
 	     language <= L10N_SPANISH; language++) {
@@ -2244,7 +2241,6 @@ static void test_tutorial_production_layout(void)
 	test_tutorial_mutation_regressions();
 	tr_clear();
 	tx_destroy_global_msgs();
-	l10n_shutdown();
 }
 
 static void test_spanish_tutorial_fixture_styles(void)
@@ -3564,7 +3560,11 @@ int main(void)
 	test_arithmetic_operand_compatibility();
 	test_compare_operand_compatibility();
 	test_level_win_condition_semantics();
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
 	test_tutorial_production_layout();
+	test_tutorial_validator_boundaries();
+	l10n_shutdown();
 	test_spanish_tutorial_fixture_styles();
 	test_level_challenge_localization();
 	test_tutorial_without_localization_then_init();
