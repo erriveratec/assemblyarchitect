@@ -1,13 +1,9 @@
 #include <assert.h>
-#include <dirent.h>
-#include <errno.h>
-#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 #include <SDL_ttf.h>
 #include "code_program_cp.h"
@@ -18,6 +14,7 @@
 #include "code_window_cw.h"
 #include "code_window_cw_internal.h"
 #include "test_production_font.h"
+#include "test_tutorial_validation.h"
 #include "registers_rg.h"
 #include "stage_buttons_sb.h"
 #include "gameplay/ui_highlight_source.h"
@@ -72,6 +69,21 @@ bool test_immediate_progress(float *progress, float animation_limit);
 #undef cw_get_code_program
 #undef cw_get_code_box_highlight_progress
 #undef iw_get_highlight_instruction_progress
+
+static void test_tutorial_resource_path(char *out, size_t out_size,
+                                        const char *relative);
+#define ax_get_resource_path test_tutorial_resource_path
+#include "../source/tutorial_tr.c"
+#undef ax_get_resource_path
+
+static void test_tutorial_resource_path(char *out, size_t out_size,
+                                        const char *relative)
+{
+	assert(strcmp(relative, "data/levels/99/tutorial.cfg") == 0);
+	int length = snprintf(out, out_size,
+	                      "tests/fixtures/tutorial_engine/selection.cfg");
+	assert(length >= 0 && (size_t)length < out_size);
+}
 
 bool bf_get_output_buffer_highlight_progress(float *progress, float animation_limit);
 bool rg_get_register_highlight_progress(float *progress, float animation_limit);
@@ -555,12 +567,16 @@ static void test_arrow_highlight_mapping(void)
 		{AR_ZF, HIGHLIGHT_ZERO_FLAG},
 		{AR_IMM_UP, HIGHLIGHT_IMMEDIATES}
 	};
+	assert(sizeof(mappings) / sizeof(mappings[0]) == ARROW_ID_COUNT);
 	for (size_t index = 0; index < sizeof(mappings) / sizeof(mappings[0]);
 	     index++) {
 		assert(g_arrow_highlight_targets[mappings[index].arrow_id] ==
 		       mappings[index].target);
 		assert(arrow_has_highlight_provider(mappings[index].arrow_id) ==
 		       (mappings[index].target != HIGHLIGHT_NONE));
+	}
+	for (int id = 0; id < ARROW_ID_COUNT; id++) {
+		assert(arrow_has_highlight_provider(id) || id == AR_EXEC);
 	}
 	/* PLAY can use shared timing without a visible highlight; EXEC uses private timing. */
 	assert(g_arrow_highlight_targets[AR_PLAY] == HIGHLIGHT_CODE_BOX);
@@ -902,130 +918,6 @@ static void test_op2_vertical_clearance(void)
 	}
 }
 
-static void check_tutorial_condition(bool condition, const char *path,
-	                                 int level_id, int step_index,
-	                                 const char *step_name, const char *property,
-	                                 const char *actual, const char *expected)
-{
-	if (condition) return;
-	fprintf(stderr, "%s (level %d)", path, level_id);
-	if (step_index >= 0) {
-		fprintf(stderr, " step %d \"%.63s\"", step_index,
-		        step_name != NULL && step_name[0] != '\0' ? step_name : "?");
-	}
-	fprintf(stderr, ": %s is %s; expected %s\n", property, actual, expected);
-	fflush(stderr);
-	assert(condition);
-}
-
-static const char *arrow_id_name(int arrow_id)
-{
-	switch (arrow_id) {
-	case AR_INS: return "AR_INS";
-	case AR_INS_MINUS: return "AR_INS_MINUS";
-	case AR_DROP: return "AR_DROP";
-	case AR_PLAY: return "AR_PLAY";
-	case AR_STEP: return "AR_STEP";
-	case AR_FAST: return "AR_FAST";
-	case AR_CODE: return "AR_CODE";
-	case AR_DEL: return "AR_DEL";
-	case AR_OP2: return "AR_OP2";
-	case AR_ERROR: return "AR_ERROR";
-	case AR_CHALLENGE: return "AR_CHALLENGE";
-	case AR_IB: return "AR_IB";
-	case AR_OB: return "AR_OB";
-	case AR_EXEC: return "AR_EXEC";
-	case AR_REG: return "AR_REG";
-	case AR_ZF: return "AR_ZF";
-	case AR_IMM_UP: return "AR_IMM_UP";
-	default: return "unknown";
-	}
-}
-
-static void validate_production_step(const char *path, int level_id,
-	                                 int step_index,
-	                                 const tutorial_step_t *step)
-{
-	check_tutorial_condition(step != NULL, path, level_id, step_index, NULL,
-	                         "step pointer", "NULL", "a parsed step");
-	if (step == NULL) return;
-	bool name_terminated =
-	    memchr(step->name, '\0', sizeof(step->name)) != NULL;
-	char name_actual[96];
-	snprintf(name_actual, sizeof(name_actual), "%.63s%s", step->name,
-	         name_terminated ? "" : " (unterminated)");
-	check_tutorial_condition(step->name[0] != '\0' && name_terminated,
-	                         path, level_id, step_index, step->name,
-	                         "step name", name_actual,
-	                         "a nonempty terminated name");
-	check_tutorial_condition(step->text_message != NULL, path, level_id,
-	                         step_index, step->name, "text_message",
-	                         step->text_message == NULL ? "NULL" : "present",
-	                         "present");
-	char enum_actual[48];
-	snprintf(enum_actual, sizeof(enum_actual), "%d", (int)step->box);
-	check_tutorial_condition(step->box >= TUTORIAL_BOX_CENTER_UP &&
-	                         step->box <= TUTORIAL_BOX_INSTRUCTION,
-	                         path, level_id, step_index, step->name,
-	                         "box enum", enum_actual,
-	                         "TUTORIAL_BOX_CENTER_UP..TUTORIAL_BOX_INSTRUCTION");
-	snprintf(enum_actual, sizeof(enum_actual), "%d", (int)step->header);
-	check_tutorial_condition(step->header >= TUTORIAL_HEADER_NONE &&
-	                         step->header <= TUTORIAL_HEADER_INSTRUCTION,
-	                         path, level_id, step_index, step->name,
-	                         "header enum", enum_actual,
-	                         "TUTORIAL_HEADER_NONE..TUTORIAL_HEADER_INSTRUCTION");
-	snprintf(enum_actual, sizeof(enum_actual), "%d", (int)step->dismiss);
-	check_tutorial_condition(step->dismiss >= TUTORIAL_DISMISS_NONE &&
-	                         step->dismiss <= TUTORIAL_DISMISS_OPERATION_ERROR,
-	                         path, level_id, step_index, step->name,
-	                         "dismiss enum", enum_actual,
-	                         "TUTORIAL_DISMISS_NONE..TUTORIAL_DISMISS_OPERATION_ERROR");
-	const int supported_highlights = TUTORIAL_HIGHLIGHT_CHALLENGE |
-	    TUTORIAL_HIGHLIGHT_INPUT_BUFFER | TUTORIAL_HIGHLIGHT_OUTPUT_BUFFER |
-	    TUTORIAL_HIGHLIGHT_REGISTERS | TUTORIAL_HIGHLIGHT_CODE_BOX |
-	    TUTORIAL_HIGHLIGHT_IMMEDIATES | TUTORIAL_HIGHLIGHT_STEP |
-	    TUTORIAL_HIGHLIGHT_FAST | TUTORIAL_HIGHLIGHT_ZERO_FLAG;
-	snprintf(enum_actual, sizeof(enum_actual), "0x%x",
-	         (unsigned int)step->highlight_targets);
-	check_tutorial_condition((step->highlight_targets & ~supported_highlights) == 0,
-	                         path, level_id, step_index, step->name,
-	                         "highlight target mask", enum_actual,
-	                         "only defined TUTORIAL_HIGHLIGHT_* bits");
-	snprintf(enum_actual, sizeof(enum_actual), "%d", step->arrow_count);
-	check_tutorial_condition(step->arrow_count >= 0 &&
-	                         step->arrow_count <= TUTORIAL_MAX_ARROWS,
-	                         path, level_id, step_index, step->name,
-	                         "arrow_count", enum_actual,
-	                         "0..TUTORIAL_MAX_ARROWS");
-	if (step->arrow_count < 0 || step->arrow_count > TUTORIAL_MAX_ARROWS) {
-		return;
-	}
-	for (int arrow_index = 0; arrow_index < step->arrow_count; arrow_index++) {
-		int id = step->arrow_ids[arrow_index];
-		char actual[64];
-		char property[64];
-		snprintf(actual, sizeof(actual), "%s (%d)", arrow_id_name(id), id);
-		snprintf(property, sizeof(property), "arrow[%d] id", arrow_index);
-		check_tutorial_condition(id >= 0 && id < ARROW_ID_COUNT,
-		                         path, level_id, step_index, step->name,
-		                         property, actual,
-		                         "0 <= id < ARROW_ID_COUNT");
-		if (id >= 0 && id < ARROW_ID_COUNT) {
-			bool provider_available =
-			    arrow_has_highlight_provider(id) || id == AR_EXEC;
-			snprintf(property, sizeof(property),
-			         "arrow[%d] runtime provider", arrow_index);
-			check_tutorial_condition(provider_available, path, level_id,
-			                         step_index, step->name,
-			                         property, arrow_id_name(id),
-			                         "a configured provider or AR_EXEC private motion");
-		}
-	}
-}
-
-/* Production tutorial content is mutable. Validate parser/runtime invariants
- * only; authored names, order, text, and optional scaffolding are not contracts. */
 static uint64_t tutorial_structure_signature(void)
 {
 	uint64_t signature = UINT64_C(1469598103934665603);
@@ -1192,113 +1084,48 @@ static void test_tutorial_arrow_parser_fixtures(void)
 	assert_fixture_rejected("long-arrow-token", long_fixture);
 }
 
-static void test_all_tutorial_arrow_ids(void)
+static int failed_load_body_calls;
+
+static tx_styled_text_t *fail_second_load_body(
+	const tx_text_box_options_t *options, const char *text,
+	tx_text_layout_info_t *layout)
 {
-	DIR *levels = opendir("data/levels");
-	check_tutorial_condition(levels != NULL, "data/levels", -1, -1, NULL,
-	                         "directory open", levels == NULL ? "failed" : "ok",
-	                         "an accessible directory");
-	if (levels == NULL) return;
-	int *level_ids = NULL;
-	size_t level_count = 0;
-	size_t level_capacity = 0;
-	struct dirent *entry;
-	while ((entry = readdir(levels)) != NULL) {
-		char *end = NULL;
-		errno = 0;
-		long id = strtol(entry->d_name, &end, 10);
-		if (errno != 0 || end == entry->d_name || *end != '\0' ||
-		    id < 0 || id > INT_MAX) {
-			continue;
-		}
-		char tutorial_path[256];
-		struct stat file_info;
-		snprintf(tutorial_path, sizeof(tutorial_path),
-		         "data/levels/%02ld/tutorial.cfg", id);
-		if (stat(tutorial_path, &file_info) == 0 && S_ISREG(file_info.st_mode)) {
-			bool duplicate_id = false;
-			for (size_t index = 0; index < level_count; index++) {
-				duplicate_id |= level_ids[index] == (int)id;
-			}
-			if (duplicate_id) continue;
-			if (level_count == level_capacity) {
-				size_t new_capacity = level_capacity == 0 ? 16 : level_capacity * 2;
-				int *new_level_ids = realloc(level_ids,
-				                             new_capacity * sizeof(*level_ids));
-				check_tutorial_condition(new_level_ids != NULL, tutorial_path,
-				                         (int)id, -1, NULL, "level list allocation",
-				                         "failed", "available memory");
-				if (new_level_ids == NULL) {
-					free(level_ids);
-					closedir(levels);
-					return;
-				}
-				level_ids = new_level_ids;
-				level_capacity = new_capacity;
-			}
-			level_ids[level_count++] = (int)id;
-		}
+	failed_load_body_calls++;
+	if (failed_load_body_calls == 2) return NULL;
+	return tx_create_styled_text_box_message(options, text, layout);
+}
+
+static void test_tutorial_fixture_reloads(void)
+{
+	const char *path = "tests/fixtures/tutorial_engine/selection.cfg";
+	assert(tr_load_level(99));
+	uint64_t first_signature = tutorial_structure_signature();
+	int first_count = tr_get_step_count();
+	for (int index = 0; index < first_count; index++) {
+		assert(validate_production_step(path, 99, index, tr_get_step(index),
+		                                arrow_has_highlight_provider, stderr));
 	}
-	closedir(levels);
-	for (size_t left = 0; left < level_count; left++) {
-		for (size_t right = left + 1; right < level_count; right++) {
-			if (level_ids[right] < level_ids[left]) {
-				int temporary = level_ids[left];
-				level_ids[left] = level_ids[right];
-				level_ids[right] = temporary;
-			}
-		}
+	const tutorial_step_t *committed = tr_get_step(0);
+	tr_deactivate(committed->name);
+	uint64_t inactive_signature = tutorial_structure_signature();
+	failed_load_body_calls = 0;
+	tr_set_text_factories_for_testing(fail_second_load_body, NULL);
+	assert(!tr_load_level(99));
+	assert(failed_load_body_calls == 2);
+	assert(tr_get_step(0) == committed);
+	assert(tr_get_step_count() == first_count);
+	assert(tutorial_structure_signature() == inactive_signature);
+	tr_set_text_factories_for_testing(NULL, NULL);
+	tr_clear();
+	assert(tr_get_step_count() == 0);
+	assert(tr_load_level(99));
+	assert(tr_get_step_count() == first_count);
+	assert(tutorial_structure_signature() == first_signature);
+	for (int index = 0; index < tr_get_step_count(); index++) {
+		assert(validate_production_step(path, 99, index, tr_get_step(index),
+		                                arrow_has_highlight_provider, stderr));
 	}
-	check_tutorial_condition(level_count > 0, "data/levels", -1, -1, NULL,
-	                         "tutorial discovery", "no tutorial files found",
-	                         "at least one regular tutorial.cfg file");
-	for (size_t level_index = 0; level_index < level_count; level_index++) {
-		int level_id = level_ids[level_index];
-		char path[256];
-		snprintf(path, sizeof(path), "data/levels/%02d/tutorial.cfg", level_id);
-		bool loaded = tr_load_level(level_id);
-		check_tutorial_condition(loaded, path, level_id, -1, NULL,
-		                         "parse result", loaded ? "success" : "failure",
-		                         "success");
-		if (!loaded) continue;
-		uint64_t first_signature = tutorial_structure_signature();
-		int first_count = tr_get_step_count();
-		for (int index = 0; index < tr_get_step_count(); index++) {
-			const tutorial_step_t *step = tr_get_step(index);
-			validate_production_step(path, level_id, index, step);
-		}
-		tr_clear();
-		bool cleared = tr_get_step_count() == 0;
-		check_tutorial_condition(cleared, path, level_id, -1, NULL,
-		                         "clear state", "steps remain loaded",
-		                         "zero loaded steps");
-		loaded = tr_load_level(level_id);
-		check_tutorial_condition(loaded, path, level_id, -1, NULL,
-		                         "repeated parse result",
-		                         loaded ? "success" : "failure", "success");
-		if (loaded) {
-			uint64_t second_signature = tutorial_structure_signature();
-			int second_count = tr_get_step_count();
-			if (second_signature != first_signature || second_count != first_count) {
-				fprintf(stderr,
-				        "%s (level %d): repeated load differed: signature "
-				        "0x%016llx vs 0x%016llx, step_count %d vs %d\n",
-				        path, level_id,
-				        (unsigned long long)first_signature,
-				        (unsigned long long)second_signature,
-				        first_count, second_count);
-				fflush(stderr);
-				assert(second_signature == first_signature &&
-				       second_count == first_count);
-			}
-			for (int index = 0; index < tr_get_step_count(); index++) {
-				validate_production_step(path, level_id, index,
-				                         tr_get_step(index));
-			}
-		}
-		tr_clear();
-	}
-	free(level_ids);
+	tr_clear();
 }
 
 static void run_isolated_test(void (*test)(void))
@@ -1356,7 +1183,7 @@ int main(void)
 	assert(g_test_register_arrow.texture != NULL);
 	g_reg_arrow = &g_test_register_arrow;
 	run_isolated_test(test_arrow_highlight_mapping);
-	run_isolated_test(test_all_tutorial_arrow_ids);
+	run_isolated_test(test_tutorial_fixture_reloads);
 	run_isolated_test(test_challenge_frame_geometry_helper);
 	run_isolated_test(test_tutorial_arrow_parser_fixtures);
 	run_isolated_test(test_play_arrow_uses_shared_phase_with_active_provider);

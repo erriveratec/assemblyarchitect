@@ -47,6 +47,13 @@ fixtures/model seams first; measure coverage with a verified toolchain, review
 exclusions and then propose a non-decreasing ratchet. No hard threshold exists.
 Existing animation tests use controlled phases; no arbitrary sleeps may be added.
 
+`make test-tutorial-text` validates each existing tutorial for implemented levels
+without snapshotting authored steps. It checks bilingual text, protected tokens,
+markup order, and rendered fit; engine behavior uses test-owned fixtures. For a
+temporary levels copy, set `TEST_TUTORIAL_LEVELS_ROOT` to that directory when
+running the target. This overrides tutorial validation only, not other assets or
+tests; tutorials outside `LT_IMPLEMENTED_LEVEL_COUNT` are not checked there.
+
 Formatting checks actual C/header files for LF line endings and NUL bytes, and
 repository text files for trailing whitespace and final newlines. It is not a
 full clang-format restyling gate; existing C trailing-space/indentation debt is

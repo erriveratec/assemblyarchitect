@@ -256,7 +256,7 @@ test-highlight-animation-sync: | $(TEST_BUILD_DIR)
 
 test-tutorial-arrow-animation: | $(TEST_BUILD_DIR)
 	$(CC) $(CFLAGS) -DTR_TUTORIAL_TESTING $(TUTORIAL_ARROW_ANIMATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/arrow_ar.c,$(TEST_SOURCES)) -o $(TUTORIAL_ARROW_ANIMATION_TEST_EXEC) \
+	    $(filter-out $(S_DIR)/arrow_ar.c $(S_DIR)/tutorial_tr.c,$(TEST_SOURCES)) -o $(TUTORIAL_ARROW_ANIMATION_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(TUTORIAL_ARROW_ANIMATION_TEST_EXEC)
 

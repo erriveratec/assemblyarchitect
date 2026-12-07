@@ -81,11 +81,14 @@ mechanics and tutorial. Each file has an ordered `[hover_message]` section with
 `en_begin`/`en_end` and `es_begin`/`es_end` blocks. Challenge blocks may contain
 multiple lines. The canonical `level.cfg` files retain mechanics and no prose.
 The loader validates complete coverage, rejects text for unimplemented levels,
-and checks UTF-8 and parser limits, fixed buffer names, translated architecture
-terminology, and level-specific numeric contracts before publishing content.
-Generic `buffers` is prose and is translated as `búferes`, unlike the protected
-complete buffer names. Lookups are borrowed until `lt_shutdown`. `main` loads
-and shuts down this repository with localization.
+and checks section order, language entries, nonempty values, UTF-8, and parser
+limits before publishing content. `lt_validate_files`, used by
+`make validate-localization`, performs these structural checks; it does not
+compare terminology, numeric claims, or meaning. `make test-level-config-hover`
+separately checks matching counts of the protected tokens defined in
+`tests/test_protected_text.h` for each pair of hover and challenge translations.
+Lookups are borrowed until `lt_shutdown`. `main` loads and shuts down this
+repository with localization.
 Level-selection screens own prebuilt styled hover rows and refresh them
 transactionally by localization revision while preserving the hovered button
 and typewriter state. The code-window owner resolves challenge prose by level
@@ -115,75 +118,51 @@ localization is initialized, its multilingual steps have no localized header
 or hint; rendering reports unavailable hints until localization initialization
 allows the body, header, and hint to be built together.
 
-Levels 00–15 are fully bilingual: Levels 00–12 contain 71 multilingual steps,
-Level 13 has 7, Level 14 has 6, and Level 15 has 1, for 85 multilingual steps.
-The 86 textual steps across Levels 00–16 leave one legacy English step in
-Level 16. Frozen pre-migration fixtures cover Levels 00–15; the Level 03
-fixture matches its committed tutorial byte-for-byte before migration. The
-migrations preserve behavior, ordering, and parsed English text; no generic
-fallback was added. Legacy support remains necessary for the explicit Level 16
-exception, and multilingual steps require both languages.
+`make test-tutorial-text` validates each existing tutorial in the implemented
+level range; a missing `tutorial.cfg` is allowed. Each loaded step must have a
+nonempty, terminated name unique within its level; supported box, header,
+dismissal, highlight, and arrow values; and nonempty English and Spanish text
+in valid UTF-8. The test compares protected-token counts between languages and
+checks that any `@syntax`, `@directive`, and `@warning` lines occur in the same
+order. It also checks production-font glyphs and body, header, and dismissal
+hint layout. Separate hover and challenge layout tests check fit and rendered
+text against the currently loaded translation.
 
-The Level 08 Spanish tutorial names `JMP` as unconditional and clarifies that
-returning to an earlier label re-executes the sequence. Level 10 specifies that
-`ADD rax, 5` adds to the current value and stores the result back in `rax`.
-These contextual clarifications match implemented behavior; no material English
-conflict or deferred English correction was found for Levels 08–12. Levels 09,
-11, and 12 retain their address-only tutorial support.
+Tutorial engine tests use test-owned fixtures for language selection, legacy
+text, styles, transactional refresh, and state preservation. Production
+tutorials and steps may be added, removed, renamed, or rewritten without
+snapshot expectations, subject to the generic validation above. These checks do
+not establish equivalent educational meaning or alignment with available
+interactions, arrows, and highlights; review and interactive gameplay
+validation remain necessary.
 
-Levels 13–15 teach conditional control flow using the visible `ZF` label.
-Spanish distinguishes `CMP`'s flag update from `JE`/`JNE` consulting that flag;
-the comparison examples and flag expressions retain their machine syntax.
-Level 15 remains address-only. The existing Level 13–15 English is semantically
-consistent with comparison, flag, and jump behavior, so it remains unchanged.
-Their frozen fixtures, parsed behavior and English, protected tokens, win
-condition semantics, Spanish selection, and production-font layout are covered
-by automated tests. No mechanics or runtime behavior changed.
-The win-condition audit found a separate Level 14 edge case: when no `7`
-occurs before `0`, `WIN3` builds an empty expected output, but the current
-completion predicate does not accept an empty output. This can make such an
-input unwinnable; mechanics and input generation remain unchanged in this
-localization batch and require a separately approved gameplay fix.
+### Accepted validation scope
 
-Level 16 remains the sole legacy step and is classified as a future placeholder,
-not a completed production level. It has level and tutorial configuration, an
-enum entry, a special level handler, reserved save slots, and the progression
-path unlocks its ID after Level 15. Counterevidence is that its challenge is
+Corresponding tutorial `@syntax` lines are compared only by the order of
+protected tokens. Numeric literals, operand values, and punctuation outside
+those tokens are intentionally not compared: `@syntax` may contain localized
+placeholders, and tutorial text is mutable. Recognized operands such as `rax`
+and `[ib]` are still protected tokens. Exact notation remains an authoring
+responsibility under the [UI language guidance](../../.github/instructions/ui-language.instructions.md)
+and is verified by review. Operand feedback has a separate, stricter syntax
+contract described below.
+
+A separate Level 14 gameplay edge case remains outside localization validation:
+`WIN3` can create an empty expected output that the completion predicate does
+not accept, potentially making a level unwinnable. It requires a separately
+approved gameplay fix.
+
+Level 16 remains classified as a future placeholder, not a completed production
+level. It has level and tutorial configuration, an enum entry, a special level
+handler, and reserved save slots; the progression path unlocks its ID after
+Level 15. Counterevidence is that its challenge is
 `PLACEHOLDER`, it has no `text.cfg`, level-text validation implements only
 Levels 00–15, and normal level-selection dispatch exposes only sectors 0 and 1;
 the tutorial update path also ends at Level 15. Its resources are included
-under the packaged `data` tree, but tests treat it only as a parseable legacy
-tutorial/progression boundary, not localized implemented content. These
-conflicting signals leave its mechanics and tutorial provisional; translating
-it now would imply production readiness. Preserve it unchanged until a separate
-product decision addresses its selection/progression status. No Level 16
-fixture was added and legacy parsing remains active.
-
-Automated fixture, semantic, switching, and production-font layout checks cover
-the migration; representative interactive gameplay validation remains
-outstanding.
-
-Level 04's `introduce_execution_controls` English text refers to `STEP` and
-`FAST`, but the interface renders icon-only controls rather than those labels.
-The Spanish text describes the visible icons and their implemented actions;
-the English wording and behavior remain unchanged, and a separate wording
-correction is recommended.
-
-Level 02's `review_reuse` step appears after its two instructions are assembled
-but before execution. Its English text says that `rax` already retains the
-value loaded from `[ib]`; the Spanish text describes that value as retained
-when the first instruction executes. English and behavior remain unchanged in
-this migration; a separate English correction is recommended.
-Several overview steps frame future work as an immediate action while editing
-is disabled. The Level 00 incomplete-output guidance also requires Back before
-editing, and the Level 01 completion step disables the operations described as
-available in English. Level 03's `complete_execution` step likewise says
-“Complete the challenge” while `code_editable` is disabled until the
-mouse-press dismissal. Its Spanish uses the contextual, goal-oriented wording
-“Prepárate para completar el desafío”; the existing English and behavior remain
-unchanged, and a separate English correction is recommended. The approved
-Spanish wording describes the available immediate action or upcoming objective
-without reproducing the restriction conflict.
+under the packaged `data` tree. Its tutorial is outside the implemented-level
+validation loop; legacy parsing and language behavior use a test-owned fixture.
+These conflicting signals leave its mechanics and progression provisional; a
+separate product decision is needed before treating it as production-ready.
 
 The shared SDL text-texture path validates UTF-8 before rendering, and text
 measurement uses SDL_ttf's UTF-8 APIs. Typewriter progression advances at UTF-8

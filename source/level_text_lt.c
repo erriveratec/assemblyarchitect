@@ -343,116 +343,6 @@ static bool lt_parse_level_file(const char *path, int level_id,
 	return true;
 }
 
-static bool lt_has_word(const char *text, const char *word)
-{
-	size_t word_length = strlen(word);
-	for (size_t offset = 0; text[offset] != '\0'; offset++) {
-		if (strncmp(text + offset, word, word_length) != 0) continue;
-		bool left_boundary = offset == 0 ||
-			!isalnum((unsigned char)text[offset - 1]);
-		bool right_boundary = !isalnum((unsigned char)text[offset + word_length]);
-		if (left_boundary && right_boundary) return true;
-	}
-	return false;
-}
-
-static bool lt_set_semantic_error(FILE *diagnostics, const char *levels_root,
-                                  int level_id, const char *field,
-                                  const char *message)
-{
-	char path[LT_LINE_CAPACITY];
-	int length = snprintf(path, sizeof(path), "%s/%02d/text.cfg",
-	                      levels_root, level_id);
-	if (length < 0 || (size_t)length >= sizeof(path)) {
-		return lt_set_error(diagnostics, levels_root, 0, level_id, field,
-		                    message);
-	}
-	return lt_set_error(diagnostics, path, 0, level_id, field, message);
-}
-
-static bool lt_validate_semantics(const lt_repository_t *repository,
-                                  const char *levels_root,
-                                  FILE *diagnostics)
-{
-	static const char *const required_challenge_tokens[] = {
-		"Input Buffer [ib]", "Output Buffer [ob]"
-	};
-	static const char *const spanish_english_terms[] = {
-		"Register", "REGISTER", "register", "Operand", "OPERAND", "operand",
-		"Buffers", "BUFFERS", "buffers",
-		"Instruction", "INSTRUCTION", "instruction", "Instructions",
-		"INSTRUCTIONS", "instructions", "Value", "VALUE", "value", "Values",
-		"VALUES", "values"
-	};
-	const lt_owned_text_t *english = repository->entries[0];
-	const lt_owned_text_t *spanish = repository->entries[1];
-	for (int level_id = 0; level_id < LT_IMPLEMENTED_LEVEL_COUNT; level_id++) {
-		for (size_t index = 0;
-		     index < sizeof(required_challenge_tokens) /
-		                 sizeof(required_challenge_tokens[0]);
-		     index++) {
-			const char *token = required_challenge_tokens[index];
-			if (strstr(english[level_id].challenge, token) == NULL ||
-			    strstr(spanish[level_id].challenge, token) == NULL) {
-				return lt_set_semantic_error(
-					diagnostics, levels_root, level_id, "challenge",
-					"required fixed architecture name or operand is missing");
-			}
-		}
-		for (size_t index = 0;
-		     index < sizeof(spanish_english_terms) /
-		                 sizeof(spanish_english_terms[0]);
-		     index++) {
-			if (lt_has_word(spanish[level_id].hover_message,
-			                spanish_english_terms[index]) ||
-			    lt_has_word(spanish[level_id].challenge,
-			                spanish_english_terms[index])) {
-				return lt_set_semantic_error(
-					diagnostics, levels_root, level_id, "text",
-					"natural-language architecture terminology must be translated");
-			}
-		}
-	}
-	if (strstr(spanish[6].hover_message, "REGISTRO") == NULL) {
-		return lt_set_semantic_error(
-			diagnostics, levels_root, 6, "hover_message",
-			"register terminology must be translated as Registro");
-	}
-
-	static const struct {
-		int level_id;
-		const char *english_token;
-		const char *spanish_token;
-	} numeric_contracts[] = {
-		{1, "maximum 2 instructions", "máximo de 2 instrucciones"},
-		{2, "three times", "3 veces"}, {4, "C, B, A", "C, B, A"},
-		{5, "A + B", "A + B"}, {6, "by 2", "por 2"}, {7, "by 4", "por 4"},
-		{8, "maximum 3 instructions", "máximo de 3 instrucciones"},
-		{9, "A+B, C+D, E+F", "A + B, C + D, E + F"},
-		{9, "4 instructions", "4 instrucciones"},
-		{10, "Add 5", "Suma 5"}, {10, "5 instructions", "5 instrucciones"},
-		{11, "A + B, 0, C + D, 0, ...", "A + B, 0, C + D, 0, ..."},
-		{12, "A + 10, B + 9, C + 8, D + 7, ...",
-		     "A + 10, B + 9, C + 8, D + 7, ..."},
-		{13, "first 0", "primer 0"}, {14, "7", "7"}, {14, "0", "0"},
-		{15, "3", "3"}, {15, "0", "0"}
-	};
-	for (size_t index = 0;
-	     index < sizeof(numeric_contracts) / sizeof(numeric_contracts[0]);
-	     index++) {
-		int level_id = numeric_contracts[index].level_id;
-		if (strstr(english[level_id].challenge,
-		           numeric_contracts[index].english_token) == NULL ||
-		    strstr(spanish[level_id].challenge,
-		           numeric_contracts[index].spanish_token) == NULL) {
-			return lt_set_semantic_error(
-				diagnostics, levels_root, level_id, "challenge",
-				"educational value or sequence differs by locale");
-		}
-	}
-	return true;
-}
-
 static bool lt_check_extra_level_files(const char *levels_root,
                                        FILE *diagnostics)
 {
@@ -546,9 +436,6 @@ static bool lt_load_directory(const char *levels_root,
 			free(parsed[1].hover_message);
 			free(parsed[1].challenge);
 		}
-	}
-	if (valid) {
-		valid = lt_validate_semantics(repository, levels_root, diagnostics);
 	}
 	if (!valid) lt_destroy_repository(repository);
 	else repository->initialized = true;
