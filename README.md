@@ -171,11 +171,21 @@ This produces:
 
 ### Tests and Warning Policy
 
-Run `make test` for all 18 regression targets. This is the authoritative fail-fast
-suite; `make -k test` is optional diagnostic aggregation, not the baseline command.
-Tests use SDL software rendering and do not need a display server or audio device.
-Production and tests enforce `-Wall -Wextra -Wpedantic -Werror`; custom `CFLAGS`
-retain that policy. Third-party SDL headers are system includes.
+Run `make test` for all 40 registered regression tests and production-content
+validation. It incrementally builds test-specific objects and dependency files
+under `build/tests`, then runs the full suite sequentially. `make test-build`
+builds without executing tests; `make test-run` runs already-built artifacts.
+The authoritative combined command is `make test` (or `make test-full`).
+
+For focused feedback, use `make test-fast` or the subsystem groups
+`test-code`, `test-execution`, `test-tutorial`, `test-levels`, `test-ui`,
+`test-localization`, and `test-content`. Groups may overlap; the complete
+`make test` remains required. Individual `test-<feature>` targets are also
+available. The former localization parser unit target is now
+`make test-localization-parser` because `test-localization` names the group.
+Tests use SDL software rendering and do not need a display server or audio
+device. Production and tests enforce `-Wall -Wextra -Wpedantic -Werror`;
+custom `CFLAGS` retain that policy. Third-party SDL headers are system includes.
 
 For local verification and AddressSanitizer/UndefinedBehaviorSanitizer:
 

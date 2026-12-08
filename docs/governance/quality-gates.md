@@ -12,7 +12,8 @@ The application requests an accelerated renderer, unlike the tests.
 | --- | --- | --- | --- | --- | --- |
 | Build correctness | `make -B all` / CI | PR required | Compile/link or environment defect | Implementer, maintainer | No unsafe/incorrect build bypass |
 | Full regression | `make test` / CI | PR required | First failing compile/assertion/executable | Test engineer, maintainer | No skipping or weakening tests |
-| Unit characterization | Existing named `test-*` targets; focused additions as needed | PR relevant | Model/helper regression | Test engineer | No bypass of semantic failures |
+| Fast feedback | `make test-fast` | Local iteration; not a replacement for full regression | Focused helper/model regression | Test engineer | No bypass of semantic failures |
+| Subsystem characterization | `make test-code`, `test-execution`, `test-tutorial`, `test-levels`, `test-ui`, `test-localization`, or `test-content` | PR relevant | Regression in the selected area; groups may overlap | Test engineer | No bypass of semantic failures |
 | Integration | Full `make test`, direct-C/link-double tests | PR required | Module interaction regression | Implementer | No bypass of Critical/Major failures |
 | Headless UI | `make test-headless` | PR required | Software rendering/geometry/phase defect | Test engineer | No automatic golden update |
 | ASan/UBSan | `make test-sanitize` | PR required | Memory or undefined behavior finding | Implementer/fixer | No bypass or undocumented suppression |
@@ -25,9 +26,17 @@ The application requests an accelerated renderer, unlike the tests.
 | Real gameplay | Release smoke checklist | Manual release required | Device/UI/semantic integration defect | Human maintainer | Critical/Major blocks release |
 | Coverage | No trustworthy measured baseline yet | Planned nightly | Coverage unknown, not zero or passing | Test engineer | No fabricated threshold |
 
-Unit/integration labels describe test intent, not a newly invented partition.
-Do not add aliases that falsely claim isolated suites. Current tests interleave
-pure helpers, full module links, macro doubles, and software SDL assertions.
+The test targets use incremental objects and compiler-generated dependencies
+under `build/tests/obj`; sanitizer builds use the separate
+`build/sanitize/tests/obj` tree. `make test-build` compiles the complete suite,
+`make test-run` runs its already-built binaries and production-content validator,
+and `make test`/`make test-full` perform both in that order. Tests execute
+sequentially; compilation may use Make's parallel jobs. The feature groups are
+convenience subsets and can overlap. Unit/integration labels describe test
+intent, not an isolated partition: tests interleave pure helpers, full module
+links, macro doubles, and software SDL assertions. `test-localization-parser`
+retains the individual parser test name; `test-localization` is the group.
+
 `make verify` combines reliable PR checks, strict localization validation and the complete suite. Healthy headless
 and sanitizer checks remain scheduled nightly. Static Analysis runs only through
 `workflow_dispatch` and is currently known to fail on four existing findings until
@@ -47,6 +56,13 @@ fixtures/model seams first; measure coverage with a verified toolchain, review
 exclusions and then propose a non-decreasing ratchet. No hard threshold exists.
 Existing animation tests use controlled phases; no arbitrary sleeps may be added.
 
+`make test-content` includes production locale/level validation and focused
+tests of level, tutorial, and operand-feedback content. `make test-tutorial`
+also includes the fixture-backed tutorial runtime tests.
+Parser/runtime behavior uses test-owned fixtures; shipped-content checks validate
+structure, protected tokens, and rendered fit rather than snapshotting full
+authored prose or tutorial step sequences. Keep those production-content checks
+in the suite without weakening them to accommodate a change.
 `make test-tutorial-text` validates each existing tutorial for implemented levels
 without snapshotting authored steps. It checks bilingual text, protected tokens,
 markup order, and rendered fit; engine behavior uses test-owned fixtures. For a

@@ -117,11 +117,33 @@ No test was deleted, skipped, made expected-to-fail, or given wider tolerances.
 `Makefile` applies `-Wall -Wextra -Wpedantic -Werror` to production and tests,
 including command-line `CFLAGS` overrides. SDL include directories use `-isystem`;
 there are no project-warning suppressions. Application dependencies include headers
-and the Makefile. The complete executable inventory now contains all 15 tests,
-including value-box and register-geometry binaries, and drives aggregate targets
-and legacy-artifact cleanup. Test targets remain phony compile-and-run targets,
-so source/header changes cannot leave stale test executables. `make test` retains
-normal make failure semantics; `make -k test` collects all failures.
+and the Makefile. The test inventory contains 40 regression executables plus the
+production-content validator. `make test-build` compiles per-test and shared
+production objects under `build/tests/obj`, with isolated objects for macro
+variants and compiler-generated header dependencies. Each test links only its
+required objects; a source or included-header change rebuilds affected objects
+and test binaries. `make test` (also `test-full`) builds first and runs tests
+sequentially; `test-run` executes previously built artifacts only. `test-fast`
+and the code, execution, tutorial, level, UI, localization, and content groups
+provide focused feedback without replacing the full suite. `test-localization-parser`
+preserves the former individual localization test target name. Sanitizer objects
+are isolated under `build/sanitize/tests/obj`. Full-suite and cleanup inventories
+are checked by `make check-infrastructure`; normal make failure semantics remain
+fail-fast, while `make -k test` is optional diagnostic aggregation.
+
+### Test Build Measurements
+
+Observed wall-clock measurements on macOS with Apple Clang 21 and GNU Make 3.81:
+
+| Scenario | Before incremental objects | After |
+| --- | ---: | ---: |
+| Full build and test | 137.16 s (`make test`) | 22.25 s (`make -j4 -B test`) |
+| No-change full test invocation | 132.39 s | 10.75 s |
+
+The no-change run after the change issued zero compiler/linker commands; it reused
+the objects and binaries and still ran all tests and content validation. The
+forced after measurement used four parallel Make jobs. These are local timings,
+not performance guarantees.
 
 VS Code now explicitly uses the existing compilation database, with macOS SDL
 framework include paths as fallback for sources absent from that database. Removed

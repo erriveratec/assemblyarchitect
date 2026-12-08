@@ -138,6 +138,7 @@ TEST_EXECS += $(RESET_MENU_LOCALIZATION_TEST_EXEC)
 TEST_EXECS += $(PREFERENCES_PF_TEST_EXEC)
 TEST_EXECS += $(LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC)
 TEST_TARGETS := $(addprefix test-,$(subst _,-,$(patsubst %_test,%,$(notdir $(TEST_EXECS)))))
+TEST_TARGETS := $(filter-out test-localization,$(TEST_TARGETS)) test-localization-parser
 LEGACY_ROOT_TEST_EXECS := \
 	$(notdir $(TEST_EXECS)) \
 	highligh_animation_sync_test
@@ -206,271 +207,252 @@ $(EXEC): $(S_FILES) $(S_HEADERS) Makefile
 run: build
 	./$(EXEC)
 
-test: $(TEST_TARGETS)
-
-.PHONY: all build run app clean test test-level-config-hover test-operand-highlights test-operand-change-selection \
-	test-level-hover-layout \
-	test-tutorial-text test-tutorial-execution test-sector-completion-navigation test-tutorial-review-stage test-buffer-label-layout \
-	test-execution-arrow-geometry test-text-box-layout test-tutorial-arrow-animation \
-	test-highlight-animation-sync test-modal-pointer-capture test-run-result-render-order \
-	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry \
-	test-register-selection-hit
-
-.PHONY: test-display-resize test-drawing-outline test-code-layout-cly test-code-program-cp test-control-flow-cf test-code-edit-ce test-code-interaction-ci test-code-renderer-cr test-operand-feedback test-instruction-feedback-modal test-utf8-validation test-utf8-text test-escape-menu-localization
-.PHONY: test-sector-selection-layout test-architecture-heading-localization test-preferences-pf test-language-preference-integration
-.PHONY: test-reset-menu-localization
-
 .PHONY: test-assets
 test-assets:
 	ruby scripts/test_asset_links.rb "$(TEST_BUILD_DIR)"
 
 $(TEST_BUILD_DIR): test-assets
 
-test-modal-pointer-capture: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(MODAL_POINTER_CAPTURE_TEST_SOURCE) $(TEST_SOURCES) -o $(MODAL_POINTER_CAPTURE_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(MODAL_POINTER_CAPTURE_TEST_EXEC)
+# Test objects are isolated from production and sanitizer builds. The common
+# production objects use normal flags; test-only macro variants are separate.
+TEST_SOURCE_FILES := $(wildcard tests/*.c)
+TEST_OBJECT_DIR := $(TEST_BUILD_DIR)/obj
+TEST_COMPILE_INCLUDES = $(SDL_INCLUDES) -F$(FRAMEWORK_DIR)
+TEST_COMMON_OBJECTS := $(patsubst $(S_DIR)/%.c,$(TEST_OBJECT_DIR)/source/%.o,$(TEST_SOURCES))
+TEST_SOURCE_OBJECTS := $(patsubst tests/%.c,$(TEST_OBJECT_DIR)/tests/%.o,$(TEST_SOURCE_FILES))
+TEST_NAMES := $(patsubst %_test,%,$(notdir $(TEST_EXECS)))
+LOCALIZATION_VALIDATE_EXEC := $(TEST_BUILD_DIR)/localization_validate
 
-test-run-result-render-order: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(RUN_RESULT_RENDER_ORDER_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/levels_lv.c $(S_DIR)/ui/run_result_rr.c,$(TEST_SOURCES)) -o $(RUN_RESULT_RENDER_ORDER_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(RUN_RESULT_RENDER_ORDER_TEST_EXEC)
+test_source_objects = $(patsubst $(S_DIR)/%.c,$(TEST_OBJECT_DIR)/source/%.o,$(1))
 
-test-value-box-transport: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(VALUE_BOX_TRANSPORT_TEST_SOURCE) \
-	    $(S_DIR)/ui/value_box_vb.c $(S_DIR)/dimensions_dm.c -o $(VALUE_BOX_TRANSPORT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(VALUE_BOX_TRANSPORT_TEST_EXEC)
+TEST_VARIANT_SOURCE_tr_tutorial = $(S_DIR)/tutorial_tr.c
+TEST_VARIANT_OBJECT_tr_tutorial = $(TEST_OBJECT_DIR)/variants/tr_tutorial/tutorial_tr.o
+TEST_VARIANT_DEFINES_tr_tutorial = -DTR_TUTORIAL_TESTING
+TEST_VARIANT_SOURCE_trv_review = $(S_DIR)/ui/tutorial_review_trv.c
+TEST_VARIANT_OBJECT_trv_review = $(TEST_OBJECT_DIR)/variants/trv_review/tutorial_review_trv.o
+TEST_VARIANT_DEFINES_trv_review = -DTRV_TESTING
+TEST_VARIANT_SOURCE_tx_styled = $(S_DIR)/text_tx.c
+TEST_VARIANT_OBJECT_tx_styled = $(TEST_OBJECT_DIR)/variants/tx_styled/text_tx.o
+TEST_VARIANT_DEFINES_tx_styled = -DTX_STYLED_TEXT_TESTING
+TEST_VARIANT_SOURCE_tx_tutorial = $(S_DIR)/text_tx.c
+TEST_VARIANT_OBJECT_tx_tutorial = $(TEST_OBJECT_DIR)/variants/tx_tutorial/text_tx.o
+TEST_VARIANT_DEFINES_tx_tutorial = -DTX_STYLED_TEXT_TESTING -DTX_GLOBAL_MSG_TESTING
+TEST_VARIANT_SOURCE_cw_program = $(S_DIR)/code_window_cw.c
+TEST_VARIANT_OBJECT_cw_program = $(TEST_OBJECT_DIR)/variants/cw_program/code_window_cw.o
+TEST_VARIANT_DEFINES_cw_program = -DCW_PROGRAM_TESTING
+TEST_VARIANT_SOURCE_cw_tutorial = $(S_DIR)/code_window_cw.c
+TEST_VARIANT_OBJECT_cw_tutorial = $(TEST_OBJECT_DIR)/variants/cw_tutorial/code_window_cw.o
+TEST_VARIANT_DEFINES_cw_tutorial = -DCW_CHALLENGE_TEXT_TESTING -DCW_PROGRAM_TESTING
+TEST_VARIANT_SOURCE_level_text = $(S_DIR)/level_text_lt.c
+TEST_VARIANT_OBJECT_level_text = $(TEST_OBJECT_DIR)/variants/level_text/level_text_lt.o
+TEST_VARIANT_DEFINES_level_text = -DLEVEL_TEXT_TESTING
+TEST_VARIANT_SOURCE_preferences = $(S_DIR)/storage/preferences_pf.c
+TEST_VARIANT_OBJECT_preferences = $(TEST_OBJECT_DIR)/variants/preferences/preferences_pf.o
+TEST_VARIANT_DEFINES_preferences = -DPREFERENCES_TESTING
+TEST_VARIANTS = tr_tutorial trv_review tx_styled tx_tutorial cw_program cw_tutorial level_text preferences
+TEST_VARIANT_OBJECTS = $(foreach variant,$(TEST_VARIANTS),$(TEST_VARIANT_OBJECT_$(variant)))
+TEST_DEPFILES = $(TEST_COMMON_OBJECTS:.o=.d) $(TEST_SOURCE_OBJECTS:.o=.d) $(TEST_VARIANT_OBJECTS:.o=.d)
+.SECONDARY: $(TEST_DEPFILES)
 
-test-registers-highlight-geometry: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(REGISTERS_HIGHLIGHT_GEOMETRY_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/registers_rg.c,$(TEST_SOURCES)) -o $(REGISTERS_HIGHLIGHT_GEOMETRY_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(REGISTERS_HIGHLIGHT_GEOMETRY_TEST_EXEC)
+define TEST_VARIANT_RULE
+$(TEST_VARIANT_OBJECT_$(1)): $(TEST_VARIANT_SOURCE_$(1)) $(patsubst %.o,%.d,$(TEST_VARIANT_OBJECT_$(1))) Makefile | $(TEST_BUILD_DIR)
+	@mkdir -p $$(@D)
+	$(CC) $(CFLAGS) $(TEST_COMPILE_INCLUDES) $(TEST_VARIANT_DEFINES_$(1)) -MMD -MP -MF $$(@:.o=.d) -MT $$@ -c $$< -o $$@
+$(patsubst %.o,%.d,$(TEST_VARIANT_OBJECT_$(1))): $(TEST_VARIANT_SOURCE_$(1)) Makefile | $(TEST_BUILD_DIR)
+	@mkdir -p $$(@D)
+	$(CC) $(CFLAGS) $(TEST_COMPILE_INCLUDES) $(TEST_VARIANT_DEFINES_$(1)) -MM -MP -MT $(TEST_VARIANT_OBJECT_$(1)) -MF $$@ $$<
+endef
 
-test-register-selection-hit: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(REGISTER_SELECTION_HIT_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/registers_rg.c,$(TEST_SOURCES)) -o $(REGISTER_SELECTION_HIT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(REGISTER_SELECTION_HIT_TEST_EXEC)
+$(foreach variant,$(TEST_VARIANTS),$(eval $(call TEST_VARIANT_RULE,$(variant))))
 
-test-highlight-animation-sync: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DTR_TUTORIAL_TESTING -DCW_PROGRAM_TESTING $(HIGHLIGHT_ANIMATION_SYNC_TEST_SOURCE) $(TEST_SOURCES) -o $(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC)
+$(TEST_OBJECT_DIR)/source/%.d: $(S_DIR)/%.c Makefile | $(TEST_BUILD_DIR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(TEST_COMPILE_INCLUDES) -MM -MP -MT $(patsubst %.d,%.o,$@) -MF $@ $<
 
-test-tutorial-arrow-animation: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DTR_TUTORIAL_TESTING $(TUTORIAL_ARROW_ANIMATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/arrow_ar.c $(S_DIR)/tutorial_tr.c,$(TEST_SOURCES)) -o $(TUTORIAL_ARROW_ANIMATION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(TUTORIAL_ARROW_ANIMATION_TEST_EXEC)
+$(TEST_OBJECT_DIR)/source/%.o: $(S_DIR)/%.c $(TEST_OBJECT_DIR)/source/%.d Makefile | $(TEST_BUILD_DIR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(TEST_COMPILE_INCLUDES) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $< -o $@
 
-test-text-box-layout: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(TEXT_BOX_LAYOUT_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/text_tx.c $(S_DIR)/ui/run_result_rr.c,$(TEST_SOURCES)) -o $(TEXT_BOX_LAYOUT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(TEXT_BOX_LAYOUT_TEST_EXEC)
+$(TEST_OBJECT_DIR)/tests/%.d: tests/%.c Makefile | $(TEST_BUILD_DIR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(TEST_COMPILE_INCLUDES) $(TEST_DEFINES_$(patsubst %_test,%,$(notdir $*))) -MM -MP -MT $(patsubst %.d,%.o,$@) -MF $@ $<
 
-test-io-rail-geometry: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(IO_RAIL_GEOMETRY_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/game_mechanics_mc.c,$(TEST_SOURCES)) -o $(IO_RAIL_GEOMETRY_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(IO_RAIL_GEOMETRY_TEST_EXEC)
+$(TEST_OBJECT_DIR)/tests/%.o: tests/%.c $(TEST_OBJECT_DIR)/tests/%.d Makefile | $(TEST_BUILD_DIR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(TEST_COMPILE_INCLUDES) $(TEST_DEFINES_$(patsubst %_test,%,$(notdir $*))) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $< -o $@
 
-test-execution-arrow-geometry: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(EXECUTION_ARROW_GEOMETRY_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/arrow_ar.c,$(TEST_SOURCES)) -o $(EXECUTION_ARROW_GEOMETRY_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(EXECUTION_ARROW_GEOMETRY_TEST_EXEC)
+test_variant_sources = $(foreach variant,$(TEST_VARIANTS_$(1)),$(TEST_VARIANT_SOURCE_$(variant)))
+test_variant_objects = $(foreach variant,$(TEST_VARIANTS_$(1)),$(TEST_VARIANT_OBJECT_$(variant)))
+test_production_objects = $(if $(filter yes,$(TEST_EXPLICIT_$(1))),\
+	$(call test_source_objects,$(TEST_ONLY_$(1))),\
+	$(filter-out $(call test_source_objects,$(TEST_EXCLUDE_$(1)) $(call test_variant_sources,$(1))),$(TEST_COMMON_OBJECTS))) \
+	$(call test_variant_objects,$(1))
 
-test-buffer-label-layout: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(BUFFER_LABEL_LAYOUT_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/main.c $(S_DIR)/buffers_bf.c,$(S_FILES)) -o $(BUFFER_LABEL_LAYOUT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(BUFFER_LABEL_LAYOUT_TEST_EXEC)
+# Explicit inclusions and link doubles must not duplicate their production TU.
+TEST_EXCLUDE_run_result_render_order = $(S_DIR)/stages.c $(S_DIR)/levels_lv.c $(S_DIR)/ui/run_result_rr.c
+TEST_EXCLUDE_registers_highlight_geometry = $(S_DIR)/registers_rg.c
+TEST_EXCLUDE_register_selection_hit = $(S_DIR)/registers_rg.c
+TEST_EXCLUDE_tutorial_arrow_animation = $(S_DIR)/arrow_ar.c $(S_DIR)/tutorial_tr.c
+TEST_EXCLUDE_text_box_layout = $(S_DIR)/text_tx.c $(S_DIR)/ui/run_result_rr.c
+TEST_EXCLUDE_io_rail_geometry = $(S_DIR)/game_mechanics_mc.c
+TEST_EXCLUDE_execution_arrow_geometry = $(S_DIR)/arrow_ar.c
+TEST_EXCLUDE_buffer_label_layout = $(S_DIR)/buffers_bf.c
+TEST_EXCLUDE_sector_completion_navigation = $(S_DIR)/stages.c $(S_DIR)/storage/save_sv.c
+TEST_EXCLUDE_tutorial_review_stage = $(S_DIR)/stages.c $(S_DIR)/stage_buttons_sb.c
+TEST_EXCLUDE_tutorial_execution = $(S_DIR)/stages.c $(S_DIR)/stage_buttons_sb.c $(S_DIR)/level_config.c
+TEST_EXCLUDE_operand_change_selection = $(S_DIR)/stages.c $(S_DIR)/code_window_cw.c
+TEST_EXCLUDE_level_hover_layout = $(S_DIR)/ui/screens/select_level_sl.c
+TEST_EXCLUDE_automatic_jump_label = $(S_DIR)/stages.c $(S_DIR)/code_window_cw.c
+TEST_EXCLUDE_code_line_clone = $(S_DIR)/stages.c $(S_DIR)/code_window_cw.c $(S_DIR)/code_edit_ce.c
+TEST_EXCLUDE_escape_menu_localization = $(S_DIR)/ui/escape_menu_em.c
+TEST_EXCLUDE_utf8_text = $(S_DIR)/text_tx.c $(S_DIR)/ui/screens/screen_common_sc.c
+TEST_EXCLUDE_sector_selection_layout = $(S_DIR)/ui/screens/select_sector_ss.c
+TEST_EXCLUDE_reset_menu_localization = $(S_DIR)/ui/rest_menu_rm.c
+TEST_EXCLUDE_architecture_heading_localization = $(S_DIR)/registers_rg.c $(S_DIR)/immediates_im.c $(S_DIR)/instruction_window_iw.c $(S_DIR)/arrow_ar.c
+TEST_EXCLUDE_language_preference_integration = $(S_DIR)/ui/escape_menu_em.c $(S_DIR)/storage/save_sv.c $(S_DIR)/ui/screens/select_player_sp.c
 
-test-sector-completion-navigation: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(SECTOR_COMPLETION_NAVIGATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/storage/save_sv.c,$(TEST_SOURCES)) -o $(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC)
+TEST_EXPLICIT_code_layout_cly = yes
+TEST_ONLY_code_layout_cly = $(S_DIR)/code_layout_cly.c
+TEST_EXPLICIT_code_program_cp = yes
+TEST_ONLY_code_program_cp = $(S_DIR)/code_program_cp.c $(S_DIR)/list.c
+TEST_EXPLICIT_control_flow_cf = yes
+TEST_ONLY_control_flow_cf = $(S_DIR)/control_flow_cf.c $(S_DIR)/code_program_cp.c $(S_DIR)/list.c
+TEST_EXPLICIT_value_box_transport = yes
+TEST_ONLY_value_box_transport = $(S_DIR)/ui/value_box_vb.c $(S_DIR)/dimensions_dm.c
+TEST_EXPLICIT_code_interaction_ci = yes
+TEST_ONLY_code_interaction_ci = $(S_DIR)/code_interaction_ci.c
+TEST_EXPLICIT_localization = yes
+TEST_ONLY_localization = $(S_DIR)/utf8_u8.c
+TEST_EXPLICIT_instruction_feedback_modal = yes
+TEST_EXPLICIT_utf8_validation = yes
+TEST_ONLY_utf8_validation = $(S_DIR)/utf8_u8.c
+TEST_EXPLICIT_preferences_pf = yes
+TEST_ONLY_preferences_pf = $(S_DIR)/localization_l10n.c $(S_DIR)/utf8_u8.c
+TEST_EXPLICIT_localization_validate = yes
+TEST_ONLY_localization_validate = $(S_DIR)/localization_l10n.c $(S_DIR)/gameplay/operand_feedback_of.c $(S_DIR)/level_text_lt.c $(S_DIR)/utf8_u8.c
 
-test-tutorial-review-stage: | $(TEST_BUILD_DIR)
-	# Real stage, stage-button, review and tutorial code with execution doubles.
-	$(CC) $(CFLAGS) -DTR_TUTORIAL_TESTING -DTRV_TESTING $(TUTORIAL_REVIEW_STAGE_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/stage_buttons_sb.c,$(TEST_SOURCES)) -o $(TUTORIAL_REVIEW_STAGE_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(TUTORIAL_REVIEW_STAGE_TEST_EXEC)
+TEST_DEFINES_highlight_animation_sync = -DTR_TUTORIAL_TESTING -DCW_PROGRAM_TESTING
+TEST_DEFINES_tutorial_arrow_animation = -DTR_TUTORIAL_TESTING
+TEST_DEFINES_tutorial_review_stage = -DTR_TUTORIAL_TESTING -DTRV_TESTING
+TEST_DEFINES_tutorial_text = -DTR_TUTORIAL_TESTING -DTRV_TESTING -DTX_STYLED_TEXT_TESTING -DTX_GLOBAL_MSG_TESTING -DCW_CHALLENGE_TEXT_TESTING -DCW_PROGRAM_TESTING
+TEST_DEFINES_operand_change_selection = -DCW_PROGRAM_TESTING
+TEST_DEFINES_operand_highlights = -DTR_TUTORIAL_TESTING
+TEST_DEFINES_level_config_hover = -DLEVEL_TEXT_TESTING
+TEST_DEFINES_level_hover_layout = -DTX_STYLED_TEXT_TESTING
+TEST_DEFINES_automatic_jump_label = -DCW_PROGRAM_TESTING
+TEST_DEFINES_utf8_text = -DTX_STYLED_TEXT_TESTING
+TEST_DEFINES_preferences_pf = -DPREFERENCES_TESTING
+TEST_DEFINES_language_preference_integration = -DPREFERENCES_TESTING
 
-test-tutorial-execution: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(TUTORIAL_EXECUTION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/stage_buttons_sb.c $(S_DIR)/level_config.c,$(TEST_SOURCES)) -o $(TUTORIAL_EXECUTION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(TUTORIAL_EXECUTION_TEST_EXEC)
+TEST_VARIANTS_operand_highlights = tr_tutorial
+TEST_VARIANTS_highlight_animation_sync = tr_tutorial cw_program
+TEST_VARIANTS_tutorial_review_stage = tr_tutorial trv_review
+TEST_VARIANTS_tutorial_text = tr_tutorial trv_review tx_tutorial cw_tutorial
+TEST_VARIANTS_level_config_hover = level_text
+TEST_VARIANTS_level_hover_layout = tx_styled
+TEST_VARIANTS_preferences_pf = preferences
+TEST_VARIANTS_language_preference_integration = preferences
 
-test-tutorial-text: | $(TEST_BUILD_DIR)
-	# Test-only row source enables content assertions without production metadata.
-	$(CC) $(CFLAGS) \
-	    -DTR_TUTORIAL_TESTING \
-	    -DTRV_TESTING \
-	    -DTX_STYLED_TEXT_TESTING \
-	    -DTX_GLOBAL_MSG_TESTING \
-	    -DCW_CHALLENGE_TEXT_TESTING \
-	    -DCW_PROGRAM_TESTING \
-	    $(TUTORIAL_TEXT_TEST_SOURCE) $(TEST_SOURCES) -o $(TUTORIAL_TEXT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(TUTORIAL_TEXT_TEST_EXEC)
+TEST_SDL_LINK = modal_pointer_capture run_result_render_order registers_highlight_geometry register_selection_hit \
+	highlight_animation_sync tutorial_arrow_animation text_box_layout value_box_transport io_rail_geometry execution_arrow_geometry \
+	buffer_label_layout sector_completion_navigation tutorial_review_stage tutorial_execution tutorial_text \
+	operand_change_selection operand_highlights level_config_hover level_hover_layout display_resize drawing_outline \
+	code_layout_cly code_edit_ce automatic_jump_label code_renderer_cr code_line_clone operand_feedback instruction_feedback_modal \
+	escape_menu_localization utf8_text sector_selection_layout reset_menu_localization \
+	architecture_heading_localization language_preference_integration
+TEST_SDL_LINK_FLAGS = $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+test_sdl_link_flags = $(if $(filter $(1),$(TEST_SDL_LINK)),$(TEST_SDL_LINK_FLAGS))
+TEST_RUNNER_TARGET_localization = test-localization-parser
 
-test-operand-change-selection: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DCW_PROGRAM_TESTING $(OPERAND_CHANGE_SELECTION_TEST_SOURCE) \
-		$(filter-out $(S_DIR)/stages.c $(S_DIR)/code_window_cw.c,$(TEST_SOURCES)) -o $(OPERAND_CHANGE_SELECTION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(OPERAND_CHANGE_SELECTION_TEST_EXEC)
+TEST_NAMES := $(sort $(TEST_NAMES))
+$(foreach name,$(TEST_NAMES),$(eval $(TEST_BUILD_DIR)/$(name)_test: $(TEST_OBJECT_DIR)/tests/$(name)_test.o $(call test_production_objects,$(name)) Makefile | $(TEST_BUILD_DIR)))
 
-test-operand-highlights: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DTR_TUTORIAL_TESTING $(OPERAND_HIGHLIGHTS_TEST_SOURCE) $(TEST_SOURCES) -o $(OPERAND_HIGHLIGHTS_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(OPERAND_HIGHLIGHTS_TEST_EXEC)
+define TEST_RUNNER_RULE
+.PHONY: $(if $(TEST_RUNNER_TARGET_$(1)),$(TEST_RUNNER_TARGET_$(1)),test-$(subst _,-,$(1)))
+$(if $(TEST_RUNNER_TARGET_$(1)),$(TEST_RUNNER_TARGET_$(1)),test-$(subst _,-,$(1))): $(TEST_BUILD_DIR)/$(1)_test
+	@./"$(TEST_BUILD_DIR)/$(1)_test"
+endef
 
-test-level-config-hover: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DLEVEL_TEXT_TESTING $(LEVEL_CONFIG_HOVER_TEST_SOURCE) $(TEST_SOURCES) -o $(LEVEL_CONFIG_HOVER_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(LEVEL_CONFIG_HOVER_TEST_EXEC)
+$(foreach name,$(TEST_NAMES),$(eval $(call TEST_RUNNER_RULE,$(name))))
 
-test-level-hover-layout: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DTX_STYLED_TEXT_TESTING $(LEVEL_HOVER_LAYOUT_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/ui/screens/select_level_sl.c,$(TEST_SOURCES)) -o $(LEVEL_HOVER_LAYOUT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(LEVEL_HOVER_LAYOUT_TEST_EXEC)
+$(TEST_BUILD_DIR)/%_test:
+	$(CC) $(CFLAGS) $< $(call test_production_objects,$*) -o $@ $(SDL_INCLUDES) \
+	    $(call test_sdl_link_flags,$*)
 
-test-display-resize: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(DISPLAY_RESIZE_TEST_SOURCE) $(TEST_SOURCES) -o $(DISPLAY_RESIZE_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(DISPLAY_RESIZE_TEST_EXEC)
+$(LOCALIZATION_VALIDATE_EXEC): $(TEST_OBJECT_DIR)/tests/localization_validate.o $(call test_production_objects,localization_validate) Makefile | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $< $(call test_production_objects,localization_validate) -o $@ $(SDL_INCLUDES) -F$(FRAMEWORK_DIR)
 
-test-drawing-outline: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(DRAWING_OUTLINE_TEST_SOURCE) $(TEST_SOURCES) -o $(DRAWING_OUTLINE_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(DRAWING_OUTLINE_TEST_EXEC)
+TEST_FAST_EXECS = $(UTF8_VALIDATION_TEST_EXEC) $(LOCALIZATION_TEST_EXEC) $(PREFERENCES_PF_TEST_EXEC) \
+	$(CODE_PROGRAM_CP_TEST_EXEC) $(CODE_INTERACTION_CI_TEST_EXEC) $(CODE_LAYOUT_CLY_TEST_EXEC) $(CONTROL_FLOW_CF_TEST_EXEC)
+TEST_CODE_EXECS = $(CODE_PROGRAM_CP_TEST_EXEC) $(CODE_EDIT_CE_TEST_EXEC) $(CODE_INTERACTION_CI_TEST_EXEC) \
+	$(CODE_LAYOUT_CLY_TEST_EXEC) $(CONTROL_FLOW_CF_TEST_EXEC) $(AUTOMATIC_JUMP_LABEL_TEST_EXEC) \
+	$(CODE_RENDERER_CR_TEST_EXEC) $(CODE_LINE_CLONE_TEST_EXEC) $(OPERAND_CHANGE_SELECTION_TEST_EXEC)
+TEST_EXECUTION_EXECS = $(CODE_PROGRAM_CP_TEST_EXEC) $(CONTROL_FLOW_CF_TEST_EXEC) $(RUN_RESULT_RENDER_ORDER_TEST_EXEC) \
+	$(VALUE_BOX_TRANSPORT_TEST_EXEC) $(IO_RAIL_GEOMETRY_TEST_EXEC) $(EXECUTION_ARROW_GEOMETRY_TEST_EXEC) \
+	$(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC) $(AUTOMATIC_JUMP_LABEL_TEST_EXEC) $(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC)
+TEST_TUTORIAL_EXECS = $(TUTORIAL_TEXT_TEST_EXEC) $(TUTORIAL_EXECUTION_TEST_EXEC) $(TUTORIAL_REVIEW_STAGE_TEST_EXEC) \
+	$(TUTORIAL_ARROW_ANIMATION_TEST_EXEC) $(OPERAND_HIGHLIGHTS_TEST_EXEC) $(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC)
+TEST_LEVELS_EXECS = $(LEVEL_CONFIG_HOVER_TEST_EXEC) $(LEVEL_HOVER_LAYOUT_TEST_EXEC) \
+	$(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC) $(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
+	$(TUTORIAL_EXECUTION_TEST_EXEC) $(TUTORIAL_TEXT_TEST_EXEC)
+TEST_UI_EXECS = $(BUFFER_LABEL_LAYOUT_TEST_EXEC) $(DISPLAY_RESIZE_TEST_EXEC) $(DRAWING_OUTLINE_TEST_EXEC) \
+	$(EXECUTION_ARROW_GEOMETRY_TEST_EXEC) $(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC) \
+	$(INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC) $(MODAL_POINTER_CAPTURE_TEST_EXEC) \
+	$(REGISTERS_HIGHLIGHT_GEOMETRY_TEST_EXEC) $(REGISTER_SELECTION_HIT_TEST_EXEC) \
+	$(RUN_RESULT_RENDER_ORDER_TEST_EXEC) $(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
+	$(TEXT_BOX_LAYOUT_TEST_EXEC) $(VALUE_BOX_TRANSPORT_TEST_EXEC) $(LEVEL_HOVER_LAYOUT_TEST_EXEC)
+TEST_LOCALIZATION_EXECS = $(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC) $(ESCAPE_MENU_LOCALIZATION_TEST_EXEC) \
+	$(LOCALIZATION_TEST_EXEC) $(LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC) $(PREFERENCES_PF_TEST_EXEC) \
+	$(RESET_MENU_LOCALIZATION_TEST_EXEC) $(UTF8_TEXT_TEST_EXEC) $(UTF8_VALIDATION_TEST_EXEC)
+TEST_CONTENT_EXECS = $(LEVEL_CONFIG_HOVER_TEST_EXEC) $(TUTORIAL_TEXT_TEST_EXEC) \
+	$(OPERAND_FEEDBACK_TEST_EXEC) $(LOCALIZATION_VALIDATE_EXEC)
 
-test-code-layout-cly: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(CODE_LAYOUT_CLY_TEST_SOURCE) $(S_DIR)/code_layout_cly.c -o $(CODE_LAYOUT_CLY_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(CODE_LAYOUT_CLY_TEST_EXEC)
+.PHONY: test test-fast test-code test-execution test-tutorial test-levels test-ui test-localization test-content \
+	test-full test-build test-run test-headless test-sanitize
 
-test-code-program-cp: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(CODE_PROGRAM_CP_TEST_SOURCE) $(S_DIR)/code_program_cp.c $(S_DIR)/list.c -o $(CODE_PROGRAM_CP_TEST_EXEC)
-	./$(CODE_PROGRAM_CP_TEST_EXEC)
+test-build: $(TEST_EXECS) $(LOCALIZATION_VALIDATE_EXEC)
 
-test-control-flow-cf: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(SDL_INCLUDES) -F$(FRAMEWORK_DIR) $(CONTROL_FLOW_CF_TEST_SOURCE) $(S_DIR)/control_flow_cf.c $(S_DIR)/code_program_cp.c $(S_DIR)/list.c -o $(CONTROL_FLOW_CF_TEST_EXEC)
-	./$(CONTROL_FLOW_CF_TEST_EXEC)
+test-run:
+	@set -e; for binary in $(foreach binary,$(TEST_EXECS),"$(binary)"); do \
+		printf '==> %s\n' "$$binary"; \
+		"$$binary"; \
+	done
+	@./"$(LOCALIZATION_VALIDATE_EXEC)" data/locales/en.cfg data/locales/es.cfg data/levels
 
-test-code-edit-ce: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(CODE_EDIT_CE_TEST_SOURCE) $(TEST_SOURCES) -o $(CODE_EDIT_CE_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(CODE_EDIT_CE_TEST_EXEC)
+test-full: test-build
+	$(MAKE) test-run
 
-test-automatic-jump-label: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(AUTOMATIC_JUMP_LABEL_TEST_SOURCE) \
-		$(filter-out $(S_DIR)/stages.c $(S_DIR)/code_window_cw.c,$(TEST_SOURCES)) -o $(AUTOMATIC_JUMP_LABEL_TEST_EXEC) \
-		$(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(AUTOMATIC_JUMP_LABEL_TEST_EXEC)
+test: test-full
 
-.PHONY: test-automatic-jump-label
+test-fast: $(TEST_FAST_EXECS)
+	@set -e; for binary in $(foreach binary,$(TEST_FAST_EXECS),"$(binary)"); do "$$binary"; done
 
-test-code-interaction-ci: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(CODE_INTERACTION_CI_TEST_SOURCE) $(S_DIR)/code_interaction_ci.c -o $(CODE_INTERACTION_CI_TEST_EXEC)
-	./$(CODE_INTERACTION_CI_TEST_EXEC)
+test-code: $(TEST_CODE_EXECS)
+	@set -e; for binary in $(foreach binary,$(TEST_CODE_EXECS),"$(binary)"); do "$$binary"; done
 
-test-code-renderer-cr: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(CODE_RENDERER_CR_TEST_SOURCE) $(TEST_SOURCES) -o $(CODE_RENDERER_CR_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(CODE_RENDERER_CR_TEST_EXEC)
+test-execution: $(TEST_EXECUTION_EXECS)
+	@set -e; for binary in $(foreach binary,$(TEST_EXECUTION_EXECS),"$(binary)"); do "$$binary"; done
 
-test-code-line-clone: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(CODE_LINE_CLONE_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/code_window_cw.c $(S_DIR)/code_edit_ce.c,$(TEST_SOURCES)) -o $(CODE_LINE_CLONE_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(CODE_LINE_CLONE_TEST_EXEC)
+test-tutorial: $(TEST_TUTORIAL_EXECS)
+	@set -e; for binary in $(foreach binary,$(TEST_TUTORIAL_EXECS),"$(binary)"); do "$$binary"; done
 
-.PHONY: test-code-line-clone
+test-levels: $(TEST_LEVELS_EXECS)
+	@set -e; for binary in $(foreach binary,$(TEST_LEVELS_EXECS),"$(binary)"); do "$$binary"; done
 
-test-operand-feedback: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(OPERAND_FEEDBACK_TEST_SOURCE) $(TEST_SOURCES) -o $(OPERAND_FEEDBACK_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(OPERAND_FEEDBACK_TEST_EXEC)
+test-ui: $(TEST_UI_EXECS)
+	@set -e; for binary in $(foreach binary,$(TEST_UI_EXECS),"$(binary)"); do "$$binary"; done
 
-test-instruction-feedback-modal: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(INSTRUCTION_FEEDBACK_MODAL_TEST_SOURCE) -o $(INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(INSTRUCTION_FEEDBACK_MODAL_TEST_EXEC)
+test-localization: $(TEST_LOCALIZATION_EXECS)
+	@set -e; for binary in $(foreach binary,$(TEST_LOCALIZATION_EXECS),"$(binary)"); do "$$binary"; done
 
-.PHONY: test-localization validate-localization
-test-localization: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(LOCALIZATION_TEST_SOURCE) $(S_DIR)/utf8_u8.c -o $(LOCALIZATION_TEST_EXEC)
-	./$(LOCALIZATION_TEST_EXEC)
+test-content: $(TEST_CONTENT_EXECS)
+	@set -e; \
+	"$(LEVEL_CONFIG_HOVER_TEST_EXEC)"; \
+	"$(TUTORIAL_TEXT_TEST_EXEC)"; \
+	"$(OPERAND_FEEDBACK_TEST_EXEC)"; \
+	./"$(LOCALIZATION_VALIDATE_EXEC)" data/locales/en.cfg data/locales/es.cfg data/levels
 
-test-escape-menu-localization: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(ESCAPE_MENU_LOCALIZATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/ui/escape_menu_em.c,$(TEST_SOURCES)) -o $(ESCAPE_MENU_LOCALIZATION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(ESCAPE_MENU_LOCALIZATION_TEST_EXEC)
-
-validate-localization: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) tests/localization_validate.c \
-	    $(S_DIR)/localization_l10n.c $(S_DIR)/gameplay/operand_feedback_of.c \
-	    $(S_DIR)/level_text_lt.c $(S_DIR)/utf8_u8.c \
-	    -o $(TEST_BUILD_DIR)/localization_validate \
-	    $(SDL_INCLUDES) -F$(FRAMEWORK_DIR)
-	./$(TEST_BUILD_DIR)/localization_validate data/locales/en.cfg data/locales/es.cfg \
-	    data/levels
-
-test-utf8-validation: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(UTF8_VALIDATION_TEST_SOURCE) $(S_DIR)/utf8_u8.c -o $(UTF8_VALIDATION_TEST_EXEC)
-	./$(UTF8_VALIDATION_TEST_EXEC)
-
-test-utf8-text: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DTX_STYLED_TEXT_TESTING $(UTF8_TEXT_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/text_tx.c $(S_DIR)/ui/screens/screen_common_sc.c,$(TEST_SOURCES)) -o $(UTF8_TEXT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(UTF8_TEXT_TEST_EXEC)
-
-test-sector-selection-layout: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(SECTOR_SELECTION_LAYOUT_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/ui/screens/select_sector_ss.c,$(TEST_SOURCES)) \
-	    -o $(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(SECTOR_SELECTION_LAYOUT_TEST_EXEC)
-
-test-reset-menu-localization: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(RESET_MENU_LOCALIZATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/ui/rest_menu_rm.c,$(TEST_SOURCES)) -o $(RESET_MENU_LOCALIZATION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(RESET_MENU_LOCALIZATION_TEST_EXEC)
-
-test-architecture-heading-localization: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) $(ARCHITECTURE_HEADING_LOCALIZATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/registers_rg.c $(S_DIR)/immediates_im.c \
-	        $(S_DIR)/instruction_window_iw.c $(S_DIR)/arrow_ar.c,$(TEST_SOURCES)) \
-	    -o $(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(ARCHITECTURE_HEADING_LOCALIZATION_TEST_EXEC)
-
-test-preferences-pf: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DPREFERENCES_TESTING $(PREFERENCES_PF_TEST_SOURCE) \
-	    $(S_DIR)/storage/preferences_pf.c $(S_DIR)/localization_l10n.c \
-	    $(S_DIR)/utf8_u8.c -o $(PREFERENCES_PF_TEST_EXEC)
-	./$(PREFERENCES_PF_TEST_EXEC)
-
-test-language-preference-integration: | $(TEST_BUILD_DIR)
-	$(CC) $(CFLAGS) -DPREFERENCES_TESTING $(LANGUAGE_PREFERENCE_INTEGRATION_TEST_SOURCE) \
-	    $(filter-out $(S_DIR)/ui/escape_menu_em.c $(S_DIR)/storage/save_sv.c \
-	        $(S_DIR)/ui/screens/select_player_sp.c,$(TEST_SOURCES)) \
-	    -o $(LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC) \
-	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
-	./$(LANGUAGE_PREFERENCE_INTEGRATION_TEST_EXEC)
+-include $(wildcard $(TEST_DEPFILES))
 
 ############################
 # App bundle target
@@ -587,4 +569,4 @@ format-check:
 check-infrastructure: check-clean
 	ruby scripts/check_infrastructure.rb
 
-verify: check-infrastructure format-check all test validate-localization
+verify: check-infrastructure format-check all test

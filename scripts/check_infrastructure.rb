@@ -339,8 +339,18 @@ makefile = File.read('Makefile')
 test_names = Dir['tests/*_test.c'].map { |path| File.basename(path, '_test.c').tr('_', '-') }.sort
 discovered, result = Open3.capture2('make', '-n', 'test')
 require_check(result.success?, 'make -n test failed')
-executed = discovered.scan(%r{^\./build/tests/([^\s]+)_test$}).flatten.map { |name| name.tr('_', '-') }.sort
-require_check(executed == test_names, 'Test source/recipe execution inventory mismatch')
+run_line = discovered.lines.find { |line| line.include?('for binary in ') }
+require_check(run_line, 'Complete test target has no sequential binary runner')
+executed = run_line.scan(%r{"build/tests/([a-z0-9_]+)_test"}).flatten.map { |name| name.tr('_', '-') }.sort
+require_check(executed == test_names && executed.uniq == executed,
+              'Test source/full-suite execution inventory mismatch')
+require_check(discovered.include?('./"build/tests/localization_validate" data/locales/en.cfg data/locales/es.cfg data/levels'),
+              'Full test target omits production-content validation')
+%w[test-fast test-code test-execution test-tutorial test-levels test-ui
+   test-localization test-content test-full test-build test-run].each do |target|
+  _, target_result = Open3.capture2('make', '-n', target)
+  require_check(target_result.success?, "Invalid test workflow target: #{target}")
+end
 require_check(makefile.include?("clean:\n\truby scripts/clean_artifacts.rb --execute"), 'Unexpected clean recipe')
 require_check(!makefile.match?(/rm -rf|assemblyArchitect\*|\.swp|find .*dSYM/), 'Unsafe Make cleanup')
 
