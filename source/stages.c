@@ -295,7 +295,8 @@ static void flag_handler(level_flags_t *flags, int clicked_button)
 
 	switch (clicked_button) {
 	case PLAY:
-		if (flags->play == false && flags->step_fst == false) {
+		if (flags->play == false && flags->step_fst == false &&
+		    cp_count(cw_get_code_program()) > 0) {
 			ar_reset_execution_arrow();
 		}
 		flags->play         = true;
@@ -320,7 +321,8 @@ static void flag_handler(level_flags_t *flags, int clicked_button)
 		ax_set_arrow_mdelta(false);
 		break;
 	case FAST:
-		if (flags->play == false && flags->step_fst == false) {
+		if (flags->play == false && flags->step_fst == false &&
+		    cp_count(cw_get_code_program()) > 0) {
 			ar_reset_execution_arrow();
 		}
 		flags->fast         = true;
@@ -334,7 +336,8 @@ static void flag_handler(level_flags_t *flags, int clicked_button)
 		ax_set_arrow_mdelta(true);
 		break;
 	case STEP:
-		if (flags->step_fst == false) {
+		if (flags->step_fst == false &&
+		    cp_count(cw_get_code_program()) > 0) {
 			ar_reset_execution_arrow();
 		}
 		flags->step_fst     = true;
@@ -735,6 +738,7 @@ int stage_level(int level_id)
 	int op_flag = mc_get_operation_flag();
 	if (!review_frame_owned && op_flag != NO_OPERATION && op_flag != MC_WIN) {
 		flags.play = false;
+		flags.step = false;
 	} else if (!review_frame_owned && op_flag == NO_OPERATION &&
 	           mc_get_run_ended() == true &&
 	           flags.step_fst == true &&

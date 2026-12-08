@@ -45,8 +45,13 @@ tutorial step activation state. With tutorials OFF, tutorial text, arrows,
 tutorial highlights, and step restrictions are removed, and operand-availability
 highlights and STEP/FAST controls are available in every level; with tutorials
 ON, each level's `ui.operand_highlights_enabled` and `ui.step_controls_enabled`
-settings apply. If startup cannot resolve the path, the menu retries resolution
-on each later effective preference change (language or tutorials); selecting
+settings apply. The optional `ui.controls_visible_when_empty` setting shows
+the execution row before an instruction is placed; it defaults to false and is
+enabled in levels 00–03. When specified, it must be `true` or `false`. Empty
+execution reports the existing incomplete-output result, while pending operands
+continue to block execution. If startup cannot resolve the path, the menu
+retries resolution on each later effective preference change (language or
+tutorials); selecting
 the current language and rendering perform no preference I/O. The menu borrows
 the startup path buffer, whose empty value requests retry; a NULL path retains
 the explicit persistence opt-out. Recovered paths are local to the save call.

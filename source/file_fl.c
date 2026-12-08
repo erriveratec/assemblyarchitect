@@ -295,7 +295,7 @@ void fl_file_initialize_level(int level_id)
 	if (lc_load_level(level_id) == SUCCESS) {
 		return;
 	}
-	fprintf(stderr, "Could not load level %d from data/levels.cfg\n", level_id);
+	fprintf(stderr, "Could not load configuration for level %d\n", level_id);
 	return;
 
 	char   *line = NULL;

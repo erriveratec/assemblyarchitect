@@ -34,6 +34,8 @@ typedef struct level_config_t {
 	int  win_arg3;
 	bool win_flag;
 	bool step_controls_enabled;
+	bool controls_visible_when_empty;
+	bool controls_visible_when_empty_invalid;
 	bool immediates_visible;
 	bool step_controls_enabled_set;
 	bool immediates_visible_set;
@@ -77,6 +79,14 @@ static bool validate_ui_properties(int level_id, const level_config_t *config)
 		fprintf(stderr,
 		        "level.cfg: level %d is missing "
 		        "ui.step_controls_enabled\n",
+		        level_id);
+		return false;
+	}
+
+	if (config->controls_visible_when_empty_invalid) {
+		fprintf(stderr,
+		        "level.cfg: level %d has an invalid "
+		        "ui.controls_visible_when_empty value (expected true or false)\n",
 		        level_id);
 		return false;
 	}
@@ -258,6 +268,7 @@ static void apply_level(int level_id, level_config_t *config)
 	             config->immediate_hints_enabled, config->flag_boxes_visible,
 	             config->operand_highlights_enabled,
 	             config->step_controls_enabled);
+	lp_set_controls_visible_when_empty(config->controls_visible_when_empty);
 
 	char title[32];
 	char win_condition[64];
@@ -319,6 +330,11 @@ static void parse_level_config_property(level_config_t *config, char *key,
 	else if (strcmp(key, "ui.step_controls_enabled") == 0) {
 		config->step_controls_enabled     = parse_bool(value);
 		config->step_controls_enabled_set = true;
+	} else if (strcmp(key, "ui.controls_visible_when_empty") == 0) {
+		if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
+			config->controls_visible_when_empty_invalid = true;
+		}
+		config->controls_visible_when_empty = parse_bool(value);
 	} else if (strcmp(key, "ui.immediates_visible") == 0) {
 		config->immediates_visible     = parse_bool(value);
 		config->immediates_visible_set = true;

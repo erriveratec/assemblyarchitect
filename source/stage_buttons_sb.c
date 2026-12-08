@@ -13,6 +13,7 @@
 #include "aux.h"
 #include <math.h>
 #include "gameplay/highlight_animation_ha.h"
+#include "gameplay/level_presentation_lp.h"
 #include "localization_l10n.h"
 #include "ui/typography_ty.h"
 #include "ui/ui_metrics_um.h"
@@ -316,7 +317,14 @@ void adjust_stage_buttons_position(int code_size)
 	int hidden_y = get_hidden_stage_buttons_y();
 	SDL_Rect sb = sb_get_stage_btns();
 	int y_final;
-	if (code_size <= 0){
+	if (lp_are_controls_visible_when_empty()) {
+		g_stage_buttons_visible = true;
+		stop->r.y = sb.y;
+		fast->r.y = sb.y;
+		play->r.y = sb.y;
+		step->r.y = sb.y;
+		return;
+	} else if (code_size <= 0){
 		g_stage_buttons_visible = false;
 		y_final = hidden_y;
 	} else {
@@ -655,6 +663,7 @@ void sb_init_stage_btns(void)
 {
 	SDL_Rect sb = sb_get_stage_btns();
 	int hidden_y = get_hidden_stage_buttons_y();
+	g_stage_buttons_visible = false;
 	SDL_Rect r0 = {.x = sb.x, .y = hidden_y, .w = sb.w, .h = sb.h};
 	
 	stop = malloc(sizeof(iface_btn_t));

@@ -751,7 +751,7 @@ reg_t *create_register(int id, btn_t *b)
 	assert(NULL != b && "The button pointer is NULL");
 	assert(id > REG_MIN && id < REG_MAX && "Invalid operand id");
 	
-	reg_t *op = malloc(sizeof(reg_t));	
+	reg_t *op = calloc(1, sizeof(*op));
 	check_mem(op);
 
 	SDL_Rect vb = vb_get_size();
@@ -763,6 +763,7 @@ reg_t *create_register(int id, btn_t *b)
 	op->value.box.w = vb.w;
 	op->value.box.h = vb.h;
 	op->value.value = NO_VALUE;
+	op->value.visible_box = true;
 	op->value.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 
 error:

@@ -1229,7 +1229,18 @@ static void test_step_controls_follow_tutorial_setting(void)
 	assert(em_init_escape_menu(NULL));
 	tr_clear();
 
-	/* Levels 00-03 hide STEP/FAST only while the tutorial introduces PLAY. */
+	/* Enabled introductory controls remain available with either setting. */
+	lp_configure(false, false, false, false, false, true);
+	for (int level = LV_LEVEL_0; level <= LV_LEVEL_3; level++) {
+		tr_set_tutorials_enabled(true);
+		lv_prepare_level_frame(level, NO_OPERATION);
+		assert(sb_are_step_btns_avail());
+		tr_set_tutorials_enabled(false);
+		lv_prepare_level_frame(level, NO_OPERATION);
+		assert(sb_are_step_btns_avail());
+	}
+
+	/* An explicitly disabled configuration remains tutorial-gated. */
 	lp_configure(false, false, false, false, false, false);
 	tr_set_tutorials_enabled(false);
 	lv_prepare_level_frame(LV_LEVEL_0, NO_OPERATION);

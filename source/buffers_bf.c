@@ -568,6 +568,7 @@ static void add_input_to_list(int value, int type)
 
 	new_input->value = value;
 	new_input->type = type;
+	new_input->visible_box = true;
 	new_input->box.x = logical_width;
 	SDL_Rect vb = vb_get_size();
 	int y_offset = (input_box.h - vb.h)/2;

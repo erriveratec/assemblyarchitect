@@ -1813,12 +1813,34 @@ void mc_run_code(void)
 	
 	for (int i = 0; i < code_size; i++){
 		code_line_t *line = cp_get(program, i);
-		if (line->state != EXECUTED){
-			execute_instruction(line, i);	
-		if (check_finishes_at_OB_correct_size() == true){
-			mc_set_run_ended(true);
-		}
+		if (line == NULL) {
+			fprintf(stderr, "execution: missing program line %d\n", i);
 			return;
+		}
+		if (line->state != EXECUTED){
+			execute_instruction(line, i);
+			if (check_finishes_at_OB_correct_size() == true) {
+				mc_set_run_ended(true);
+				return;
+			}
+			if (mc_is_executing() ||
+			    mc_get_operation_flag() != NO_OPERATION ||
+			    line->state != EXECUTED) {
+				return;
+			}
+			/* A jump may have made earlier lines executable again. */
+			for (int index = 0; index < code_size; index++) {
+				code_line_t *candidate = cp_get(program, index);
+				if (candidate == NULL) {
+					fprintf(stderr, "execution: missing program line %d\n",
+					        index);
+					return;
+				}
+				if (candidate->state != EXECUTED) {
+					return;
+				}
+			}
+			break;
 		}
 	}
 	mc_set_run_ended(true);

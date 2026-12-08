@@ -197,7 +197,7 @@ More registers are available for use
 MSG_END
 
 MSG 02
-Stepwise and fast execution modes are now available
+STEP advances one instruction; FAST accelerates execution
 MSG_END
 
 +++LEVEL ENDS 04

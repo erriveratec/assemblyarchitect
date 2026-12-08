@@ -17,6 +17,8 @@ S_HEADERS := $(shell find $(S_DIR) -type f -name '*.h')
 TEST_BUILD_DIR := build/tests
 TUTORIAL_TEXT_TEST_EXEC = $(TEST_BUILD_DIR)/tutorial_text_test
 TUTORIAL_TEXT_TEST_SOURCE = tests/tutorial_text_test.c
+TUTORIAL_EXECUTION_TEST_EXEC = $(TEST_BUILD_DIR)/tutorial_execution_test
+TUTORIAL_EXECUTION_TEST_SOURCE = tests/tutorial_execution_test.c
 TEST_SOURCES := $(filter-out $(S_DIR)/main.c,$(S_FILES))
 OPERAND_HIGHLIGHTS_TEST_EXEC = $(TEST_BUILD_DIR)/operand_highlights_test
 OPERAND_HIGHLIGHTS_TEST_SOURCE = tests/operand_highlights_test.c
@@ -102,6 +104,7 @@ TEST_EXECS := \
 	$(ESCAPE_MENU_LOCALIZATION_TEST_EXEC) \
 	$(SECTOR_SELECTION_LAYOUT_TEST_EXEC) \
 	$(TUTORIAL_TEXT_TEST_EXEC) \
+	$(TUTORIAL_EXECUTION_TEST_EXEC) \
 	$(OPERAND_HIGHLIGHTS_TEST_EXEC) \
 	$(LEVEL_CONFIG_HOVER_TEST_EXEC) \
 	$(LEVEL_HOVER_LAYOUT_TEST_EXEC) \
@@ -207,7 +210,7 @@ test: $(TEST_TARGETS)
 
 .PHONY: all build run app clean test test-level-config-hover test-operand-highlights test-operand-change-selection \
 	test-level-hover-layout \
-	test-tutorial-text test-sector-completion-navigation test-tutorial-review-stage test-buffer-label-layout \
+	test-tutorial-text test-tutorial-execution test-sector-completion-navigation test-tutorial-review-stage test-buffer-label-layout \
 	test-execution-arrow-geometry test-text-box-layout test-tutorial-arrow-animation \
 	test-highlight-animation-sync test-modal-pointer-capture test-run-result-render-order \
 	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry \
@@ -299,6 +302,12 @@ test-tutorial-review-stage: | $(TEST_BUILD_DIR)
 	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/stage_buttons_sb.c,$(TEST_SOURCES)) -o $(TUTORIAL_REVIEW_STAGE_TEST_EXEC) \
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(TUTORIAL_REVIEW_STAGE_TEST_EXEC)
+
+test-tutorial-execution: | $(TEST_BUILD_DIR)
+	$(CC) $(CFLAGS) $(TUTORIAL_EXECUTION_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/stage_buttons_sb.c $(S_DIR)/level_config.c,$(TEST_SOURCES)) -o $(TUTORIAL_EXECUTION_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(TUTORIAL_EXECUTION_TEST_EXEC)
 
 test-tutorial-text: | $(TEST_BUILD_DIR)
 	# Test-only row source enables content assertions without production metadata.

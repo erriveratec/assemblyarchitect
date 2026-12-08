@@ -3700,6 +3700,52 @@ static void assert_runtime_tutorial_localization_preserves_state(
 	}
 }
 
+static void test_operation_error_dismissal_eligibility(void)
+{
+	static const char fixture[] =
+	    "[tutorial]\nformat = 1\n"
+	    "[future]\ndismiss = operation_error\nwhen.code_size = 2\n"
+	    "text_begin\nFuture guidance\ntext_end\n"
+	    "[running]\ndismiss = operation_error\nwhen.code_size = 1\n"
+	    "when.last_line_state = COMPLETE\nwhen.play_state = 0\n"
+	    "when.won = 0\nwhen.operation_error = 0\n"
+	    "text_begin\nExecution guidance\ntext_end\n"
+	    "[other_error]\ndismiss = operation_error\nwhen.code_size = 1\n"
+	    "when.operation_flag = 3\n"
+	    "text_begin\nError guidance\ntext_end\n"
+	    "[playing_only]\ndismiss = operation_error\nwhen.code_size = 1\n"
+	    "when.play_state = 1\n"
+	    "text_begin\nPlaying guidance\ntext_end\n"
+	    "[won_only]\ndismiss = operation_error\nwhen.code_size = 1\n"
+	    "when.won = 1\ntext_begin\nCompletion guidance\ntext_end\n";
+	assert(load_tutorial_fixture_text(fixture, "error-dismissal-eligibility"));
+	tr_set_tutorials_enabled(true);
+	cs_context_t context = {
+	    .code_size = 0, .operation_flag = OUTPUT_BUFFER_INCOMPLETE,
+	    .last_line_state = -1, .held_instruction_id = -1
+	};
+	tr_update(&context);
+	assert(tr_is_active("future") && tr_is_active("running"));
+
+	context.code_size = 1;
+	context.last_line_state = EXECUTED;
+	context.operation_flag = REG_VALUE_INVALID;
+	tr_update(&context);
+	assert(!tr_is_active("running"));
+	assert(tr_is_active("future"));
+	assert(tr_is_active("other_error"));
+	assert(tr_is_active("playing_only"));
+	assert(tr_is_active("won_only"));
+
+	context.playing = true;
+	context.operation_flag = FLAG_VALUE_INVALID;
+	tr_update(&context);
+	assert(!tr_is_active("other_error"));
+	assert(!tr_is_active("playing_only"));
+	assert(tr_is_active("future") && tr_is_active("won_only"));
+	tr_clear();
+}
+
 static void test_fixture_guidance_state_transitions(void)
 {
 	assert(load_tutorial_fixture_file("tests/fixtures/tutorial_engine/selection.cfg"));
@@ -4082,6 +4128,7 @@ int main(void)
 	test_transactional_tutorial_header_refresh();
 	test_missing_tutorial_hint_translation();
 	test_legacy_tutorial_fixture_stays_english();
+	test_operation_error_dismissal_eligibility();
 	test_runtime_tutorial_state_preservation();
 
 	TTF_CloseFont(g_font);

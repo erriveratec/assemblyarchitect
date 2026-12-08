@@ -227,9 +227,7 @@ static void level_generic(void)
 	tr_render_current();
 }
 
-/* Level configs disable availability highlights and STEP/FAST controls only
- * because a tutorial guides operand choice and introduces execution there;
- * without tutorials, every level provides them. */
+/* Without tutorials, these configured restrictions do not apply. */
 static bool lv_is_tutorial_gated_feature_active(bool level_enabled)
 {
 	return !tr_are_tutorials_enabled() || level_enabled;

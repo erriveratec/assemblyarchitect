@@ -32,6 +32,9 @@ static bool                   g_tutorials_enabled = true;
 static bool                   g_review_suspended;
 
 static tutorial_step_t *find_step(const char *name);
+static bool tr_step_matches(const tutorial_step_t *step,
+                            const cs_context_t *context,
+                            bool ignore_execution_state);
 static bool tr_refresh_step_text(tutorial_step_t *step);
 static int get_header(tutorial_header_t header);
 static void tr_reset_presentation(void);
@@ -162,7 +165,8 @@ static void tr_process_state_dismissals(const cs_context_t *context)
 	for (int index = 0; index < g_step_count; index++) {
 		tutorial_step_t *step = &g_steps[index];
 
-		if (step->active && step->dismiss == TUTORIAL_DISMISS_OPERATION_ERROR) {
+		if (step->dismiss == TUTORIAL_DISMISS_OPERATION_ERROR &&
+		    tr_step_matches(step, context, true)) {
 			step->active = false;
 		}
 	}
@@ -732,11 +736,10 @@ bool tr_is_active(const char *name)
 	return step != NULL && step->active;
 }
 
-bool tr_step_matches_current_state(const char         *name,
-                                   const cs_context_t *context)
+static bool tr_step_matches(const tutorial_step_t *step,
+                            const cs_context_t *context,
+                            bool ignore_execution_state)
 {
-	tutorial_step_t *step = find_step(name);
-
 	if (step == NULL || !step->active || context == NULL) {
 		return false;
 	}
@@ -791,24 +794,34 @@ bool tr_step_matches_current_state(const char         *name,
 	}
 	if (step->when_last_line_state >= 0 &&
 	    step->when_last_line_state != context->last_line_state) {
-		return false;
+		bool execution_changed_line =
+		    ignore_execution_state && step->when_last_line_state == COMPLETE &&
+		    (context->last_line_state == IN_EXECUTION ||
+		     context->last_line_state == EXECUTED);
+		if (!execution_changed_line) {
+			return false;
+		}
 	}
 	if (step->when_code_sorted >= 0 &&
 	    step->when_code_sorted != context->code_sorted) {
 		return false;
 	}
 	if (step->when_play_state >= 0 &&
+	    (!ignore_execution_state || step->when_play_state != 0) &&
 	    step->when_play_state != context->playing) {
 		return false;
 	}
-	if (step->when_won >= 0 && step->when_won != (context->won ? 1 : 0)) {
+	if (step->when_won >= 0 &&
+	    step->when_won != (context->won ? 1 : 0)) {
 		return false;
 	}
 	if (step->when_operation_flag >= 0 &&
+	    (!ignore_execution_state || step->when_operation_flag != NO_OPERATION) &&
 	    step->when_operation_flag != context->operation_flag) {
 		return false;
 	}
-	if (step->when_operation_error >= 0) {
+	if (step->when_operation_error >= 0 &&
+	    (!ignore_execution_state || step->when_operation_error != 0)) {
 		bool has_error = context->operation_flag != NO_OPERATION &&
 		                 context->operation_flag != MC_WIN;
 
@@ -818,6 +831,12 @@ bool tr_step_matches_current_state(const char         *name,
 	}
 
 	return true;
+}
+
+bool tr_step_matches_current_state(const char         *name,
+                                   const cs_context_t *context)
+{
+	return tr_step_matches(find_step(name), context, false);
 }
 
 const tutorial_step_t *tr_get_matching_step(const cs_context_t *context)
