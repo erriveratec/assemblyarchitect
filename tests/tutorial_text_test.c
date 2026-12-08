@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <ctype.h>
 #include <errno.h>
 #include <float.h>
 #include <limits.h>
@@ -2418,7 +2419,299 @@ static bool validate_tutorial_review_layout(
 }
 
 static bool validate_tutorial_file(const char *path, int level_id,
-                                   FILE *diagnostic)
+                                   const char *root, FILE *diagnostic);
+
+typedef struct tutorial_level_availability_t {
+	bool instructions[INSTRUCTION_MAX];
+	bool registers[REG_MAX];
+	bool instructions_set;
+	bool registers_set;
+	bool step_controls_enabled;
+	bool step_controls_enabled_set;
+	bool immediates_visible;
+	bool immediates_visible_set;
+} tutorial_level_availability_t;
+
+static char *trim_level_config_value(char *value)
+{
+	while (isspace((unsigned char)*value)) value++;
+	char *end = value + strlen(value);
+	while (end > value && isspace((unsigned char)end[-1])) end--;
+	*end = '\0';
+	return value;
+}
+
+static int configured_instruction_id(const char *name)
+{
+	static const struct {
+		const char *name;
+		int id;
+	} instructions[] = {
+		{"MOV", MOV}, {"ADD", ADD}, {"LABEL", LABEL}, {"JMP", JMP},
+		{"CMP", CMP}, {"JE", JE}, {"JNE", JNE}
+	};
+	for (size_t index = 0;
+	     index < sizeof(instructions) / sizeof(instructions[0]); index++) {
+		if (strcmp(name, instructions[index].name) == 0) {
+			return instructions[index].id;
+		}
+	}
+	return INVALID_INSTRUCTION;
+}
+
+static const char *configured_instruction_name(int id)
+{
+	switch (id) {
+	case MOV: return "MOV";
+	case ADD: return "ADD";
+	case LABEL: return "LABEL";
+	case JMP: return "JMP";
+	case CMP: return "CMP";
+	case JE: return "JE";
+	case JNE: return "JNE";
+	default: return "unknown";
+	}
+}
+
+static int configured_register_id(const char *name)
+{
+	static const struct {
+		const char *name;
+		int id;
+	} registers[] = {
+		{"rax", RAX}, {"rbx", RBX}, {"rcx", RCX}, {"rdx", RDX}, {"rdi", RDI}
+	};
+	for (size_t index = 0;
+	     index < sizeof(registers) / sizeof(registers[0]); index++) {
+		if (strcmp(name, registers[index].name) == 0) {
+			return registers[index].id;
+		}
+	}
+	return INVALID_OPERAND;
+}
+
+static const char *configured_register_name(int id)
+{
+	switch (id) {
+	case RAX: return "rax";
+	case RBX: return "rbx";
+	case RCX: return "rcx";
+	case RDX: return "rdx";
+	case RDI: return "rdi";
+	default: return "unknown";
+	}
+}
+
+static bool parse_tutorial_config_bool(const char *value, bool *parsed)
+{
+	if (strcmp(value, "true") == 0) {
+		*parsed = true;
+		return true;
+	}
+	if (strcmp(value, "false") == 0) {
+		*parsed = false;
+		return true;
+	}
+	return false;
+}
+
+static bool parse_tutorial_level_availability(
+	const char *root, int level_id, tutorial_level_availability_t *availability,
+	FILE *diagnostic)
+{
+	char path[512];
+	int length = snprintf(path, sizeof(path), "%s/%02d/level.cfg",
+	                      root, level_id);
+	if (length < 0 || (size_t)length >= sizeof(path)) {
+		if (diagnostic != NULL) {
+			fprintf(diagnostic, "%s: level %d configuration path is too long\n",
+			        root, level_id);
+		}
+		return false;
+	}
+	FILE *file = fopen(path, "rb");
+	if (file == NULL) {
+		if (diagnostic != NULL) {
+			fprintf(diagnostic, "%s: level %d configuration could not be opened\n",
+			        path, level_id);
+		}
+		return false;
+	}
+
+	memset(availability, 0, sizeof(*availability));
+	bool selected = false;
+	bool found = false;
+	bool valid = true;
+	char line[512];
+	while (valid && fgets(line, sizeof(line), file) != NULL) {
+		char *text = trim_level_config_value(line);
+		if (*text == '\0' || *text == '#') continue;
+		if (*text == '[') {
+			int section_id = -1;
+			selected = sscanf(text, "[level %d]", &section_id) == 1 &&
+			           section_id == level_id;
+			found |= selected;
+			continue;
+		}
+		if (!selected) continue;
+		char *equals = strchr(text, '=');
+		if (equals == NULL) continue;
+		*equals = '\0';
+		char *key = trim_level_config_value(text);
+		char *value = trim_level_config_value(equals + 1);
+		if (strcmp(key, "instructions") == 0 ||
+		    strcmp(key, "registers") == 0) {
+			bool is_instruction = strcmp(key, "instructions") == 0;
+			bool *available = is_instruction ? availability->instructions :
+			                                      availability->registers;
+			if (is_instruction) availability->instructions_set = true;
+			else availability->registers_set = true;
+			char *save = NULL;
+			for (char *token = strtok_r(value, ",", &save);
+			     valid && token != NULL;
+			     token = strtok_r(NULL, ",", &save)) {
+				token = trim_level_config_value(token);
+				int id = is_instruction ? configured_instruction_id(token) :
+				                         configured_register_id(token);
+				int limit = is_instruction ? INSTRUCTION_MAX : REG_MAX;
+				if (id <= (is_instruction ? INSTRUCTION_MIN : REG_MIN) ||
+				    id >= limit) {
+					if (diagnostic != NULL) {
+						fprintf(diagnostic,
+						        "%s: level %d has unknown %s '%s'\n",
+						        path, level_id,
+						        is_instruction ? "instruction" : "register",
+						        token);
+					}
+					valid = false;
+					break;
+				}
+				if (available[id]) {
+					if (diagnostic != NULL) {
+						fprintf(diagnostic,
+						        "%s: level %d repeats %s '%s'\n",
+						        path, level_id,
+						        is_instruction ? "instruction" : "register",
+						        token);
+					}
+					valid = false;
+					break;
+				}
+				available[id] = true;
+			}
+		} else if (strcmp(key, "ui.step_controls_enabled") == 0) {
+			availability->step_controls_enabled_set =
+				parse_tutorial_config_bool(
+					value, &availability->step_controls_enabled);
+			if (!availability->step_controls_enabled_set) valid = false;
+		} else if (strcmp(key, "ui.immediates_visible") == 0) {
+			availability->immediates_visible_set =
+				parse_tutorial_config_bool(
+					value, &availability->immediates_visible);
+			if (!availability->immediates_visible_set) valid = false;
+		}
+	}
+	if (ferror(file)) valid = false;
+	if (fclose(file) != 0) valid = false;
+
+	if (valid && (!found || !availability->instructions_set ||
+	              !availability->registers_set ||
+	              !availability->step_controls_enabled_set ||
+	              !availability->immediates_visible_set)) {
+		valid = false;
+	}
+	if (!valid && diagnostic != NULL) {
+		fprintf(diagnostic,
+		        "%s: level %d has invalid or incomplete action availability\n",
+		        path, level_id);
+	}
+	return valid;
+}
+
+static bool validate_tutorial_action_availability(
+	const char *path, int level_id, int step_index,
+	const tutorial_step_t *step,
+	const tutorial_level_availability_t *availability, FILE *diagnostic)
+{
+	for (int instruction = INSTRUCTION_MIN + 1;
+	     instruction < INSTRUCTION_MAX; instruction++) {
+		if ((step->highlight_instruction_mask & (1 << instruction)) != 0 &&
+		    !availability->instructions[instruction]) {
+			if (diagnostic != NULL) {
+				fprintf(diagnostic,
+				        "%s (level %d, step %d \"%s\"): highlights unavailable "
+				        "instruction %s\n",
+				        path, level_id, step_index, step->name,
+				        configured_instruction_name(instruction));
+			}
+			return false;
+		}
+	}
+	if (step->when_held_instruction_id > INSTRUCTION_MIN &&
+	    step->when_held_instruction_id < INSTRUCTION_MAX &&
+	    /* Jump placement creates LABEL automatically; it is not roster content. */
+	    step->when_held_instruction_id != LABEL &&
+	    !availability->instructions[step->when_held_instruction_id]) {
+		if (diagnostic != NULL) {
+			fprintf(diagnostic,
+			        "%s (level %d, step %d \"%s\"): requires unavailable "
+			        "held instruction %s\n",
+			        path, level_id, step_index, step->name,
+			        configured_instruction_name(
+				        step->when_held_instruction_id));
+		}
+		return false;
+	}
+	const int operand_ids[] = {
+		step->when_first_operand_1_id, step->when_first_operand_2_id,
+		step->when_last_operand_1_id, step->when_last_operand_2_id
+	};
+	for (size_t index = 0;
+	     index < sizeof(operand_ids) / sizeof(operand_ids[0]); index++) {
+		int operand_id = operand_ids[index];
+		if (operand_id > REG_MIN && operand_id < REG_MAX &&
+		    !availability->registers[operand_id]) {
+			if (diagnostic != NULL) {
+				fprintf(diagnostic,
+				        "%s (level %d, step %d \"%s\"): references unavailable "
+				        "register operand %s\n",
+				        path, level_id, step_index, step->name,
+				        configured_register_name(operand_id));
+			}
+			return false;
+		}
+	}
+	bool requires_step_controls =
+		(step->highlight_targets &
+		 (TUTORIAL_HIGHLIGHT_STEP | TUTORIAL_HIGHLIGHT_FAST)) != 0;
+	for (int index = 0; index < step->arrow_count; index++) {
+		requires_step_controls |= step->arrow_ids[index] == AR_STEP ||
+		                          step->arrow_ids[index] == AR_FAST;
+	}
+	if (requires_step_controls && !availability->step_controls_enabled) {
+		if (diagnostic != NULL) {
+			fprintf(diagnostic,
+			        "%s (level %d, step %d \"%s\"): targets STEP/FAST controls "
+			        "that are disabled by level.cfg\n",
+			        path, level_id, step_index, step->name);
+		}
+		return false;
+	}
+	if ((step->highlight_targets & TUTORIAL_HIGHLIGHT_IMMEDIATES) != 0 &&
+	    !availability->immediates_visible) {
+		if (diagnostic != NULL) {
+			fprintf(diagnostic,
+			        "%s (level %d, step %d \"%s\"): highlights immediates that "
+			        "are hidden by level.cfg\n",
+			        path, level_id, step_index, step->name);
+		}
+		return false;
+	}
+	return true;
+}
+
+static bool validate_tutorial_file(const char *path, int level_id,
+                                   const char *root, FILE *diagnostic)
 {
 	FILE *file = fopen(path, "rb");
 	if (file == NULL) {
@@ -2437,11 +2730,16 @@ static bool validate_tutorial_file(const char *path, int level_id,
 		tr_clear();
 		return false;
 	}
-	bool valid = true;
+	tutorial_level_availability_t availability;
+	bool valid = parse_tutorial_level_availability(
+		root, level_id, &availability, diagnostic);
 	for (int index = 0; valid && index < tr_get_step_count(); index++) {
 		const tutorial_step_t *step = tr_get_step(index);
 		valid = validate_production_step(
 		    path, level_id, index, step, NULL, diagnostic);
+		if (!valid) break;
+		valid = validate_tutorial_action_availability(
+		    path, level_id, index, step, &availability, diagnostic);
 		if (!valid) break;
 		for (int previous = 0; previous < index; previous++) {
 			if (strcmp(tr_get_step(previous)->name, step->name) == 0) {
@@ -2510,7 +2808,7 @@ static bool validate_tutorial_root(const char *root, FILE *diagnostic)
 			}
 			return false;
 		}
-		if (!validate_tutorial_file(path, level_id, diagnostic)) {
+		if (!validate_tutorial_file(path, level_id, root, diagnostic)) {
 			return false;
 		}
 	}
@@ -2594,6 +2892,21 @@ static void assert_tutorial_mutation_rejected(const char *root, const char *path
 	write_file(path, valid, strlen(valid));
 }
 
+static bool validate_tutorial_root_with_diagnostic(
+	const char *root, char *message, size_t message_size)
+{
+	assert(message != NULL && message_size > 0);
+	FILE *diagnostic = tmpfile();
+	assert(diagnostic != NULL);
+	bool valid = validate_tutorial_root(root, diagnostic);
+	assert(fflush(diagnostic) == 0);
+	rewind(diagnostic);
+	size_t bytes = fread(message, 1, message_size - 1, diagnostic);
+	message[bytes] = '\0';
+	assert(fclose(diagnostic) == 0);
+	return valid;
+}
+
 static void test_tutorial_validator_boundaries(void)
 {
 	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
@@ -2633,6 +2946,75 @@ static void test_tutorial_mutation_regressions(void)
 	char *root = create_fixture_root();
 	copy_tutorial_fixture_files(root);
 	assert(validate_tutorial_root(root, stderr));
+	char level_config_path[160];
+	tutorial_fixture_path(level_config_path, sizeof(level_config_path),
+	                      root, 0, "level.cfg");
+	size_t level_config_length = 0;
+	char *level_config = read_file(level_config_path, &level_config_length);
+	size_t changed_length = 0;
+	char *changed_config = replace_once(
+		level_config, "instructions = MOV", "instructions = MOV, ADD",
+		&changed_length);
+	write_file(level_config_path, changed_config, changed_length);
+	free(changed_config);
+	assert(validate_tutorial_root(root, NULL));
+	write_file(level_config_path, level_config, level_config_length);
+
+	changed_config = replace_once(
+		level_config, "instructions = MOV", "instructions = ADD",
+		&changed_length);
+	write_file(level_config_path, changed_config, changed_length);
+	free(changed_config);
+	char diagnostic[1024];
+	assert(!validate_tutorial_root_with_diagnostic(
+		root, diagnostic, sizeof(diagnostic)));
+	assert(strstr(diagnostic, "highlights unavailable instruction") != NULL);
+	assert(strstr(diagnostic, "level 0") != NULL);
+	write_file(level_config_path, level_config, level_config_length);
+	free(level_config);
+
+	tutorial_fixture_path(level_config_path, sizeof(level_config_path),
+	                      root, 1, "level.cfg");
+	level_config = read_file(level_config_path, &level_config_length);
+	changed_config = replace_once(
+		level_config, "registers = rax", "registers = rbx",
+		&changed_length);
+	write_file(level_config_path, changed_config, changed_length);
+	free(changed_config);
+	assert(!validate_tutorial_root_with_diagnostic(
+		root, diagnostic, sizeof(diagnostic)));
+	assert(strstr(diagnostic, "unavailable register operand") != NULL);
+	write_file(level_config_path, level_config, level_config_length);
+	free(level_config);
+
+	tutorial_fixture_path(level_config_path, sizeof(level_config_path),
+	                      root, 4, "level.cfg");
+	level_config = read_file(level_config_path, &level_config_length);
+	changed_config = replace_once(
+		level_config, "ui.step_controls_enabled = true",
+		"ui.step_controls_enabled = false", &changed_length);
+	write_file(level_config_path, changed_config, changed_length);
+	free(changed_config);
+	assert(!validate_tutorial_root_with_diagnostic(
+		root, diagnostic, sizeof(diagnostic)));
+	assert(strstr(diagnostic, "targets STEP/FAST controls") != NULL);
+	write_file(level_config_path, level_config, level_config_length);
+	free(level_config);
+
+	tutorial_fixture_path(level_config_path, sizeof(level_config_path),
+	                      root, 10, "level.cfg");
+	level_config = read_file(level_config_path, &level_config_length);
+	changed_config = replace_once(
+		level_config, "ui.immediates_visible = true",
+		"ui.immediates_visible = false", &changed_length);
+	write_file(level_config_path, changed_config, changed_length);
+	free(changed_config);
+	assert(!validate_tutorial_root_with_diagnostic(
+		root, diagnostic, sizeof(diagnostic)));
+	assert(strstr(diagnostic, "highlights immediates that are hidden") != NULL);
+	write_file(level_config_path, level_config, level_config_length);
+	free(level_config);
+
 	char path[160];
 	tutorial_fixture_path(path, sizeof(path), root, 0, "tutorial.cfg");
 	size_t length = 0;

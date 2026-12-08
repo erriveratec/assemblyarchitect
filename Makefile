@@ -211,7 +211,8 @@ run: build
 test-assets:
 	ruby scripts/test_asset_links.rb "$(TEST_BUILD_DIR)"
 
-$(TEST_BUILD_DIR): test-assets
+$(TEST_BUILD_DIR):
+	@mkdir -p $@
 
 # Test objects are isolated from production and sanitizer builds. The common
 # production objects use normal flags; test-only macro variants are separate.
@@ -369,7 +370,7 @@ $(foreach name,$(TEST_NAMES),$(eval $(TEST_BUILD_DIR)/$(name)_test: $(TEST_OBJEC
 
 define TEST_RUNNER_RULE
 .PHONY: $(if $(TEST_RUNNER_TARGET_$(1)),$(TEST_RUNNER_TARGET_$(1)),test-$(subst _,-,$(1)))
-$(if $(TEST_RUNNER_TARGET_$(1)),$(TEST_RUNNER_TARGET_$(1)),test-$(subst _,-,$(1))): $(TEST_BUILD_DIR)/$(1)_test
+$(if $(TEST_RUNNER_TARGET_$(1)),$(TEST_RUNNER_TARGET_$(1)),test-$(subst _,-,$(1))): $(TEST_BUILD_DIR)/$(1)_test test-assets
 	@./"$(TEST_BUILD_DIR)/$(1)_test"
 endef
 
@@ -412,7 +413,7 @@ TEST_CONTENT_EXECS = $(LEVEL_CONFIG_HOVER_TEST_EXEC) $(TUTORIAL_TEXT_TEST_EXEC) 
 
 test-build: $(TEST_EXECS) $(LOCALIZATION_VALIDATE_EXEC)
 
-test-run:
+test-run: test-assets
 	@set -e; for binary in $(foreach binary,$(TEST_EXECS),"$(binary)"); do \
 		printf '==> %s\n' "$$binary"; \
 		"$$binary"; \
@@ -424,28 +425,28 @@ test-full: test-build
 
 test: test-full
 
-test-fast: $(TEST_FAST_EXECS)
+test-fast: test-assets $(TEST_FAST_EXECS)
 	@set -e; for binary in $(foreach binary,$(TEST_FAST_EXECS),"$(binary)"); do "$$binary"; done
 
-test-code: $(TEST_CODE_EXECS)
+test-code: test-assets $(TEST_CODE_EXECS)
 	@set -e; for binary in $(foreach binary,$(TEST_CODE_EXECS),"$(binary)"); do "$$binary"; done
 
-test-execution: $(TEST_EXECUTION_EXECS)
+test-execution: test-assets $(TEST_EXECUTION_EXECS)
 	@set -e; for binary in $(foreach binary,$(TEST_EXECUTION_EXECS),"$(binary)"); do "$$binary"; done
 
-test-tutorial: $(TEST_TUTORIAL_EXECS)
+test-tutorial: test-assets $(TEST_TUTORIAL_EXECS)
 	@set -e; for binary in $(foreach binary,$(TEST_TUTORIAL_EXECS),"$(binary)"); do "$$binary"; done
 
-test-levels: $(TEST_LEVELS_EXECS)
+test-levels: test-assets $(TEST_LEVELS_EXECS)
 	@set -e; for binary in $(foreach binary,$(TEST_LEVELS_EXECS),"$(binary)"); do "$$binary"; done
 
-test-ui: $(TEST_UI_EXECS)
+test-ui: test-assets $(TEST_UI_EXECS)
 	@set -e; for binary in $(foreach binary,$(TEST_UI_EXECS),"$(binary)"); do "$$binary"; done
 
-test-localization: $(TEST_LOCALIZATION_EXECS)
+test-localization: test-assets $(TEST_LOCALIZATION_EXECS)
 	@set -e; for binary in $(foreach binary,$(TEST_LOCALIZATION_EXECS),"$(binary)"); do "$$binary"; done
 
-test-content: $(TEST_CONTENT_EXECS)
+test-content: test-assets $(TEST_CONTENT_EXECS)
 	@set -e; \
 	"$(LEVEL_CONFIG_HOVER_TEST_EXEC)"; \
 	"$(TUTORIAL_TEXT_TEST_EXEC)"; \

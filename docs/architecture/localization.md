@@ -144,16 +144,19 @@ dismissal, highlight, and arrow values; and nonempty English and Spanish text
 in valid UTF-8. The test compares protected-token counts between languages and
 checks that any `@syntax`, `@directive`, and `@warning` lines occur in the same
 order. It also checks production-font glyphs and body, header, and dismissal
-hint layout. Separate hover and challenge layout tests check fit and rendered
-text against the currently loaded translation.
+hint layout. It checks structured tutorial references to instructions,
+register operands, immediate visibility, and STEP/FAST controls against the
+matching `level.cfg`. Separate hover and challenge layout tests check fit and
+rendered text against the currently loaded translation.
 
 Tutorial engine tests use test-owned fixtures for language selection, legacy
 text, styles, transactional refresh, and state preservation. Production
 tutorials and steps may be added, removed, renamed, or rewritten without
-snapshot expectations, subject to the generic validation above. These checks do
-not establish equivalent educational meaning or alignment with available
-interactions, arrows, and highlights; review and interactive gameplay
-validation remain necessary.
+snapshot expectations, subject to the generic validation above and the
+structured availability references. These checks do not establish equivalent
+educational meaning or alignment of free-form prose with available interactions,
+arrows, and highlights; review and interactive gameplay validation remain
+necessary.
 
 ### Accepted validation scope
 

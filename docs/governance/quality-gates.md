@@ -17,7 +17,7 @@ The application requests an accelerated renderer, unlike the tests.
 | Integration | Full `make test`, direct-C/link-double tests | PR required | Module interaction regression | Implementer | No bypass of Critical/Major failures |
 | Headless UI | `make test-headless` | PR required | Software rendering/geometry/phase defect | Test engineer | No automatic golden update |
 | ASan/UBSan | `make test-sanitize` | PR required | Memory or undefined behavior finding | Implementer/fixer | No bypass or undocumented suppression |
-| Compiler static analysis | `make analyze` / Nightly dispatch-only Static Analysis job | Manual-only; currently known to fail until bounded triage | Four existing findings; later translation units unexamined | Maintainer | No suppression or success conversion; PR activation only after triage |
+| Compiler static analysis | `make analyze` / Nightly dispatch-only Static Analysis job | Manual-only; currently known to fail until bounded triage | Two `unix.Stream` diagnostics in `source/storage/save_sv.c`; later translation units unexamined | Maintainer | No suppression or success conversion; PR activation only after triage |
 | Formatting | `make format-check` | PR required | Whitespace policy regression | Author | Legacy debt must be explicit, not reformatted silently |
 | Infrastructure | `make check-infrastructure` | PR required | Invalid YAML/profile/path/target/cleanup contract | Maintainer | No bypass of unsafe automation |
 | CodeQL | CodeQL workflow | PR when service enabled | C/C++ security finding | Security maintainer | No unresolved Critical/Major findings |
@@ -36,12 +36,17 @@ convenience subsets and can overlap. Unit/integration labels describe test
 intent, not an isolated partition: tests interleave pure helpers, full module
 links, macro doubles, and software SDL assertions. `test-localization-parser`
 retains the individual parser test name; `test-localization` is the group.
+Asset-link validation runs before test execution (including focused and
+individual test runners), not as a prerequisite of the build directory or
+object/dependency-file generation. Build-only targets do not validate or mutate
+asset links.
 
 `make verify` combines reliable PR checks, strict localization validation and the complete suite. Healthy headless
 and sanitizer checks remain scheduled nightly. Static Analysis runs only through
-`workflow_dispatch` and is currently known to fail on four existing findings until
-bounded triage is completed. Manual runs preserve the failing exit status and
-upload the diagnostic log with `if: always()`; this is not a passing gate.
+`workflow_dispatch` and currently stops in `source/storage/save_sv.c` with two
+`unix.Stream` diagnostics; later translation units remain unexamined. Manual runs
+preserve the failing exit status and upload the diagnostic log with `if: always()`;
+this is not a passing gate.
 
 Sanitizers must use the same flags for compile and link (Make invokes the compiler
 once per binary). Set halt-on-error options for both ASan and UBSan. Apple ASan
@@ -60,15 +65,20 @@ Existing animation tests use controlled phases; no arbitrary sleeps may be added
 tests of level, tutorial, and operand-feedback content. `make test-tutorial`
 also includes the fixture-backed tutorial runtime tests.
 Parser/runtime behavior uses test-owned fixtures; shipped-content checks validate
-structure, protected tokens, and rendered fit rather than snapshotting full
-authored prose or tutorial step sequences. Keep those production-content checks
+structure, configured tutorial targets against available instructions/registers
+and controls, protected tokens, and rendered fit rather than snapshotting full
+authored prose or tutorial step sequences. These structured checks do not prove
+that free-form tutorial prose accurately describes every available interaction;
+that still needs review and gameplay validation. Keep production-content checks
 in the suite without weakening them to accommodate a change.
 `make test-tutorial-text` validates each existing tutorial for implemented levels
 without snapshotting authored steps. It checks bilingual text, protected tokens,
-markup order, and rendered fit; engine behavior uses test-owned fixtures. For a
-temporary levels copy, set `TEST_TUTORIAL_LEVELS_ROOT` to that directory when
-running the target. This overrides tutorial validation only, not other assets or
-tests; tutorials outside `LT_IMPLEMENTED_LEVEL_COUNT` are not checked there.
+markup order, rendered fit, and structured action references against the matching
+`level.cfg`; engine behavior uses test-owned fixtures. For a temporary levels
+copy, set `TEST_TUTORIAL_LEVELS_ROOT` to that directory when running the target.
+Include the matching `level.cfg` files in that copy. This overrides tutorial
+validation only, not other assets or tests; tutorials outside
+`LT_IMPLEMENTED_LEVEL_COUNT` are not checked there.
 
 Formatting checks actual C/header files for LF line endings and NUL bytes, and
 repository text files for trailing whitespace and final newlines. It is not a

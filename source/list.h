@@ -33,6 +33,7 @@ void List_unshift(List * list, void *value);
 void *List_shift(List * list);
 
 
+/* Errors, including allocation failure, are logged but cannot be returned. */
 void List_insert_at_position(List * list, void *value, int position);
 void *List_remove(List * list, ListNode * node);
 

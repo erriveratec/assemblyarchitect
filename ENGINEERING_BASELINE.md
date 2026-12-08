@@ -117,7 +117,7 @@ No test was deleted, skipped, made expected-to-fail, or given wider tolerances.
 `Makefile` applies `-Wall -Wextra -Wpedantic -Werror` to production and tests,
 including command-line `CFLAGS` overrides. SDL include directories use `-isystem`;
 there are no project-warning suppressions. Application dependencies include headers
-and the Makefile. The test inventory contains 40 regression executables plus the
+and the Makefile. The Makefile registers regression executables and the
 production-content validator. `make test-build` compiles per-test and shared
 production objects under `build/tests/obj`, with isolated objects for macro
 variants and compiler-generated header dependencies. Each test links only its

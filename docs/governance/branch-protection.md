@@ -27,9 +27,10 @@ workflow/job combination. Matrix/dynamic job naming is intentionally avoided.
 
 Static Analysis is manual-only in the Nightly workflow: its job condition permits
 only `workflow_dispatch`, not the daily schedule. It is currently known to fail
-on four existing findings until bounded triage is completed. Healthy headless and
-sanitizer checks remain scheduled. Do not require this knowingly failing analysis
-check or silently ignore findings; manual runs retain failure and diagnostic logs.
+at two `unix.Stream` diagnostics in `source/storage/save_sv.c`; later translation
+units remain unexamined. Healthy headless and sanitizer checks remain scheduled.
+Do not require this knowingly failing analysis check or silently ignore findings;
+manual runs retain failure and diagnostic logs.
 Linux GCC/Clang checks are not configured: existing framework build is macOS-only.
 Do not configure expected-but-nonexistent check names, which would block every PR.
 

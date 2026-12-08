@@ -493,8 +493,6 @@ void dw_draw_iface_box(SDL_Rect b, texture_t *header)
 
 	SDL_Rect header_box = dw_get_iface_header_box(b);
 
-	in = ax_pad_rectangle(in, inner_border, true);
-
 	//	dw_draw_filled_rectangle(in, C_DARKGRAPHITE, C_DARKGRAPHITE);//
 	// INNER_REC
 	dw_draw_filled_rectangle(dw_get_iface_content_box(b), C_DARKGRAPHITE,

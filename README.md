@@ -171,9 +171,11 @@ This produces:
 
 ### Tests and Warning Policy
 
-Run `make test` for all 40 registered regression tests and production-content
-validation. It incrementally builds test-specific objects and dependency files
-under `build/tests`, then runs the full suite sequentially. `make test-build`
+Run `make test` for the complete registered regression suite and
+production-content validation. It incrementally builds test-specific objects
+and dependency files under `build/tests`, then runs the full suite sequentially.
+Asset links are checked immediately before test execution, not while building
+objects or test binaries. `make test-build`
 builds without executing tests; `make test-run` runs already-built artifacts.
 The authoritative combined command is `make test` (or `make test-full`).
 

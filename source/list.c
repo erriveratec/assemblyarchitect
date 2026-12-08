@@ -34,30 +34,34 @@ void List_clear_destroy(List * list)
 void List_insert_at_position(List * list, void *value, int position)
 {
     check(List_count(list) >= position, "List shorter than position");
+    check(position >= 0, "List position cannot be negative");
+
+    if (position == 0) {
+        List_unshift(list, value);
+        return;
+    }
+    if (position == List_count(list)) {
+        List_push(list, value);
+        return;
+    }
+
+    ListNode *current = list->first;
+    for (int index = 0; index < position; index++) {
+        check(current != NULL, "List ended before insertion position");
+        current = current->next;
+    }
+    check(current != NULL && current->prev != NULL,
+          "Invalid list for middle insertion");
+
     ListNode *node = calloc(1, sizeof(ListNode));
     check_mem(node);
 
     node->value = value;
-
-	if (0 == position){
-		List_unshift(list, value);
-	} else if (List_count(list)  == position){
-		List_push(list, value);
-	} else{
-		int i = 0;	
-		LIST_FOREACH(list, first, next, cur){
-		
-			if (i == position){
-				node->prev = cur->prev;
-				cur->prev->next = node;
-				cur->prev = node;
-				node->next = cur;
-    			list->count++;
-			}
-			i++;
-		}
-	}
-
+    node->prev = current->prev;
+    node->next = current;
+    current->prev->next = node;
+    current->prev = node;
+    list->count++;
 
 error:
     return;
