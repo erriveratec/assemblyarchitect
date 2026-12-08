@@ -247,6 +247,7 @@ static void snapshot_file(const char *path, file_snapshot_t *snapshot)
 	snapshot->length = fread(snapshot->bytes, 1, sizeof(snapshot->bytes), file);
 	assert(!ferror(file));
 	assert(snapshot->length < sizeof(snapshot->bytes));
+	snapshot->bytes[snapshot->length] = '\0';
 	assert(feof(file));
 	assert(fclose(file) == 0);
 }
@@ -287,6 +288,57 @@ static void write_preference(const char *contents)
 	size_t length = strlen(contents);
 	assert(fwrite(contents, 1, length, file) == length);
 	assert(fclose(file) == 0);
+}
+
+static void write_save_contents(const char *path, const char *contents)
+{
+	FILE *file = fopen(path, "wb");
+	assert(file != NULL);
+	size_t length = strlen(contents);
+	assert(fwrite(contents, 1, length, file) == length);
+	assert(fclose(file) == 0);
+}
+
+static void write_save_snapshot(const char *path,
+                                const file_snapshot_t *snapshot)
+{
+	FILE *file = fopen(path, "wb");
+	assert(file != NULL);
+	assert(fwrite(snapshot->bytes, 1, snapshot->length, file) ==
+	       snapshot->length);
+	assert(fclose(file) == 0);
+}
+
+static void assert_save_temporary_files_removed(void)
+{
+	for (size_t index = 0; index < 3; index++) {
+		char temporary_path[544];
+		int length = snprintf(temporary_path, sizeof(temporary_path),
+		                      "%s.tmp", save_paths[index]);
+		assert(length > 0 && (size_t)length < sizeof(temporary_path));
+		assert(access(temporary_path, F_OK) != 0);
+	}
+}
+
+static void assert_file_identity_unchanged(const char *path,
+                                           const struct stat *before)
+{
+	struct stat after;
+	assert(stat(path, &after) == 0);
+	assert(before->st_dev == after.st_dev);
+	assert(before->st_ino == after.st_ino);
+}
+
+static void assert_snapshot_level_unlocked(const file_snapshot_t *snapshot,
+                                          int level_id)
+{
+	char header[32];
+	int length = snprintf(header, sizeof(header), "[level %02d]\n", level_id);
+	assert(length > 0 && (size_t)length < sizeof(header));
+	const char *section = strstr(snapshot->bytes, header);
+	assert(section != NULL);
+	assert(strncmp(section + length, "unlocked = true\n",
+	               strlen("unlocked = true\n")) == 0);
 }
 
 static void assert_preference(const char *contents)
@@ -438,13 +490,59 @@ static void check_profiles_and_select_english(void)
 
 	cw_create_code_list();
 	fl_save_level(g_player, LV_LEVEL_1);
-	cw_destroy_code_window_assets();
 	file_snapshot_t updated_save;
 	snapshot_file(save_paths[1], &updated_save);
 	assert(!snapshots_equal(&saves[1], &updated_save));
+	assert_snapshot_level_unlocked(&updated_save, LV_LEVEL_1);
 	assert_file_unchanged(preference_path, &preference);
 	assert_file_unchanged(save_paths[0], &saves[0]);
 	assert_file_unchanged(save_paths[2], &saves[2]);
+	assert_save_temporary_files_removed();
+
+	file_snapshot_t unlocked_save_before;
+	snapshot_file(save_paths[1], &unlocked_save_before);
+	sv_unlock_level(FL_PLAYER_2, LV_LEVEL_2);
+	file_snapshot_t unlocked_save;
+	snapshot_file(save_paths[1], &unlocked_save);
+	assert(!snapshots_equal(&unlocked_save_before, &unlocked_save));
+	assert_snapshot_level_unlocked(&unlocked_save, LV_LEVEL_2);
+	assert_save_temporary_files_removed();
+
+	static const char truncated_save[] =
+		"# Assembly Architect save format v1\n"
+		"[player]\nid = 2\n\n"
+		"[level 01]\nunlocked = false\ncode_begin\nMOV rax, rax\n";
+	write_save_contents(save_paths[1], truncated_save);
+	file_snapshot_t malformed_save;
+	snapshot_file(save_paths[1], &malformed_save);
+	struct stat malformed_stat;
+	assert(stat(save_paths[1], &malformed_stat) == 0);
+	sv_save_level_code(FL_PLAYER_2, LV_LEVEL_1);
+	assert_file_unchanged(save_paths[1], &malformed_save);
+	assert_file_identity_unchanged(save_paths[1], &malformed_stat);
+	assert_save_temporary_files_removed();
+
+	sv_unlock_level(FL_PLAYER_2, LV_LEVEL_1);
+	assert_file_unchanged(save_paths[1], &malformed_save);
+	assert_file_identity_unchanged(save_paths[1], &malformed_stat);
+	assert_save_temporary_files_removed();
+
+	static const char missing_level_save[] =
+		"# Assembly Architect save format v1\n"
+		"[player]\nid = 2\n\n"
+		"[level 00]\nunlocked = true\ncode_begin\ncode_end\n";
+	write_save_contents(save_paths[1], missing_level_save);
+	file_snapshot_t missing_level;
+	snapshot_file(save_paths[1], &missing_level);
+	struct stat missing_level_stat;
+	assert(stat(save_paths[1], &missing_level_stat) == 0);
+	sv_unlock_level(FL_PLAYER_2, LV_LEVEL_1);
+	assert_file_unchanged(save_paths[1], &missing_level);
+	assert_file_identity_unchanged(save_paths[1], &missing_level_stat);
+	assert_save_temporary_files_removed();
+
+	write_save_snapshot(save_paths[1], &unlocked_save);
+	cw_destroy_code_window_assets();
 
 	snapshot_saves(saves);
 	select_language(L10N_ENGLISH);

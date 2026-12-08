@@ -17,7 +17,7 @@ The application requests an accelerated renderer, unlike the tests.
 | Integration | Full `make test`, direct-C/link-double tests | PR required | Module interaction regression | Implementer | No bypass of Critical/Major failures |
 | Headless UI | `make test-headless` | PR required | Software rendering/geometry/phase defect | Test engineer | No automatic golden update |
 | ASan/UBSan | `make test-sanitize` | PR required | Memory or undefined behavior finding | Implementer/fixer | No bypass or undocumented suppression |
-| Compiler static analysis | `make analyze` / Nightly dispatch-only Static Analysis job | Manual-only; currently known to fail until bounded triage | Two `unix.Stream` diagnostics in `source/storage/save_sv.c`; later translation units unexamined | Maintainer | No suppression or success conversion; PR activation only after triage |
+| Compiler static analysis | `make analyze` / Nightly dispatch-only Static Analysis job | Manual-only; currently known to fail until bounded triage | `source/code_window_cw.c`: one null-dereference finding and one dead store; later translation units unexamined | Maintainer | No suppression or success conversion; PR activation only after triage |
 | Formatting | `make format-check` | PR required | Whitespace policy regression | Author | Legacy debt must be explicit, not reformatted silently |
 | Infrastructure | `make check-infrastructure` | PR required | Invalid YAML/profile/path/target/cleanup contract | Maintainer | No bypass of unsafe automation |
 | CodeQL | CodeQL workflow | PR when service enabled | C/C++ security finding | Security maintainer | No unresolved Critical/Major findings |
@@ -43,10 +43,11 @@ asset links.
 
 `make verify` combines reliable PR checks, strict localization validation and the complete suite. Healthy headless
 and sanitizer checks remain scheduled nightly. Static Analysis runs only through
-`workflow_dispatch` and currently stops in `source/storage/save_sv.c` with two
-`unix.Stream` diagnostics; later translation units remain unexamined. Manual runs
-preserve the failing exit status and upload the diagnostic log with `if: always()`;
-this is not a passing gate.
+`workflow_dispatch` and currently stops in `source/code_window_cw.c` with a
+null-dereference finding and a dead-store finding; later translation units remain
+unexamined. The save-file transformations in `source/storage/save_sv.c` now pass
+analysis. Manual runs preserve the failing exit status and upload the diagnostic
+log with `if: always()`; this is not a passing gate.
 
 Sanitizers must use the same flags for compile and link (Make invokes the compiler
 once per binary). Set halt-on-error options for both ASan and UBSan. Apple ASan

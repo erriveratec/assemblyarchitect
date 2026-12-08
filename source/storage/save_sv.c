@@ -16,6 +16,65 @@
 #define CODE_BEGIN "code_begin"
 #define CODE_END "code_end"
 
+typedef enum save_read_status_t {
+	SAVE_READ_LINE,
+	SAVE_READ_EOF,
+	SAVE_READ_ERROR
+} save_read_status_t;
+
+static save_read_status_t read_save_line(FILE *source, char *line,
+		int line_size)
+{
+	if (fgets(line, line_size, source) != NULL) return SAVE_READ_LINE;
+	if (ferror(source)) return SAVE_READ_ERROR;
+	if (feof(source)) return SAVE_READ_EOF;
+	errno = EIO;
+	return SAVE_READ_ERROR;
+}
+
+static bool write_save_text(FILE *temporary, const char *text)
+{
+	return fputs(text, temporary) != EOF;
+}
+
+static void report_invalid_save(const char *operation)
+{
+	fprintf(stderr, "Could not %s: invalid or incomplete save data\n",
+		operation);
+}
+
+static bool replace_save_file(const char *temporary_path,
+		const char *save_path);
+
+static void remove_temporary_save(const char *temporary_path)
+{
+	if (remove(temporary_path) != 0 && errno != ENOENT) {
+		perror("Could not remove temporary player save");
+	}
+}
+
+static bool finish_save_transform(FILE *source, FILE *temporary,
+		const char *temporary_path, const char *save_path, bool valid)
+{
+	if (fclose(source) != 0) {
+		perror("Could not close player save");
+		valid = false;
+	}
+	if (ferror(temporary)) {
+		fprintf(stderr, "Could not write temporary player save\n");
+		valid = false;
+	}
+	if (fclose(temporary) != 0) {
+		perror("Could not finish player save");
+		valid = false;
+	}
+	if (!valid) {
+		remove_temporary_save(temporary_path);
+		return false;
+	}
+	return replace_save_file(temporary_path, save_path);
+}
+
 static bool get_player_save_path(int player_id, char *path, size_t path_size)
 {
 	char relative_path[64];
@@ -70,7 +129,7 @@ static bool replace_save_file(const char *temporary_path, const char *save_path)
 {
 	if (rename(temporary_path, save_path) == 0) return true;
 	perror("Could not replace player save");
-	remove(temporary_path);
+	remove_temporary_save(temporary_path);
 	return false;
 }
 
@@ -154,46 +213,145 @@ void sv_save_level_code(int player_id, int level_id)
 	FILE *temporary = fopen(temporary_path, "w");
 	if (source == NULL || temporary == NULL) {
 		perror("Could not save player level");
-		if (source != NULL) fclose(source);
-		if (temporary != NULL) fclose(temporary);
+		if (source != NULL && fclose(source) != 0) {
+			perror("Could not close player save");
+		}
+		if (temporary != NULL) {
+			if (fclose(temporary) != 0) {
+				perror("Could not close temporary player save");
+			}
+			remove_temporary_save(temporary_path);
+		}
 		return;
 	}
 
 	char line[512];
 	bool selected = false;
-	while (fgets(line, sizeof(line), source) != NULL) {
+	bool target_level_found = false;
+	bool target_unlocked_found = false;
+	bool target_code_found = false;
+	bool in_code_block = false;
+	bool valid = true;
+	while (valid) {
+		save_read_status_t read_status =
+			read_save_line(source, line, sizeof(line));
+		if (read_status == SAVE_READ_EOF) break;
+		if (read_status == SAVE_READ_ERROR) {
+			perror("Could not read player save");
+			valid = false;
+			break;
+		}
+
 		int found_level = -1;
 		if (sscanf(line, "[level %d]", &found_level) == 1) {
+			if (in_code_block ||
+				(found_level == level_id && target_level_found)) {
+				report_invalid_save("save player level");
+				valid = false;
+				break;
+			}
 			selected = found_level == level_id;
-			fputs(line, temporary);
+			if (selected) target_level_found = true;
+			if (!write_save_text(temporary, line)) valid = false;
 			continue;
 		}
-		if (!selected) {
-			fputs(line, temporary);
-			continue;
-		}
-		if (strncmp(line, "unlocked = ", 11) == 0) {
-			fputs("unlocked = true\n", temporary);
-			continue;
-		}
+
 		if (strncmp(line, CODE_BEGIN, strlen(CODE_BEGIN)) == 0) {
-			fputs(CODE_BEGIN "\n", temporary);
+			if (in_code_block || (selected && target_code_found)) {
+				report_invalid_save("save player level");
+				valid = false;
+				break;
+			}
+			in_code_block = true;
+			if (!selected) {
+				if (!write_save_text(temporary, line)) valid = false;
+				continue;
+			}
+
+			target_code_found = true;
+			if (!write_save_text(temporary, CODE_BEGIN "\n")) {
+				valid = false;
+				break;
+			}
 			write_player_code_to_file(temporary);
-			while (fgets(line, sizeof(line), source) != NULL &&
-				strncmp(line, CODE_END, strlen(CODE_END)) != 0) {}
-			fputs(CODE_END "\n", temporary);
-			selected = false;
+			if (ferror(temporary)) {
+				fprintf(stderr, "Could not write player code to temporary save\n");
+				valid = false;
+				break;
+			}
+
+			bool end_found = false;
+			while (valid) {
+				read_status = read_save_line(source, line, sizeof(line));
+				if (read_status == SAVE_READ_EOF) {
+					report_invalid_save("save player level");
+					valid = false;
+					break;
+				}
+				if (read_status == SAVE_READ_ERROR) {
+					perror("Could not read player save");
+					valid = false;
+					break;
+				}
+				if (strncmp(line, CODE_BEGIN, strlen(CODE_BEGIN)) == 0) {
+					report_invalid_save("save player level");
+					valid = false;
+					break;
+				}
+				if (strncmp(line, CODE_END, strlen(CODE_END)) == 0) {
+					in_code_block = false;
+					end_found = true;
+					break;
+				}
+			}
+			if (!valid) break;
+			if (!end_found) {
+				report_invalid_save("save player level");
+				valid = false;
+				break;
+			}
+			if (!write_save_text(temporary, CODE_END "\n")) {
+				valid = false;
+				break;
+			}
 			continue;
 		}
-		fputs(line, temporary);
+
+		if (strncmp(line, CODE_END, strlen(CODE_END)) == 0) {
+			if (!in_code_block) {
+				report_invalid_save("save player level");
+				valid = false;
+				break;
+			}
+			in_code_block = false;
+			if (!write_save_text(temporary, line)) valid = false;
+			continue;
+		}
+
+		if (strncmp(line, "unlocked = ", 11) == 0) {
+			if (selected) {
+				if (target_unlocked_found) {
+					report_invalid_save("save player level");
+					valid = false;
+					break;
+				}
+				target_unlocked_found = true;
+				if (!write_save_text(temporary, "unlocked = true\n")) {
+					valid = false;
+				}
+			} else if (!write_save_text(temporary, line)) {
+				valid = false;
+			}
+			continue;
+		}
+		if (!write_save_text(temporary, line)) valid = false;
 	}
-	fclose(source);
-	if (fclose(temporary) != 0) {
-		perror("Could not finish player save");
-		remove(temporary_path);
-		return;
+	if (valid && (in_code_block || !target_level_found ||
+		!target_unlocked_found || !target_code_found)) {
+		report_invalid_save("save player level");
+		valid = false;
 	}
-	replace_save_file(temporary_path, path);
+	finish_save_transform(source, temporary, temporary_path, path, valid);
 }
 
 void sv_unlock_level(int player_id, int level_id)
@@ -206,28 +364,82 @@ void sv_unlock_level(int player_id, int level_id)
 	FILE *temporary = fopen(temporary_path, "w");
 	if (source == NULL || temporary == NULL) {
 		perror("Could not unlock player level");
-		if (source != NULL) fclose(source);
-		if (temporary != NULL) fclose(temporary);
+		if (source != NULL && fclose(source) != 0) {
+			perror("Could not close player save");
+		}
+		if (temporary != NULL) {
+			if (fclose(temporary) != 0) {
+				perror("Could not close temporary player save");
+			}
+			remove_temporary_save(temporary_path);
+		}
 		return;
 	}
 
 	char line[512];
 	bool selected = false;
-	while (fgets(line, sizeof(line), source) != NULL) {
+	bool target_level_found = false;
+	bool target_unlocked_found = false;
+	bool target_code_found = false;
+	bool in_code_block = false;
+	bool valid = true;
+	while (valid) {
+		save_read_status_t read_status =
+			read_save_line(source, line, sizeof(line));
+		if (read_status == SAVE_READ_EOF) break;
+		if (read_status == SAVE_READ_ERROR) {
+			perror("Could not read player save");
+			valid = false;
+			break;
+		}
+
 		int found_level = -1;
-		if (sscanf(line, "[level %d]", &found_level) == 1) selected = found_level == level_id;
+		if (sscanf(line, "[level %d]", &found_level) == 1) {
+			if (in_code_block ||
+				(found_level == level_id && target_level_found)) {
+				report_invalid_save("unlock player level");
+				valid = false;
+				break;
+			}
+			selected = found_level == level_id;
+			if (selected) target_level_found = true;
+		}
+
+		if (strncmp(line, CODE_BEGIN, strlen(CODE_BEGIN)) == 0) {
+			if (in_code_block || (selected && target_code_found)) {
+				report_invalid_save("unlock player level");
+				valid = false;
+				break;
+			}
+			in_code_block = true;
+			if (selected) target_code_found = true;
+		} else if (strncmp(line, CODE_END, strlen(CODE_END)) == 0) {
+			if (!in_code_block) {
+				report_invalid_save("unlock player level");
+				valid = false;
+				break;
+			}
+			in_code_block = false;
+		}
+
 		if (selected && strncmp(line, "unlocked = ", 11) == 0) {
-			fputs("unlocked = true\n", temporary);
-			selected = false;
-		} else {
-			fputs(line, temporary);
+			if (target_unlocked_found) {
+				report_invalid_save("unlock player level");
+				valid = false;
+				break;
+			}
+			target_unlocked_found = true;
+			if (!write_save_text(temporary, "unlocked = true\n")) {
+				valid = false;
+			}
+		} else if (!write_save_text(temporary, line)) {
+			valid = false;
 		}
 	}
-	fclose(source);
-	if (fclose(temporary) != 0) {
-		perror("Could not finish player save");
-		remove(temporary_path);
-		return;
+	if (valid && (in_code_block || !target_level_found ||
+		!target_unlocked_found || !target_code_found)) {
+		report_invalid_save("unlock player level");
+		valid = false;
 	}
-	replace_save_file(temporary_path, path);
+	finish_save_transform(source, temporary, temporary_path, path, valid);
 }

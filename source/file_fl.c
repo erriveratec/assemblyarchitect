@@ -501,6 +501,7 @@ void write_player_code_to_file(FILE *fp)
 		char *line = cl_create_code_line_text(instruction, op1, op2);
 		fl_write_to_file(fp, line);
 		free(line);
+		if (ferror(fp)) return;
 	}
 }
 
@@ -563,6 +564,5 @@ void fl_write_to_file(FILE *fp, char *string)
 {
 	if (fputs(string, fp) == EOF) {
 		perror("Error writin to the file");
-		fclose(fp);
 	}
 }
