@@ -237,6 +237,10 @@ static bool lv_is_tutorial_gated_feature_active(bool level_enabled)
 
 void lv_prepare_level_frame(int level, int operation_id)
 {
+	if (tr_is_review_suspended()) {
+		oh_clear();
+		return;
+	}
 	/* Updated before the menu return so a Tutorials toggle applies at once. */
 	sb_set_step_btns_avail(
 		lv_is_tutorial_gated_feature_active(lp_are_step_controls_enabled()));

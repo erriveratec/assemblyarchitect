@@ -114,6 +114,7 @@ typedef struct tutorial_step_t {
     int highlight_targets;
     int highlight_instruction_mask;
     bool active;
+    bool reviewable;
 } tutorial_step_t;
 
 typedef struct tutorial_state_t {
@@ -131,9 +132,18 @@ void tr_clear(void);
 void tr_set_tutorials_enabled(bool enabled);
 bool tr_are_tutorials_enabled(void);
 int tr_get_step_count(void);
+int tr_get_reviewable_step_count(void);
 /* Steps and their presentation assets are borrowed until the next load/clear. */
 const tutorial_step_t *tr_get_step(int index);
 const tutorial_step_t *tr_get_named_step(const char *name);
+/* Source text is borrowed until tutorial load/clear and uses the same legacy
+ * English and bilingual language-selection rules as normal tutorial text. */
+const char *tr_get_step_source_text(
+    const tutorial_step_t *step, l10n_language_t language);
+/* Review suspension hides guidance and suppresses tutorial updates without
+ * deactivating steps; resume by setting false before the next level frame. */
+void tr_set_review_suspended(bool suspended);
+bool tr_is_review_suspended(void);
 bool tr_is_active(const char *name);
 void tr_deactivate(const char *name);
 void tr_render_step(const char *name);

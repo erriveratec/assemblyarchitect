@@ -29,6 +29,7 @@ static tutorial_step_t        g_steps[TUTORIAL_MAX_STEPS];
 static int                    g_step_count;
 static const tutorial_step_t *g_current_step = NULL;
 static bool                   g_tutorials_enabled = true;
+static bool                   g_review_suspended;
 
 static tutorial_step_t *find_step(const char *name);
 static bool tr_refresh_step_text(tutorial_step_t *step);
@@ -46,6 +47,12 @@ _Static_assert((int)TUTORIAL_HEADER_SYSTEM_WARNING == (int)TX_SYSWAR,
 _Static_assert((int)TUTORIAL_HEADER_INSTRUCTION == (int)TX_INS,
                "tutorial and shared instruction IDs must match");
 
+enum { TR_LANGUAGE_COUNT = (int)L10N_SPANISH + 1 };
+_Static_assert(TR_LANGUAGE_COUNT ==
+               sizeof(((tutorial_step_t *)0)->localized_text) /
+               sizeof(((tutorial_step_t *)0)->localized_text[0]),
+               "tutorial localized text must cover every l10n language");
+
 #ifdef TR_TUTORIAL_TESTING
 static tr_text_factory_t g_test_text_factory;
 static tr_hint_factory_t g_test_hint_factory;
@@ -59,6 +66,7 @@ void tr_set_text_factories_for_testing(
 	g_test_text_factory = text_factory;
 	g_test_hint_factory = hint_factory;
 }
+
 #endif
 
 static void tr_destroy_steps(tutorial_step_t *steps, int count)
@@ -188,9 +196,25 @@ bool tr_are_tutorials_enabled(void)
 	return g_tutorials_enabled;
 }
 
+void tr_set_review_suspended(bool suspended)
+{
+	if (g_review_suspended == suspended) return;
+	g_review_suspended = suspended;
+	if (suspended) {
+		tr_reset_presentation();
+		ir_restore_base_rules();
+	}
+}
+
+bool tr_is_review_suspended(void)
+{
+	return g_review_suspended;
+}
+
 /* Updates the first matching tutorial step and applies its interaction effects. */
 const tutorial_step_t *tr_update(const cs_context_t *context)
 {
+	if (g_review_suspended) return g_current_step;
 	ir_restore_base_rules();
 
 	if (!g_tutorials_enabled) {
@@ -250,7 +274,8 @@ const tutorial_step_t *tr_update(const cs_context_t *context)
 
 void tr_render_current(void)
 {
-	if (g_tutorials_enabled && g_current_step != NULL) {
+	if (!g_review_suspended && g_tutorials_enabled &&
+	    g_current_step != NULL) {
 		tr_render_step(g_current_step->name);
 	}
 }
@@ -673,9 +698,19 @@ void tr_clear(void)
 
 	g_step_count   = 0;
 	g_current_step = NULL;
+	g_review_suspended = false;
 }
 
 int tr_get_step_count(void) { return g_step_count; }
+
+int tr_get_reviewable_step_count(void)
+{
+	int count = 0;
+	for (int index = 0; index < g_step_count; index++) {
+		if (g_steps[index].reviewable) count++;
+	}
+	return count;
+}
 
 const tutorial_step_t *tr_get_step(int index)
 {
@@ -874,6 +909,12 @@ static const char *tr_text_for_language(const tutorial_step_t *step,
 		return NULL;
 	}
 	return step->localized_text[(size_t)language];
+}
+
+const char *tr_get_step_source_text(
+	const tutorial_step_t *step, l10n_language_t language)
+{
+	return tr_text_for_language(step, language);
 }
 
 static bool tr_create_step_text_message(tutorial_step_t *step,
@@ -1076,7 +1117,7 @@ static bool tr_is_behavior_key_line(const char *line)
 	}
 	static const char *const keys[] = {
 		"box", "box_size", "text_size", "header", "dismiss", "priority",
-		"arrow", "arrows", "highlight", "highlight_instruction"
+		"arrow", "arrows", "highlight", "highlight_instruction", "review"
 	};
 	for (size_t index = 0; index < sizeof(keys) / sizeof(keys[0]); index++) {
 		if (strcmp(trimmed, keys[index]) == 0) return true;
@@ -1174,6 +1215,7 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 	tutorial_step_t *step         = NULL;
 	tutorial_text_block_t reading_text = TUTORIAL_TEXT_BLOCK_NONE;
 	bool             arrow_key_seen = false;
+	bool             review_key_seen = false;
 	size_t           text_line_count = 0;
 	size_t           text_length = 0;
 	char             text_buffer[TUTORIAL_MULTILINGUAL_TEXT_CAPACITY];
@@ -1227,6 +1269,7 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 			step->large_text                   = false;
 			step->arrow_count                  = 0;
 			arrow_key_seen                     = false;
+			review_key_seen                    = false;
 			step->when_code_size               = -1;
 			step->when_code_size_max           = -1;
 			step->when_holding                 = -1;
@@ -1395,6 +1438,24 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 		*equals     = '\0';
 		char *key   = trim(text);
 		char *value = trim(equals + 1);
+
+		if (strcmp(key, "review") == 0) {
+			if (review_key_seen) {
+				fprintf(stderr,
+				        "%s step '%s': duplicate review declaration\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+			review_key_seen = true;
+			int reviewable = 0;
+			if (!parse_effect_bool(value, &reviewable)) {
+				fprintf(stderr,
+				        "%s step '%s': review must be 0 or 1\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+			step->reviewable = reviewable != 0;
+		}
 
 		if (strcmp(key, "box") == 0 && !parse_box(value, &step->box)) {
 			goto invalid;
@@ -1602,7 +1663,40 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 				goto invalid;
 			}
 		}
-		if (step->text_representation == TUTORIAL_TEXT_NONE) continue;
+		if (step->reviewable) {
+			if (step->text_representation == TUTORIAL_TEXT_NONE) {
+				fprintf(stderr,
+				        "%s step '%s': reviewable step has no tutorial text\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+			for (int language_index = 0;
+			     language_index < TR_LANGUAGE_COUNT; language_index++) {
+				l10n_language_t review_language =
+				    (l10n_language_t)language_index;
+				const char *source =
+				    tr_get_step_source_text(step, review_language);
+				char *filtered = NULL;
+				if (source == NULL ||
+				    !tx_filter_tutorial_review_text(source, &filtered)) {
+					fprintf(stderr,
+					        "%s step '%s': review text could not be filtered\n",
+					        source_name, step->name);
+					free(filtered);
+					goto invalid;
+				}
+				bool has_content = filtered[0] != '\0';
+				free(filtered);
+				if (!has_content) {
+					fprintf(stderr,
+					        "%s step '%s': review text is empty after excluding directives (%s)\n",
+					        source_name, step->name,
+					        language_index == L10N_ENGLISH
+					            ? "English" : "Spanish");
+					goto invalid;
+				}
+			}
+		}
 		l10n_language_t language =
 		    step->text_representation == TUTORIAL_TEXT_LEGACY
 		        ? L10N_ENGLISH

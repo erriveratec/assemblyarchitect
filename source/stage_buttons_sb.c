@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdint.h>
 #include "instruction_layout_il.h"
 #include "ui/button_bt.h"
 #include "ui/escape_menu_em.h"
@@ -12,6 +13,9 @@
 #include "aux.h"
 #include <math.h>
 #include "gameplay/highlight_animation_ha.h"
+#include "localization_l10n.h"
+#include "ui/typography_ty.h"
+#include "ui/ui_metrics_um.h"
 
 static Uint32 STAGE_BUTTONS_MOVEMENT_DELTA = 10;
 static Uint32 RET_BUTTON_W = 90;
@@ -41,6 +45,7 @@ texture_t *play_button = NULL;
 texture_t *step_forward_button = NULL;
 texture_t *return_button = NULL;
 texture_t *reset_button = NULL;
+texture_t *tutorial_review_button = NULL;
 
 iface_btn_t *stop;
 iface_btn_t *fast;
@@ -48,9 +53,17 @@ iface_btn_t *play;
 iface_btn_t *step;
 iface_btn_t *ret_btn;
 iface_btn_t *rst_btn;
+static iface_btn_t *tutorial_review_btn;
+static texture_t *tutorial_review_label;
+static uint64_t tutorial_review_label_revision;
+static uint64_t tutorial_review_label_failed_revision;
+static bool tutorial_review_visible;
+static bool tutorial_review_blocked;
+static bool g_modal_input_blocked;
 
 static SDL_Rect get_return_button_box(void);
 static SDL_Rect get_rst_btn_box(void);
+static SDL_Rect get_tutorial_review_btn_box(void);
 static int get_ofs_space_stage_buttons(void);
 
 static SDL_Rect get_highlighted_button_rect(SDL_Rect rect)
@@ -96,6 +109,17 @@ bool sb_chk_rst_esc_menu_active(void)
 {
 	bool active = (rm_chk_rst_menu_state() || em_get_escape_state());
 	return active;
+}
+
+void sb_set_modal_input_blocked(bool blocked)
+{
+	g_modal_input_blocked = blocked;
+}
+
+/* Drawing-only state: background buttons stay visible but show no hover. */
+static bool sb_chk_draw_blocked(void)
+{
+	return g_modal_input_blocked || sb_chk_rst_esc_menu_active();
 }
 
 /* Function: get_ofs_space_stage_buttons
@@ -156,6 +180,19 @@ static SDL_Rect get_rst_btn_box(void)
 	b.x = ret_box.x;
 	b.y = ret_box.y - b.h - 3*bt_get_ofs_button_shadow();	
 	return b;
+}
+
+static SDL_Rect get_tutorial_review_btn_box(void)
+{
+	SDL_Rect reset = get_rst_btn_box();
+	SDL_Rect ret = get_return_button_box();
+	int gap = ret.y - (reset.y + reset.h);
+	return (SDL_Rect){
+		.x = reset.x,
+		.y = reset.y - reset.h - gap,
+		.w = reset.w,
+		.h = reset.h
+	};
 }
 
 
@@ -311,6 +348,9 @@ void sb_handle_screen_resize(void)
 	if (rst_btn != NULL){
 		rst_btn->r = get_rst_btn_box();
 	}
+	if (tutorial_review_btn != NULL) {
+		tutorial_review_btn->r = get_tutorial_review_btn_box();
+	}
 
 	if (stop == NULL || fast == NULL || play == NULL || step == NULL){
 		return;
@@ -345,13 +385,12 @@ void sb_draw_stage_btns(int code_size, float animation_limit)
 	                           g_fast_highlight_sources != 0;
 	g_stage_button_highlight_value = g_stage_button_highlight ?
 		ha_get_value(animation_limit) : 0.0f;
-	bt_draw_iface_btn(stop, sb_chk_rst_esc_menu_active(), g_sfx_iface_hover);
-	bt_draw_iface_btn(play, sb_chk_rst_esc_menu_active(), g_sfx_iface_hover);
+	bool blocked = sb_chk_draw_blocked();
+	bt_draw_iface_btn(stop, blocked, g_sfx_iface_hover);
+	bt_draw_iface_btn(play, blocked, g_sfx_iface_hover);
 	if (g_step_btns_avail == true){
-		draw_stage_button(fast, FAST, sb_chk_rst_esc_menu_active(),
-		                  g_sfx_iface_hover);
-		draw_stage_button(step, STEP, sb_chk_rst_esc_menu_active(),
-		                  g_sfx_iface_hover);
+		draw_stage_button(fast, FAST, blocked, g_sfx_iface_hover);
+		draw_stage_button(step, STEP, blocked, g_sfx_iface_hover);
 	}
 }
 
@@ -400,7 +439,102 @@ bool sb_get_button_highlight_progress(int button_id,
  */
 void sb_draw_rst_btn(void)
 {
-	bt_draw_iface_btn(rst_btn, sb_chk_rst_esc_menu_active(), g_sfx_iface_hover);
+	bt_draw_iface_btn(rst_btn, sb_chk_draw_blocked(), g_sfx_iface_hover);
+}
+
+static void sb_refresh_tutorial_review_label(void)
+{
+	uint64_t revision = l10n_revision();
+	if (revision == 0 || tutorial_review_label_revision == revision ||
+	    tutorial_review_label_failed_revision == revision) {
+		return;
+	}
+	l10n_result_t label = l10n_lookup_key_for_language(
+		l10n_current_language(), L10N_KEY_TUTORIAL_REVIEW_SHOW);
+	if ((label.status != L10N_OK && label.status != L10N_FALLBACK) ||
+	    label.text == NULL || label.text[0] == '\0') {
+		tutorial_review_label_failed_revision = revision;
+		fprintf(stderr, "Stage buttons: tutorial-review label is unavailable\n");
+		return;
+	}
+	texture_t *replacement = dw_create_text_tex(label.text, C_WHITE);
+	if (replacement == NULL) {
+		tutorial_review_label_failed_revision = revision;
+		fprintf(stderr, "Stage buttons: tutorial-review label texture creation failed\n");
+		return;
+	}
+	dw_free_texture(tutorial_review_label);
+	tutorial_review_label = replacement;
+	tutorial_review_label_revision = revision;
+	tutorial_review_label_failed_revision = 0;
+}
+
+void sb_set_tutorial_review_btn_state(bool visible, bool blocked)
+{
+	tutorial_review_visible = visible;
+	tutorial_review_blocked = blocked;
+	if (tutorial_review_btn != NULL) {
+		tutorial_review_btn->enabled = visible && !blocked &&
+		                               !sb_chk_rst_esc_menu_active();
+	}
+}
+
+void sb_draw_tutorial_review_btn(void)
+{
+	if (!tutorial_review_visible || tutorial_review_btn == NULL) return;
+	bool blocked = tutorial_review_blocked;
+	bool menu_blocked = sb_chk_rst_esc_menu_active();
+	tutorial_review_btn->enabled = !blocked && !menu_blocked;
+	bool draw_blocked = blocked || sb_chk_draw_blocked();
+	(void)bt_draw_iface_btn(
+		tutorial_review_btn, draw_blocked, g_sfx_iface_hover);
+	if (!draw_blocked && bt_chk_hover_iface_btn(tutorial_review_btn)) {
+		sb_refresh_tutorial_review_label();
+		if (tutorial_review_label != NULL) {
+			SDL_Rect label_rect = {
+				.x = tutorial_review_btn->r.x + tutorial_review_btn->r.w +
+				     um_padding_horizontal(),
+				.h = ty_message_height()
+			};
+			label_rect.w = ax_get_texture_w_fit_h(
+				label_rect.h, tutorial_review_label);
+			int available_width =
+				dm_get_logical_width() - label_rect.x - SCREEN_BORDERS_OFS;
+			if (label_rect.w > available_width && label_rect.w > 0) {
+				label_rect.h = label_rect.h * available_width / label_rect.w;
+				label_rect.w = available_width;
+			}
+			label_rect.y = tutorial_review_btn->r.y +
+			               (tutorial_review_btn->r.h - label_rect.h) / 2;
+			if (label_rect.w > 0 && label_rect.h > 0) {
+				(void)dw_draw_texture_fit_h(label_rect, tutorial_review_label);
+			}
+		}
+	}
+}
+
+bool sb_chk_rel_tutorial_btn(void)
+{
+	return tutorial_review_visible && !tutorial_review_blocked &&
+	       tutorial_review_btn != NULL &&
+	       !sb_chk_rst_esc_menu_active() &&
+	       bt_chk_rel_iface_btn(
+	           tutorial_review_btn, g_sfx_iface_back_cancel);
+}
+
+void sb_destroy_tutorial_review_btn(void)
+{
+	free(tutorial_review_btn);
+	tutorial_review_btn = NULL;
+	dw_free_texture(tutorial_review_label);
+	tutorial_review_label = NULL;
+	dw_free_texture(tutorial_review_button);
+	tutorial_review_button = NULL;
+	tutorial_review_visible = false;
+	tutorial_review_blocked = false;
+	g_modal_input_blocked = false;
+	tutorial_review_label_revision = 0;
+	tutorial_review_label_failed_revision = 0;
 }
 
 /* Function: sb_init_rst_btn
@@ -417,8 +551,11 @@ void sb_init_rst_btn(void)
 {
 	if (rst_btn == NULL){
 		SDL_Rect r = get_rst_btn_box();
-		rst_btn = malloc(sizeof(iface_btn_t));
 		rst_btn = bt_create_iface_btn(r, reset_button, true);
+	}
+	if (tutorial_review_btn == NULL && tutorial_review_button != NULL) {
+		tutorial_review_btn = bt_create_iface_btn(
+			get_tutorial_review_btn_box(), tutorial_review_button, true);
 	}
 	return;
 }
@@ -440,6 +577,9 @@ bool sb_chk_hov_rst_ret_btns(void)
 	if (bt_chk_hover_iface_btn(ret_btn) == true) {
 		hov = true;
 	} else if (bt_chk_hover_iface_btn(rst_btn) == true) {
+		hov = true;
+	} else if (tutorial_review_visible && tutorial_review_btn != NULL &&
+	           bt_chk_hover_iface_btn(tutorial_review_btn)) {
 		hov = true;
 	}
 	return hov;
@@ -479,7 +619,7 @@ bool sb_chk_rel_rst_btn(void)
  */
 void sb_draw_ret_btn(void)
 {
-	bt_draw_iface_btn(ret_btn, sb_chk_rst_esc_menu_active(), g_sfx_iface_hover);
+	bt_draw_iface_btn(ret_btn, sb_chk_draw_blocked(), g_sfx_iface_hover);
 }
 
 /* Function: sb_init_ret_btns

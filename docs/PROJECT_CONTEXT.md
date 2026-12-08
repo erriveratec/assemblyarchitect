@@ -41,6 +41,8 @@ Before a significant change, read:
   see [localization](architecture/localization.md)
 - `preferences_pf`: application-wide language and tutorial preference
   persistence, separate from per-player progress and packaged resources
+- `tutorial_review_trv`: caller-owned localized review-modal assets and pagination;
+  `stages.c` owns its controller and suspends normal level-frame actions while active
 
 Update this list when responsibility ownership changes.
 

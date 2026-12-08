@@ -40,6 +40,8 @@ typedef struct tx_styled_text_options_t {
 	bool highlight_arch_tokens;
 	/* Parse and strip tutorial @syntax, @directive, and @warning prefixes. */
 	bool parse_authoring_prefixes;
+	/* Remove complete @directive lines before wrapping. Opt-in. */
+	bool exclude_directive_lines;
 	/* Color for ordinary text; syntax-prefix colors remain role-specific. */
 	SDL_Color body_color;
 } tx_styled_text_options_t;
@@ -151,9 +153,16 @@ tx_styled_text_t *tx_create_styled_text(
 tx_styled_text_t *tx_create_styled_text_for_width(
 	int content_width, int text_height, const char *message,
 	const tx_styled_text_options_t *options);
+/* Returns an owned copy with complete tutorial @directive lines removed and
+ * adjacent blank lines normalized. Source text is never modified. */
+bool tx_filter_tutorial_review_text(const char *source, char **filtered);
 
 void tx_draw_styled_text(SDL_Rect content, int text_height,
 						 const tx_styled_text_t *message, int vertical_offset);
+/* Draws a bounded row range from a full styled message, for continuation pages. */
+void tx_draw_styled_text_page(
+	SDL_Rect content, int text_height, const tx_styled_text_t *message,
+	int first_row);
 /* Calculates bounds including content and every visible pulsed-fragment
  * destination. Visibility uses the original content-height row policy; bounds
  * are rounded outward with floor/ceil. vertical_growth must be finite and

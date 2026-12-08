@@ -1652,6 +1652,16 @@ tx_styled_text_t *tx_create_styled_text(
 	if (options != NULL) {
 		resolved_options = *options;
 	}
+	if (resolved_options.exclude_directive_lines) {
+		char *filtered = NULL;
+		if (!tx_filter_tutorial_review_text(message, &filtered)) return NULL;
+		tx_styled_text_options_t filtered_options = resolved_options;
+		filtered_options.exclude_directive_lines = false;
+		tx_styled_text_t *filtered_message = tx_create_styled_text(
+			content, text_height, filtered, &filtered_options, layout_info);
+		free(filtered);
+		return filtered_message;
+	}
 	if (message_length == SIZE_MAX) {
 		return NULL;
 	}
@@ -1696,6 +1706,7 @@ tx_styled_text_t *tx_create_styled_text(
 		if (line_end == message_length) {
 			break;
 		}
+
 		line_start = line_end + 1;
 	}
 	int max_rows = content.h / text_height;
@@ -1713,6 +1724,56 @@ failure:
 	free(line);
 	tx_free_styled_text(result);
 	return NULL;
+}
+
+bool tx_filter_tutorial_review_text(const char *source, char **filtered)
+{
+	if (source == NULL || filtered == NULL) return false;
+	*filtered = NULL;
+	size_t source_length = strlen(source);
+	if (source_length == SIZE_MAX) return false;
+	char *result = malloc(source_length + 1);
+	char *line = malloc(source_length + 1);
+	if (result == NULL || line == NULL) {
+		free(result);
+		free(line);
+		return false;
+	}
+	size_t written = 0;
+	size_t line_start = 0;
+	bool has_content = false;
+	bool blank_between_content = false;
+	while (line_start <= source_length) {
+		size_t line_end = line_start;
+		while (line_end < source_length && source[line_end] != '\n') {
+			line_end++;
+		}
+		size_t line_length = line_end - line_start;
+		memcpy(line, source + line_start, line_length);
+		line[line_length] = '\0';
+		tx_text_style_t style = tx_parse_tutorial_line(line);
+		size_t content_length = strlen(line);
+		if (style != TX_TEXT_STYLE_DIRECTIVE) {
+			if (content_length == 0) {
+				if (has_content) blank_between_content = true;
+			} else {
+				if (has_content) {
+					result[written++] = '\n';
+					if (blank_between_content) result[written++] = '\n';
+				}
+				memcpy(result + written, source + line_start, line_length);
+				written += line_length;
+				has_content = true;
+				blank_between_content = false;
+			}
+		}
+		if (line_end == source_length) break;
+		line_start = line_end + 1;
+	}
+	result[written] = '\0';
+	free(line);
+	*filtered = result;
+	return true;
 }
 
 tx_styled_text_t *tx_create_styled_text_box_message(
@@ -1908,13 +1969,19 @@ static bool tx_restore_renderer_clip(SDL_bool clipping_was_enabled,
 static void tx_draw_styled_text_internal(SDL_Rect content, int text_height,
 										 const tx_styled_text_t *message,
 										 int vertical_offset,
-										 float vertical_growth)
+										 float vertical_growth,
+										 int first_row)
 {
 	if (g_renderer == NULL ||
 	    !tx_validate_styled_draw_input(content, text_height, vertical_growth,
-	                                   message)) {
+	                                   message) ||
+	    first_row < 0 || first_row >= message->row_count) {
 		return;
 	}
+	int64_t row_offset_value = (int64_t)vertical_offset +
+	                           (int64_t)first_row * text_height;
+	if (row_offset_value < INT_MIN || row_offset_value > INT_MAX) return;
+	int row_offset = (int)row_offset_value;
 	SDL_Rect drawing_clip;
 	if (vertical_growth == 0.0f) {
 		drawing_clip = content;
@@ -1924,8 +1991,8 @@ static void tx_draw_styled_text_internal(SDL_Rect content, int text_height,
 		return;
 	}
 	int visible_rows = content.h / text_height;
-	if (visible_rows > message->row_count) {
-		visible_rows = message->row_count;
+	if (visible_rows > message->row_count - first_row) {
+		visible_rows = message->row_count - first_row;
 	}
 	SDL_Rect old_clip;
 	SDL_RenderGetClipRect(g_renderer, &old_clip);
@@ -1944,13 +2011,14 @@ static void tx_draw_styled_text_internal(SDL_Rect content, int text_height,
 		tx_restore_renderer_clip(clipping_was_enabled, &old_clip);
 		return;
 	}
-	for (int row_index = 0; row_index < visible_rows; row_index++) {
+	for (int row_index = first_row;
+	     row_index < first_row + visible_rows; row_index++) {
 		const tx_styled_row_t *row = &message->rows[row_index];
 		for (int fragment = 0; fragment < row->fragment_count; fragment++) {
 			const tx_text_fragment_t *part = &row->fragments[fragment];
 			SDL_FRect destination;
 			if (tx_get_styled_fragment_destination(
-			        content, text_height, vertical_offset, vertical_growth,
+			        content, text_height, row_offset, vertical_growth,
 			        message, row_index,
 			        fragment, &destination)) {
 				dw_draw_texture_fit_h_f(destination, part->texture);
@@ -1964,7 +2032,15 @@ void tx_draw_styled_text(SDL_Rect content, int text_height,
 						 const tx_styled_text_t *message, int vertical_offset)
 {
 	tx_draw_styled_text_internal(content, text_height, message,
-	                             vertical_offset, 0.0f);
+	                             vertical_offset, 0.0f, 0);
+}
+
+void tx_draw_styled_text_page(
+	SDL_Rect content, int text_height, const tx_styled_text_t *message,
+	int first_row)
+{
+	tx_draw_styled_text_internal(content, text_height, message, 0, 0.0f,
+	                             first_row);
 }
 
 void tx_draw_styled_text_pulsed(SDL_Rect content, int text_height,
@@ -1972,7 +2048,7 @@ void tx_draw_styled_text_pulsed(SDL_Rect content, int text_height,
 								const tx_styled_text_t *message)
 {
 	tx_draw_styled_text_internal(content, text_height, message, 0,
-	                             vertical_growth);
+	                             vertical_growth, 0);
 }
 
 void tx_draw_styled_text_box_message(const tx_text_box_options_t *options,

@@ -35,6 +35,7 @@
 #include "tutorial_tr_internal.h"
 #include "gameplay/operand_feedback_of.h"
 #include "ui/instruction_feedback_if.h"
+#include "ui/tutorial_review_trv.h"
 #include "localization_l10n.h"
 #include "level_text_lt.h"
 #include "utf8_u8.h"
@@ -1502,6 +1503,335 @@ static bool load_tutorial_fixture_file(const char *path)
 	return loaded;
 }
 
+static void review_click(trv_controller_t *controller, SDL_Rect rect)
+{
+	SDL_Event release = {0};
+	release.type = SDL_MOUSEBUTTONDOWN;
+	release.button.button = SDL_BUTTON_LEFT;
+	release.button.state = SDL_PRESSED;
+	release.button.x = rect.x + rect.w / 2;
+	release.button.y = rect.y + rect.h / 2;
+	ms_mouse_button_handler(release);
+	assert(trv_update(controller));
+	assert(!ms_left_pressed());
+	trv_finish_frame(controller);
+	ms_clear_mouse_values();
+	release.type = SDL_MOUSEBUTTONUP;
+	release.button.button = SDL_BUTTON_LEFT;
+	release.button.state = SDL_RELEASED;
+	release.button.x = rect.x + rect.w / 2;
+	release.button.y = rect.y + rect.h / 2;
+	ms_mouse_button_handler(release);
+	assert(trv_update(controller));
+	assert(trv_owns_frame(controller));
+	assert(!ms_left_released());
+}
+
+static void assert_review_geometry(trv_controller_t *controller)
+{
+	SDL_Rect frame, body, previous, next, close;
+	assert(trv_get_state_for_testing(
+		controller, NULL, NULL, &frame, &body, &previous, &next, &close, NULL));
+	SDL_Rect tutorial_box, tutorial_content;
+	int text_height;
+	assert(tx_get_text_box_rects(
+		&g_options, &tutorial_box, &tutorial_content, &text_height));
+	SDL_Rect content = dw_get_iface_content_box(frame);
+	SDL_Rect button = bt_get_modal_button_size();
+	int footer_minimum = 3 * button.w + 2 * 12 +
+	                     tutorial_box.w - tutorial_content.w;
+	int expected_width = tutorial_box.w > footer_minimum ?
+	                     tutorial_box.w : footer_minimum;
+	assert(dm_get_logical_width() == 1920 && dm_get_logical_height() == 1080);
+	assert(frame.x == (dm_get_logical_width() - frame.w) / 2);
+	assert(frame.y == (dm_get_logical_height() - frame.h) / 2);
+	assert(body.w == tutorial_content.w && body.h == tutorial_content.h);
+	assert(frame.w == expected_width);
+	assert(frame.h == tutorial_box.h + text_height + button.h + 12 + 20);
+	assert(body.x == content.x + (content.w - body.w) / 2);
+	assert(body.y == content.y);
+	const SDL_Rect buttons[] = {previous, close, next};
+	for (size_t index = 0; index < 3; index++) {
+		SDL_Rect rect = buttons[index];
+		assert(rect.x >= content.x && rect.y >= content.y);
+		assert(rect.x + rect.w <= content.x + content.w);
+		assert(rect.y + rect.h <= content.y + content.h);
+		assert(rect.w == button.w && rect.h == button.h);
+		assert(!SDL_HasIntersection(&rect, &body));
+		assert(rect.y >= body.y + body.h + 20 + text_height + 12);
+		if (index > 0) {
+			assert(rect.x >= buttons[index - 1].x +
+			                 buttons[index - 1].w + 12);
+		}
+	}
+}
+
+static void assert_review_pointer_consumed(void)
+{
+	assert(!ms_left_pressed() && !ms_left_released());
+	assert(!ms_right_pressed() && !ms_right_released());
+	assert(!ms_chord_pressed() && !ms_chord_released());
+	assert(ms_get_mouse_scroll_x() == 0 && ms_get_mouse_scroll_y() == 0);
+}
+
+static void test_review_pointer_capture(trv_controller_t *controller)
+{
+	ms_reset_mouse_values();
+	SDL_Event event = {0};
+	event.type = SDL_MOUSEBUTTONDOWN;
+	event.button.state = SDL_PRESSED;
+	event.button.x = 1;
+	event.button.y = 1;
+	event.button.button = SDL_BUTTON_LEFT;
+	ms_mouse_button_handler(event);
+	event.button.button = SDL_BUTTON_RIGHT;
+	ms_mouse_button_handler(event);
+	assert(ms_left_pressed() && ms_right_pressed() && ms_chord_pressed());
+	SDL_Event wheel = {.type = SDL_MOUSEWHEEL};
+	wheel.wheel.x = 2;
+	wheel.wheel.y = -3;
+	ms_mouse_wheel_handler(wheel);
+	assert(trv_update(controller));
+	assert_review_pointer_consumed();
+	ms_clear_mouse_values();
+	event.type = SDL_MOUSEBUTTONUP;
+	event.button.state = SDL_RELEASED;
+	event.button.button = SDL_BUTTON_LEFT;
+	ms_mouse_button_handler(event);
+	event.button.button = SDL_BUTTON_RIGHT;
+	ms_mouse_button_handler(event);
+	assert(ms_left_released() && ms_right_released() && ms_chord_released());
+	ms_mouse_wheel_handler(wheel);
+	assert(trv_update(controller));
+	assert_review_pointer_consumed();
+
+	event.type = SDL_MOUSEBUTTONDOWN;
+	event.button.state = SDL_PRESSED;
+	event.button.button = SDL_BUTTON_LEFT;
+	ms_mouse_button_handler(event);
+	event.button.button = SDL_BUTTON_RIGHT;
+	ms_mouse_button_handler(event);
+	assert(trv_update(controller));
+	assert(trv_handle_escape(controller));
+	assert(trv_owns_frame(controller));
+	trv_finish_frame(controller);
+	ms_clear_mouse_values();
+	event.type = SDL_MOUSEBUTTONUP;
+	event.button.state = SDL_RELEASED;
+	event.button.button = SDL_BUTTON_LEFT;
+	ms_mouse_button_handler(event);
+	event.button.button = SDL_BUTTON_RIGHT;
+	ms_mouse_button_handler(event);
+	assert_review_pointer_consumed();
+	assert(trv_open(controller));
+}
+
+static void test_tutorial_review_controller(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tr_set_tutorials_enabled(true);
+	char fixture[8192];
+	size_t used = 0;
+	int written = snprintf(
+		fixture, sizeof(fixture),
+		"[tutorial]\nformat = 1\n[first_explanation]\n"
+		"review = 1\npriority = 0\nwhen.code_size = 0\nheader = none\n"
+		"text.en_begin\nFirst concept\n");
+	assert(written > 0 && (size_t)written < sizeof(fixture));
+	used = (size_t)written;
+	for (int index = 0; index < 36; index++) {
+		written = snprintf(fixture + used, sizeof(fixture) - used,
+		                   "English explanation line %02d contains reusable information\n",
+		                   index);
+		assert(written > 0 && (size_t)written < sizeof(fixture) - used);
+		used += (size_t)written;
+	}
+	written = snprintf(
+		fixture + used, sizeof(fixture) - used,
+		"text.en_end\ntext.es_begin\nPrimer concepto\n");
+	assert(written > 0 && (size_t)written < sizeof(fixture) - used);
+	used += (size_t)written;
+	for (int index = 0; index < 36; index++) {
+		written = snprintf(fixture + used, sizeof(fixture) - used,
+		                   "Línea explicativa %02d contiene información reutilizable\n",
+		                   index);
+		assert(written > 0 && (size_t)written < sizeof(fixture) - used);
+		used += (size_t)written;
+	}
+	written = snprintf(
+		fixture + used, sizeof(fixture) - used,
+		"text.es_end\n[second_explanation]\nreview = 1\n"
+		"priority = 100\nwhen.code_size = 1\nheader = none\n"
+		"text.en_begin\nSecond concept\ntext.en_end\n"
+		"text.es_begin\nSegundo concepto\ntext.es_end\n");
+	assert(written > 0 && (size_t)written < sizeof(fixture) - used);
+	assert(load_tutorial_fixture_text(fixture, "review-controller-fixture"));
+	assert(tr_get_reviewable_step_count() == 2);
+	const tutorial_step_t *first_step = tr_get_step(0);
+	assert(first_step != NULL && first_step->active);
+	cs_context_t first_context = {
+		.code_size = 0, .held_instruction_id = -1
+	};
+	cs_context_t second_context = {
+		.code_size = 1, .held_instruction_id = -1
+	};
+	assert(tr_update(&first_context) == first_step);
+
+	trv_controller_t *controller = trv_create();
+	assert(controller != NULL);
+	assert(trv_open(controller));
+	assert(trv_is_active(controller));
+	assert(tr_is_review_suspended());
+	assert(first_step->active);
+	int page = -1;
+	int total = -1;
+	SDL_Rect frame = {0}, body = {0}, previous = {0}, next = {0}, close = {0};
+	const tx_styled_text_t *current_body = NULL;
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, &frame, &body, &previous, &next, &close,
+		&current_body));
+	assert(page == 0 && total >= 3);
+	assert(frame.x == (dm_get_logical_width() - frame.w) / 2);
+	assert(frame.y == (dm_get_logical_height() - frame.h) / 2);
+	assert_review_geometry(controller);
+	printf("Tutorial Review logical geometry: frame=%dx%d body=%dx%d\n",
+	       frame.w, frame.h, body.w, body.h);
+	assert(current_body != NULL);
+	char rendered[4096];
+	assert(reconstruct_styled_rows(
+		current_body, rendered, sizeof(rendered)));
+	assert(strstr(rendered, "First concept") != NULL);
+	assert(current_body->row_count > body.h / ty_message_height());
+	test_review_pointer_capture(controller);
+
+	ms_reset_mouse_values();
+	review_click(controller, previous);
+	SDL_Event wheel = {0};
+	wheel.type = SDL_MOUSEWHEEL;
+	wheel.wheel.x = 1;
+	wheel.wheel.y = 2;
+	ms_mouse_wheel_handler(wheel);
+	SDL_Event right_release = {0};
+	right_release.type = SDL_MOUSEBUTTONUP;
+	right_release.button.button = SDL_BUTTON_RIGHT;
+	right_release.button.state = SDL_RELEASED;
+	right_release.button.x = previous.x + previous.w / 2;
+	right_release.button.y = previous.y + previous.h / 2;
+	ms_mouse_button_handler(right_release);
+	assert(trv_update(controller));
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, NULL, NULL, NULL, NULL));
+	assert(page == 0);
+	assert(!ms_left_released());
+	assert(!ms_right_released());
+	assert(ms_get_mouse_scroll_x() == 0 && ms_get_mouse_scroll_y() == 0);
+
+	for (int expected_page = 1; expected_page < total; expected_page++) {
+		assert(trv_get_state_for_testing(
+			controller, &page, &total, NULL, NULL, NULL, &next, NULL, NULL));
+		review_click(controller, next);
+		assert(trv_update(controller));
+		assert(trv_get_state_for_testing(
+			controller, &page, &total, NULL, NULL, NULL, NULL, NULL, NULL));
+		assert(page == expected_page);
+	}
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, NULL, NULL, NULL, &current_body));
+	assert(reconstruct_styled_rows(
+		current_body, rendered, sizeof(rendered)));
+	assert(strstr(rendered, "Second concept") != NULL);
+
+	review_click(controller, previous);
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, NULL, NULL, NULL, NULL));
+	assert(page == total - 2);
+	review_click(controller, next);
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, NULL, NULL, NULL, NULL));
+	assert(page == total - 1);
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	assert(trv_update(controller));
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, NULL, NULL, NULL, &current_body));
+	assert(reconstruct_styled_rows(
+		current_body, rendered, sizeof(rendered)));
+	assert(strstr(rendered, "Segundo concepto") != NULL);
+
+	assert(trv_handle_escape(controller));
+	assert(!trv_is_active(controller));
+	assert(trv_owns_frame(controller));
+	assert(tr_is_review_suspended());
+	assert(tr_update(&second_context) == first_step);
+	trv_finish_frame(controller);
+	assert(!tr_is_review_suspended());
+	assert(tr_update(&second_context) == tr_get_step(1));
+	assert(trv_open(controller));
+	trv_finish_frame(controller);
+	assert(!trv_owns_frame(controller));
+	assert(tr_is_review_suspended());
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, NULL, NULL, NULL, NULL));
+	assert(page == 0);
+	tr_set_tutorials_enabled(false);
+	assert(trv_update(controller));
+	assert(!trv_is_active(controller));
+	trv_finish_frame(controller);
+	assert(!trv_open(controller));
+	tr_set_tutorials_enabled(true);
+	trv_clear(controller);
+	tr_clear();
+
+	static const char one_page_fixture[] =
+	    "[tutorial]\nformat = 1\n[single]\nreview = 1\nheader = none\n"
+	    "text.en_begin\nSingle explanation\ntext.en_end\n"
+	    "text.es_begin\nExplicación única\ntext.es_end\n";
+	assert(load_tutorial_fixture_text(
+	    one_page_fixture, "single-page-review-fixture"));
+	assert(trv_open(controller));
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, &previous, &next, &close, NULL));
+	assert(page == 0 && total == 1);
+	review_click(controller, next);
+	assert(trv_update(controller));
+	assert(trv_get_state_for_testing(
+		controller, &page, &total, NULL, NULL, NULL, NULL, NULL, NULL));
+	assert(page == 0);
+	review_click(controller, close);
+	assert(trv_update(controller));
+	assert(!trv_is_active(controller));
+	assert(trv_owns_frame(controller));
+	assert(!ms_left_pressed() && !ms_left_released());
+	trv_finish_frame(controller);
+	trv_destroy(&controller);
+	assert(controller == NULL);
+	SDL_Surface *original_screen = g_screen;
+	SDL_Renderer *original_renderer = g_renderer;
+	const SDL_Point outputs[] = {{1280, 720}, {1600, 900}};
+	for (size_t index = 0; index < sizeof(outputs) / sizeof(outputs[0]); index++) {
+		g_screen = SDL_CreateRGBSurfaceWithFormat(
+			0, outputs[index].x, outputs[index].y, 32, SDL_PIXELFORMAT_RGBA32);
+		assert(g_screen != NULL);
+		g_renderer = SDL_CreateSoftwareRenderer(g_screen);
+		assert(g_renderer != NULL);
+		assert(SDL_RenderSetLogicalSize(g_renderer, dm_get_logical_width(),
+		                               dm_get_logical_height()) == 0);
+		controller = trv_create();
+		assert(controller != NULL && trv_open(controller));
+		assert_review_geometry(controller);
+		trv_draw(controller);
+		trv_destroy(&controller);
+		SDL_DestroyRenderer(g_renderer);
+		SDL_FreeSurface(g_screen);
+	}
+	g_screen = original_screen;
+	g_renderer = original_renderer;
+	tr_clear();
+	l10n_shutdown();
+	ms_reset_mouse_values();
+}
+
 static void test_adjacent_tutorial_text_parser(void)
 {
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
@@ -1529,6 +1859,7 @@ static void test_adjacent_tutorial_text_parser(void)
 	assert(strcmp(step->localized_text[L10N_SPANISH],
 	              "@syntax MOV rax, [ib]\n<br><br>\n@directive Asigna rax") == 0);
 	assert(step->text_message != NULL);
+	assert(!step->reviewable);
 
 	static const char *const invalid_fixtures[] = {
 		"[tutorial]\nformat = 1\n[fixture]\ntext.en_begin\nEnglish\ntext.en_end\n",
@@ -1551,7 +1882,18 @@ static void test_adjacent_tutorial_text_parser(void)
 		"[tutorial]\nformat = 1\n[fixture]\ntext.en_begin\nBad \xc3x\ntext.en_end\n"
 		"text.es_begin\nSpanish\ntext.es_end\n",
 		"[tutorial]\nformat = 1\n[fixture]\ntext_begin\nLegacy\ntext_end\n"
-		"text.en_begin\nEnglish\ntext.en_end\ntext.es_begin\nSpanish\ntext.es_end\n"
+		"text.en_begin\nEnglish\ntext.en_end\ntext.es_begin\nSpanish\ntext.es_end\n",
+		"[tutorial]\nformat = 1\n[fixture]\nreview = 2\n"
+		"text.en_begin\nEnglish\ntext.en_end\ntext.es_begin\nSpanish\ntext.es_end\n",
+		"[tutorial]\nformat = 1\n[fixture]\nreview = 1\nreview = 0\n"
+		"text.en_begin\nEnglish\ntext.en_end\ntext.es_begin\nSpanish\ntext.es_end\n",
+		"[tutorial]\nformat = 1\n[fixture]\nreview = 1\n"
+		"text.en_begin\nreview = 0\nEnglish\ntext.en_end\n"
+		"text.es_begin\nSpanish\ntext.es_end\n",
+		"[tutorial]\nformat = 1\n[fixture]\nreview = 1\n"
+		"text.en_begin\n@directive Assign rax\ntext.en_end\n"
+		"text.es_begin\n@directive Asigna rax\ntext.es_end\n",
+		"[tutorial]\nformat = 1\n[fixture]\nreview = 1\n"
 	};
 	const tutorial_step_t *committed_step = step;
 	for (size_t index = 0;
@@ -1563,6 +1905,56 @@ static void test_adjacent_tutorial_text_parser(void)
 		assert(committed_step->text_representation ==
 		       TUTORIAL_TEXT_MULTILINGUAL);
 	}
+	static const char review_fixture[] =
+	    "[tutorial]\nformat = 1\n[review]\nreview = 1\n"
+	    "text.en_begin\nExplanation\n@directive Assign rax\ntext.en_end\n"
+	    "text.es_begin\nExplicación\n@directive Asigna rax\ntext.es_end\n";
+	assert(load_tutorial_fixture_text(
+	    review_fixture, "reviewable-tutorial-fixture"));
+	const tutorial_step_t *review_step = tr_get_step(0);
+	assert(review_step != NULL && review_step->reviewable);
+	assert(strcmp(tr_get_step_source_text(review_step, L10N_ENGLISH),
+	              "Explanation\n@directive Assign rax") == 0);
+	assert(strcmp(tr_get_step_source_text(review_step, L10N_SPANISH),
+	              "Explicación\n@directive Asigna rax") == 0);
+	static const char zero_flag_fixture[] =
+	    "[tutorial]\nformat = 1\n[not_reviewable]\nreview = 0\n"
+	    "text.en_begin\nExplanation\ntext.en_end\n"
+	    "text.es_begin\nExplicación\ntext.es_end\n";
+	assert(load_tutorial_fixture_text(
+	    zero_flag_fixture, "not-reviewable-tutorial-fixture"));
+	assert(!tr_get_step(0)->reviewable);
+
+	static const char directive_heavy_text[] =
+	    "First paragraph\n\n  @directive "
+	    "A long operation phrase that would wrap into many fragments\n\n"
+	    "@syntax MOV rax, [ib]\n@warning Constraint applies\n"
+	    "Ordinary @ notation remains visible";
+	char *filtered = NULL;
+	assert(tx_filter_tutorial_review_text(directive_heavy_text, &filtered));
+	assert(strcmp(filtered,
+	              "First paragraph\n\n@syntax MOV rax, [ib]\n"
+	              "@warning Constraint applies\n"
+	              "Ordinary @ notation remains visible") == 0);
+	free(filtered);
+	const tx_styled_text_options_t review_options = {
+		.highlight_arch_tokens = true,
+		.parse_authoring_prefixes = true,
+		.exclude_directive_lines = true,
+		.body_color = C_WHITE
+	};
+	tx_styled_text_t *review_message = tx_create_styled_text(
+	    (SDL_Rect){.w = 240, .h = 280}, ty_message_height(),
+	    directive_heavy_text, &review_options, NULL);
+	assert(review_message != NULL);
+	char review_rendered[512];
+	assert(reconstruct_styled_rows(
+	    review_message, review_rendered, sizeof(review_rendered)));
+	assert(strstr(review_rendered, "long operation phrase") == NULL);
+	assert(strstr(review_rendered, "MOV rax, [ib]") != NULL);
+	assert(strstr(review_rendered, "Constraint applies") != NULL);
+	assert(strstr(review_rendered, "Ordinary @ notation remains visible") != NULL);
+	tx_free_styled_text(review_message);
 	tr_clear();
 	l10n_shutdown();
 }
@@ -1667,6 +2059,7 @@ static void assert_same_tutorial_behavior(const tutorial_step_t *expected,
 	ASSERT_TUTORIAL_FIELD(large_text);
 	ASSERT_TUTORIAL_FIELD(header);
 	ASSERT_TUTORIAL_FIELD(dismiss);
+	ASSERT_TUTORIAL_FIELD(reviewable);
 	ASSERT_TUTORIAL_FIELD(arrow_count);
 	for (int index = 0; index < TUTORIAL_MAX_ARROWS; index++) {
 		assert(expected->arrow_ids[index] == actual->arrow_ids[index]);
@@ -1948,6 +2341,82 @@ static bool validate_tutorial_step_layout(const char *path, int level_id,
 	return true;
 }
 
+static bool validate_tutorial_review_layout(
+	const char *path, int level_id, FILE *diagnostic)
+{
+	if (tr_get_reviewable_step_count() == 0) return true;
+	bool valid = true;
+	const tx_styled_text_options_t options = {
+		.highlight_arch_tokens = true,
+		.parse_authoring_prefixes = true,
+		.exclude_directive_lines = true,
+		.body_color = C_WHITE
+	};
+	for (l10n_language_t language = L10N_ENGLISH;
+	     valid && language <= L10N_SPANISH; language++) {
+		assert(l10n_set_language(language) == L10N_OK);
+		ms_reset_mouse_values();
+		trv_controller_t *controller = trv_create();
+		assert(controller != NULL);
+		assert(trv_open(controller));
+		assert_review_geometry(controller);
+		int visited_pages = 0;
+		int total_pages = 0;
+		int checked_rows = 0;
+		for (int index = 0; valid && index < tr_get_step_count(); index++) {
+			const tutorial_step_t *step = tr_get_step(index);
+			if (!step->reviewable) continue;
+			SDL_Rect body;
+			const tx_styled_text_t *actual;
+			assert(trv_get_state_for_testing(
+				controller, NULL, &total_pages, NULL, &body,
+				NULL, NULL, NULL, &actual));
+			tx_styled_text_t *expected = tx_create_styled_text_for_width(
+				body.w, ty_message_height(),
+				tr_get_step_source_text(step, language), &options);
+			assert(expected != NULL);
+			valid = actual->row_count == expected->row_count;
+			int rows_per_page = body.h / ty_message_height();
+			int covered_rows = 0;
+			while (valid && covered_rows < expected->row_count) {
+				int page;
+				SDL_Rect next;
+				const tx_styled_text_t *page_body;
+				assert(trv_get_state_for_testing(
+					controller, &page, NULL, NULL, NULL,
+					NULL, &next, NULL, &page_body));
+				valid = page == visited_pages && page_body == actual;
+				int end_row = covered_rows + rows_per_page;
+				if (end_row > expected->row_count) end_row = expected->row_count;
+				for (int row = covered_rows; valid && row < end_row; row++) {
+					valid = actual->rows[row].rendered_width <= body.w &&
+					        strcmp(actual->rows[row].test_text,
+					               expected->rows[row].test_text) == 0;
+				}
+				trv_draw(controller);
+				checked_rows += end_row - covered_rows;
+				covered_rows = end_row;
+				visited_pages++;
+				if (visited_pages < total_pages) review_click(controller, next);
+			}
+			tx_free_styled_text(expected);
+			if (!valid) {
+				test_tutorial_validation_failure(
+					diagnostic, path, level_id, index, step, "review row coverage");
+			}
+		}
+		valid &= visited_pages == total_pages;
+		if (diagnostic != NULL) {
+			fprintf(diagnostic,
+			        "%s review language %d: %d rows across %d / %d pages\n",
+			        path, language, checked_rows, visited_pages, total_pages);
+		}
+		trv_destroy(&controller);
+	}
+	ms_reset_mouse_values();
+	return valid;
+}
+
 static bool validate_tutorial_file(const char *path, int level_id,
                                    FILE *diagnostic)
 {
@@ -2007,6 +2476,9 @@ static bool validate_tutorial_file(const char *path, int level_id,
 		}
 		valid = validate_tutorial_step_layout(
 		    path, level_id, index, step, diagnostic);
+	}
+	if (valid && level_id == 0) {
+		valid = validate_tutorial_review_layout(path, level_id, diagnostic);
 	}
 	tr_clear();
 	return valid;
@@ -3592,6 +4064,7 @@ int main(void)
 	test_localized_shared_headers();
 	test_operand_feedback_styled_layout();
 	test_adjacent_tutorial_text_parser();
+	test_tutorial_review_controller();
 	test_bilingual_tutorial_fixture_step();
 	test_arithmetic_operand_compatibility();
 	test_compare_operand_compatibility();

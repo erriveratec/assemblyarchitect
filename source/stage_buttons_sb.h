@@ -20,6 +20,7 @@ extern texture_t *play_button;
 extern texture_t *step_forward_button;
 extern texture_t *return_button;
 extern texture_t *reset_button;
+extern texture_t *tutorial_review_button;
 
 
 void sb_draw_ret_btn(void);
@@ -48,10 +49,17 @@ bool sb_are_step_btns_avail(void);
 
 void sb_draw_rst_btn(void);
 void sb_init_rst_btn(void);
+void sb_set_tutorial_review_btn_state(bool visible, bool blocked);
+void sb_draw_tutorial_review_btn(void);
+bool sb_chk_rel_tutorial_btn(void);
+void sb_destroy_tutorial_review_btn(void);
 
 bool sb_chk_rel_rst_btn(void);
 
 bool sb_chk_rst_esc_menu_active(void);
+/* Set by the stage each frame while a stage modal owns input; it suppresses
+ * hover, hover sounds and tooltips without changing release checks. */
+void sb_set_modal_input_blocked(bool blocked);
 bool sb_chk_hov_rst_ret_btns(void);
 
 #endif

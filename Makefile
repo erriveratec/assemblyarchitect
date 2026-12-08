@@ -28,6 +28,8 @@ OPERAND_CHANGE_SELECTION_TEST_EXEC = $(TEST_BUILD_DIR)/operand_change_selection_
 OPERAND_CHANGE_SELECTION_TEST_SOURCE = tests/operand_change_selection_test.c
 SECTOR_COMPLETION_NAVIGATION_TEST_EXEC = $(TEST_BUILD_DIR)/sector_completion_navigation_test
 SECTOR_COMPLETION_NAVIGATION_TEST_SOURCE = tests/sector_completion_navigation_test.c
+TUTORIAL_REVIEW_STAGE_TEST_EXEC = $(TEST_BUILD_DIR)/tutorial_review_stage_test
+TUTORIAL_REVIEW_STAGE_TEST_SOURCE = tests/tutorial_review_stage_test.c
 BUFFER_LABEL_LAYOUT_TEST_EXEC = $(TEST_BUILD_DIR)/buffer_label_layout_test
 BUFFER_LABEL_LAYOUT_TEST_SOURCE = tests/buffer_label_layout_test.c
 EXECUTION_ARROW_GEOMETRY_TEST_EXEC = $(TEST_BUILD_DIR)/execution_arrow_geometry_test
@@ -105,6 +107,7 @@ TEST_EXECS := \
 	$(LEVEL_HOVER_LAYOUT_TEST_EXEC) \
 	$(OPERAND_CHANGE_SELECTION_TEST_EXEC) \
 	$(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC) \
+	$(TUTORIAL_REVIEW_STAGE_TEST_EXEC) \
 	$(BUFFER_LABEL_LAYOUT_TEST_EXEC) \
 	$(EXECUTION_ARROW_GEOMETRY_TEST_EXEC) \
 	$(IO_RAIL_GEOMETRY_TEST_EXEC) \
@@ -204,7 +207,7 @@ test: $(TEST_TARGETS)
 
 .PHONY: all build run app clean test test-level-config-hover test-operand-highlights test-operand-change-selection \
 	test-level-hover-layout \
-	test-tutorial-text test-sector-completion-navigation test-buffer-label-layout \
+	test-tutorial-text test-sector-completion-navigation test-tutorial-review-stage test-buffer-label-layout \
 	test-execution-arrow-geometry test-text-box-layout test-tutorial-arrow-animation \
 	test-highlight-animation-sync test-modal-pointer-capture test-run-result-render-order \
 	test-value-box-transport test-io-rail-geometry test-registers-highlight-geometry \
@@ -290,10 +293,18 @@ test-sector-completion-navigation: | $(TEST_BUILD_DIR)
 	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 	./$(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC)
 
+test-tutorial-review-stage: | $(TEST_BUILD_DIR)
+	# Real stage, stage-button, review and tutorial code with execution doubles.
+	$(CC) $(CFLAGS) -DTR_TUTORIAL_TESTING -DTRV_TESTING $(TUTORIAL_REVIEW_STAGE_TEST_SOURCE) \
+	    $(filter-out $(S_DIR)/stages.c $(S_DIR)/stage_buttons_sb.c,$(TEST_SOURCES)) -o $(TUTORIAL_REVIEW_STAGE_TEST_EXEC) \
+	    $(SDL_INCLUDES) $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
+	./$(TUTORIAL_REVIEW_STAGE_TEST_EXEC)
+
 test-tutorial-text: | $(TEST_BUILD_DIR)
 	# Test-only row source enables content assertions without production metadata.
 	$(CC) $(CFLAGS) \
 	    -DTR_TUTORIAL_TESTING \
+	    -DTRV_TESTING \
 	    -DTX_STYLED_TEXT_TESTING \
 	    -DTX_GLOBAL_MSG_TESTING \
 	    -DCW_CHALLENGE_TEXT_TESTING \

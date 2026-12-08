@@ -14,6 +14,7 @@ claim that every invariant is proven.
 | `source/code_edit_ce.{c,h}` | Explicit edit-session state, result-valued operand/line mutations, reusable result-valued deep cloning, and pending-operand queries used by production callers |
 | `source/gameplay/operand_feedback_of.{c,h}` | Strict locale-CFG repositories for stable operand-feedback diagnostics; validates exact diagnostic and behavior-metadata parity, protected terms, and syntax between locales |
 | `source/ui/instruction_feedback_if.{c,h}` | Instruction Feedback controller; owns localized styled messages and heading textures, refreshes them transactionally by localization revision, captures modal pointer input, and preserves the pending edit session |
+| `source/ui/tutorial_review_trv.{c,h}` | Tutorial Review controller; owns localized explanation presentation assets and page navigation, while borrowing tutorial source text only during asset construction |
 | `source/code_interaction_ci.{c,h}` | Pure ordered hit-result-to-action translation, used by the stage edit dispatcher |
 | `source/code_renderer_cr.{c,h}` | Line/operand/grouped-label/comma/line-number, challenge/code-box and stage-title presentation with explicit renderer texture ownership |
 | `source/code_window_cw.h` | Public `cw_*` compatibility surface, SDL rectangles, borrowed line pointers; MAX_CODE_LINES 99 |
@@ -129,6 +130,30 @@ through typed catalog keys, refreshing the hint and shared headers as one set
 by localization revision. The feedback owner stages its new assets before
 requesting that refresh, so a failed shared-text refresh leaves the active
 modal on its previous coherent language set.
+
+The stage owns the `trv_controller_t` lifecycle. `tutorial_review_trv` caches
+localized styled bodies, optional headers, navigation labels, and page counters;
+it never retains tutorial-step pointers. Review entries follow tutorial file
+order, omit recognized directive lines, and paginate wrapped body rows. While
+open, review captures all pointer transitions and wheel input without suppressing
+held releases needed by its release-activated buttons; opening and closing
+suppress held releases to prevent gameplay leakage. Its centered frame uses the
+large tutorial box's body dimensions plus a measured counter/button footer,
+widening only if the footer requires it, independently of physical window size.
+While the modal owns a frame, stages skip level editing, sorting, execution, tutorial
+updates, completion checks, and unlock updates. Opening is gated while reset or
+escape menus, run results, instruction feedback, or a held instruction are
+active. Tutorial suspension hides guidance without deactivating the current
+step; close resumes it after the modal's owned frame ends. The focused
+`tutorial_text_test` covers controller pagination, navigation bounds, pointer
+capture, language refresh, lifecycle, and tutorial update suspension.
+`tutorial_review_stage_test` drives `stage_level()` with execution doubles and
+covers stage eligibility, frame ownership through Close and Escape, execution
+resumption without a duplicate step, deferred completion and unlock/save
+calls, background-control drawing inertness through
+`sb_set_modal_input_blocked`, and review-button geometry across resize. Real
+assets, sound, and execution outcomes still require the release gameplay smoke
+test.
 
 `ce_clone_line` returns an independent line owned by the caller. On failure it
 returns an explicit status, leaves the output NULL, and destroys all successfully

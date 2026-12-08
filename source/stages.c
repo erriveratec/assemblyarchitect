@@ -8,6 +8,7 @@
 #include "ui/reset_menu_rm.h"
 #include "ui/escape_menu_em.h"
 #include "ui/instruction_feedback_if.h"
+#include "ui/tutorial_review_trv.h"
 #include "stages.h"
 #include "code_window_cw.h"
 #include "code_program_cp.h"
@@ -42,6 +43,7 @@ typedef struct level_flags_t {
 } level_flags_t;
 
 int g_player = FL_NO_PLAYER;
+static trv_controller_t *g_tutorial_review;
 
 void                stage_drawings(int level, int operation_id);
 static code_line_t *pending_operand_handler(void);
@@ -119,6 +121,9 @@ void init_level(int level_id)
 {
 	assert(level_id >= 0 && level_id < LV_LEVEL_MAX && "Invalid stage id");
 
+	if (g_tutorial_review == NULL) {
+		g_tutorial_review = trv_create();
+	}
 	init_stage_assets();
 	bf_create_input_list();
 	bf_create_output_list();
@@ -176,6 +181,8 @@ void init_level(int level_id)
  */
 static void destroy_level(level_flags_t *flags)
 {
+	trv_clear(g_tutorial_review);
+	sb_set_modal_input_blocked(false);
 	oh_clear();
 	bf_destroy_buffer_lists();
 	wc_destroy_expected_output();
@@ -214,6 +221,7 @@ void stage_drawings(int level, int operation_id)
 	mc_draw_avatar();
 	sb_draw_ret_btn();
 	sb_draw_rst_btn();
+	sb_draw_tutorial_review_btn();
 	lv_level_drawings(level);
 	ifb_draw();
 	/*
@@ -221,6 +229,17 @@ void stage_drawings(int level, int operation_id)
 	 * Application reset/escape menus retain priority in stage_level().
 	 */
 	rr_render(operation_id);
+	trv_draw(g_tutorial_review);
+}
+
+bool stages_handle_tutorial_review_escape(void)
+{
+	return trv_handle_escape(g_tutorial_review);
+}
+
+void stages_destroy_tutorial_review(void)
+{
+	trv_destroy(&g_tutorial_review);
 }
 
 /* Function: stage_button_handler
@@ -543,6 +562,7 @@ static void rst_btn_hdl(int level_id, level_flags_t *flags)
  */
 static void reset_level(level_flags_t *flags)
 {
+	trv_clear(g_tutorial_review);
 	oh_clear();
 	mc_reset_avatar();
 	reset_level_flags(flags);
@@ -633,31 +653,49 @@ int stage_level(int level_id)
 	static level_flags_t flags;
 	int operation_id = mc_get_operation_flag();
 	run_result_action_t result_action = RUN_RESULT_ACTION_NONE;
-	if (!rm_chk_rst_menu_state()) {
+	bool review_frame_owned = trv_update(g_tutorial_review);
+	bool review_visible = tr_are_tutorials_enabled() &&
+	                      tr_get_reviewable_step_count() > 0;
+	bool review_blocked = trv_is_active(g_tutorial_review) ||
+	                      rm_chk_rst_menu_state() ||
+	                      em_get_escape_state() ||
+	                      rr_is_valid_operation(operation_id) ||
+	                      ifb_is_active() ||
+	                      hold_line != NULL;
+	sb_set_tutorial_review_btn_state(review_visible, review_blocked);
+	if (!review_frame_owned && sb_chk_rel_tutorial_btn()) {
+		if (trv_open(g_tutorial_review)) {
+			review_frame_owned = true;
+		}
+	}
+	sb_set_modal_input_blocked(review_frame_owned);
+	if (!review_frame_owned && !rm_chk_rst_menu_state()) {
 		result_action = rr_update(operation_id);
 		if (rr_is_valid_operation(operation_id)) {
 			ms_consume_pointer_input(result_action != RUN_RESULT_ACTION_NONE);
 		}
 	}
-	bool feedback_frame_owned = ifb_update(
+	bool feedback_frame_owned = !review_frame_owned && ifb_update(
 		!rm_chk_rst_menu_state() && !em_get_escape_state() &&
 		!rr_is_valid_operation(operation_id) &&
 		result_action == RUN_RESULT_ACTION_NONE);
-	bool                 back_to_level_selection = sb_chck_rel_ret_btn();
+	bool back_to_level_selection = !review_frame_owned &&
+	                               sb_chck_rel_ret_btn();
 
-	lv_set_hold_line(hold_line);
+	if (!review_frame_owned) lv_set_hold_line(hold_line);
 
-	if (ms_left_pressed() && sb_chk_hov_rst_ret_btns()) {
+	if (!review_frame_owned && ms_left_pressed() &&
+	    sb_chk_hov_rst_ret_btns()) {
     	ms_consume_left_press();
 	}
 
-	rst_btn_hdl(level_id, &flags);
+	if (!review_frame_owned) rst_btn_hdl(level_id, &flags);
 	bool continued_after_win =
 	    operation_id == MC_WIN && result_action == RUN_RESULT_ACTION_CONTINUE;
-	if (result_action == RUN_RESULT_ACTION_BACK) {
+	if (!review_frame_owned && result_action == RUN_RESULT_ACTION_BACK) {
 		reset_level(&flags);
 		flags.play = false;
-	} else if (continued_after_win) {
+	} else if (!review_frame_owned && continued_after_win) {
 		rr_reset_state();
 		back_to_level_selection = true;
 	}
@@ -666,19 +704,19 @@ int stage_level(int level_id)
 	if (result_action != RUN_RESULT_ACTION_CONTINUE) {
 		stage_drawings(level_id, operation_id);
 	}
-	cw_sort_code();
+	if (!review_frame_owned) cw_sort_code();
 
-	if (!feedback_frame_owned && !ifb_is_active() &&
+	if (!review_frame_owned && !feedback_frame_owned && !ifb_is_active() &&
 	    sb_chk_click_stage_btn() == true &&
 	    !ce_has_pending_operand(cw_get_code_program(), CE_PENDING_ANY)) {
 		flag_handler(&flags, identify_clicked_stage_button());
 	}
 
-	if (!feedback_frame_owned && !ifb_is_active()) {
+	if (!review_frame_owned && !feedback_frame_owned && !ifb_is_active()) {
 		mc_start_execution(flags.play);
 	}
 
-	if (feedback_frame_owned || ifb_is_active()) {
+	if (review_frame_owned || feedback_frame_owned || ifb_is_active()) {
 		/* Keep the pending edit and execution state unchanged for this modal frame. */
 	} else if (flags.stop == true && flags.stop_enabled == true) {
 		reset_level(&flags);
@@ -695,9 +733,10 @@ int stage_level(int level_id)
 		flags.step = !mc_get_step_ended();
 	}
 	int op_flag = mc_get_operation_flag();
-	if (op_flag != NO_OPERATION && op_flag != MC_WIN) {
+	if (!review_frame_owned && op_flag != NO_OPERATION && op_flag != MC_WIN) {
 		flags.play = false;
-	} else if (op_flag == NO_OPERATION && mc_get_run_ended() == true &&
+	} else if (!review_frame_owned && op_flag == NO_OPERATION &&
+	           mc_get_run_ended() == true &&
 	           flags.step_fst == true &&
 	           wc_is_satisfied() == true) {
 		mc_set_operation_flag(MC_WIN);
@@ -708,7 +747,7 @@ int stage_level(int level_id)
 		}
 	}
 
-	if (back_to_level_selection == true) {
+	if (!review_frame_owned && back_to_level_selection == true) {
 		rr_reset_state();
 		ret_val = get_post_level_destination(level_id, continued_after_win);
 		reset_level(&flags);
@@ -719,6 +758,7 @@ int stage_level(int level_id)
 
 	rm_render_rst_menu(rm_chk_rst_menu_state());
 	em_render_escape_menu(em_get_escape_state());
+	trv_finish_frame(g_tutorial_review);
 
 	// sb_display_escape_menu(em_get_escape_state());
 	return ret_val;

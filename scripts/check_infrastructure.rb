@@ -92,8 +92,10 @@ require_check(makefile.include?('DATA_DIRS = sound fonts data img') &&
 %w[
   data/operand_feedback.cfg
   data/operand_feedback_es.cfg
+  img/tutorial-review-book.png
+  img/ASSET_PROVENANCE.md
 ].each do |path|
-  require_check(File.file?(path), "Missing required locale resource #{path}")
+  require_check(File.file?(path), "Missing required resource #{path}")
 end
 (0..15).each do |level_id|
   path = format('data/levels/%02d/level.cfg', level_id)

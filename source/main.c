@@ -142,6 +142,8 @@ int main(int argc, char *args[])
 	load_media();
 	sv_save_init_default();
 	if (!initialize_game_assets(preference_path)) {
+		stages_destroy_tutorial_review();
+		sb_destroy_tutorial_review_btn();
 		ifb_destroy();
 		tx_destroy_global_msgs();
 		im_destroy_imm_assets();
@@ -231,6 +233,7 @@ int main(int argc, char *args[])
 						    event.key.repeat == 0 &&
 						    event.key.keysym.sym == SDLK_ESCAPE) {
 							escape_menu_escape_handled =
+								stages_handle_tutorial_review_escape() ||
 								em_handle_escape_key();
 						}
 					break;
@@ -336,6 +339,8 @@ int main(int argc, char *args[])
 		}
 	}
 	rr_destroy();
+	stages_destroy_tutorial_review();
+	sb_destroy_tutorial_review_btn();
 	ifb_destroy();
 	tx_destroy_global_msgs();
 	im_destroy_imm_assets();

@@ -639,6 +639,14 @@ int load_media(void)
 		return FAIL;
 	}
 
+	ax_get_resource_path(path, sizeof(path), "img/tutorial-review-book.png");
+	tutorial_review_button = dw_load_texture(path);
+	if (tutorial_review_button == NULL){
+		printf("Could not load the tutorial-review image SDL_Error: %s\n",
+				SDL_GetError());
+		return FAIL;
+	}
+
 	ax_get_resource_path(path, sizeof(path), "img/rightarrow.png");
 	g_reg_arrow = dw_load_texture(path);
 	if (g_reg_arrow == NULL){
