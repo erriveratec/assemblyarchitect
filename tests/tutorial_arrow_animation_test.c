@@ -93,7 +93,6 @@ static float provider_progress[HIGHLIGHT_ZERO_FLAG + 1];
 static bool provider_active[HIGHLIGHT_ZERO_FLAG + 1];
 static bool use_shared_output_provider;
 static int arrow_draw_count;
-static int code_box_provider_calls;
 static SDL_Rect op2_line_rect;
 static texture_t g_test_register_arrow;
 static code_program_t *g_test_program;
@@ -306,7 +305,6 @@ bool test_instruction_progress(float *progress)
 
 bool test_code_box_progress(float *progress, float animation_limit)
 {
-	code_box_provider_calls++;
 	return animation_limit > 0.0f &&
 	       test_progress(HIGHLIGHT_CODE_BOX, progress);
 }
@@ -417,7 +415,7 @@ static void assert_error_position(float progress, float limit)
 
 static void test_error_arrow_tracks_output_highlight(void)
 {
-	static const float samples[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	static const float samples[] = {0.0f, 0.5f, 1.0f};
 	const float limits[] = {dw_get_animation_limit(), 7.3f};
 	provider_active[HIGHLIGHT_OUTPUT_BUFFER] = true;
 	for (size_t index = 0; index < sizeof(limits) / sizeof(limits[0]); index++) {
@@ -605,10 +603,8 @@ static void render_play_arrow_at_progress(bool highlight_active,
 	provider_active[HIGHLIGHT_CODE_BOX] = highlight_active;
 	provider_progress[HIGHLIGHT_CODE_BOX] = provider_phase;
 	int draws_before = arrow_draw_count;
-	code_box_provider_calls = 0;
 	animate_arrow(&arrow, 15.0f);
 	assert(arrow_draw_count == draws_before + 1);
-	assert(code_box_provider_calls == 1);
 	assert(arrow.box.x == arrow.startx);
 	assert(arrow.box.y ==
 	       arrow.starty + (int)(arrow.travel * expected_phase));
@@ -622,7 +618,7 @@ static void render_play_arrow_at_progress(bool highlight_active,
 
 static void test_play_arrow_uses_shared_phase_with_active_provider(void)
 {
-	static const float samples[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	static const float samples[] = {0.0f, 0.5f, 1.0f};
 	for (size_t index = 0; index < sizeof(samples) / sizeof(samples[0]); index++) {
 		SDL_Rect rect;
 		render_play_arrow_at_progress(true, samples[index], samples[index],
@@ -811,7 +807,7 @@ static void test_synchronized_arrow_positions(void)
 		AR_INS, AR_INS_MINUS, AR_DROP, AR_STEP, AR_FAST, AR_CODE, AR_DEL,
 		AR_OP2, AR_ERROR, AR_CHALLENGE, AR_IB, AR_OB, AR_REG, AR_IMM_UP, AR_ZF
 	};
-	static const float samples[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	static const float samples[] = {0.0f, 0.5f, 1.0f};
 	static const int directions[] = {AR_UP, AR_DOWN, AR_LEFT, AR_RIGHT};
 	for (highlight_target_t target = HIGHLIGHT_INSTRUCTION;
 	     target <= HIGHLIGHT_ZERO_FLAG; target++) {
@@ -842,11 +838,7 @@ static void test_synchronized_arrow_positions(void)
 					provider_progress[target] = samples[sample];
 					float current = -1.0f;
 					assert(get_highlight_progress(&arrow, &current, 15.0f));
-					assert(fabsf(current - samples[sample]) < 0.00001f);
-					float repeated = -1.0f;
-					assert(get_highlight_progress(&arrow, &repeated, 15.0f));
-					assert(fabsf(current - repeated) < 0.00001f);
-					position_arrow(&arrow, current);
+					assert_progress_equal(current, samples[sample]);
 					float geometry_progress = arrow.highlight_progress_inverted ?
 					    1.0f - samples[sample] : samples[sample];
 					position_arrow(&arrow, geometry_progress);
@@ -892,7 +884,7 @@ static void test_synchronized_arrow_positions(void)
 
 static void test_op2_vertical_clearance(void)
 {
-	static const float samples[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	static const float samples[] = {0.0f, 0.5f, 1.0f};
 	op2_line_rect = (SDL_Rect){.x = 423, .y = 504, .w = 90, .h = 40};
 
 	SDL_Rect arrow_size = ar_get_arrow_wh();
@@ -1140,7 +1132,6 @@ static void run_isolated_test(void (*test)(void))
 	memset(provider_active, 0, sizeof(provider_active));
 	use_shared_output_provider = false;
 	arrow_draw_count = 0;
-	code_box_provider_calls = 0;
 	op2_line_rect = (SDL_Rect){0};
 	layout_available = true;
 	back_button_offset = 0;

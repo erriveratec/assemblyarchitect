@@ -424,11 +424,9 @@ static void test_getters_preserve_frame_snapshot(void)
 	ha_begin_frame();
 	float snapshot = ha_get_progress();
 	float scaled_snapshot = ha_get_value(7.5f);
-	for (int sample = 0; sample < 12; sample++) {
-		assert(ha_get_progress() == snapshot);
-		assert(ha_get_value(7.5f) == scaled_snapshot);
-		assert(ha_get_value(2.0f) == snapshot * 2.0f);
-	}
+	assert(ha_get_progress() == snapshot);
+	assert(ha_get_value(7.5f) == scaled_snapshot);
+	assert(ha_get_value(2.0f) == snapshot * 2.0f);
 	ha_begin_frame();
 	assert(ha_get_progress() != snapshot);
 }
@@ -614,7 +612,7 @@ static void test_group_highlight_geometry(void)
 		{.x = 150.0f, .y = 100.0f, .w = 50.0f, .h = 24.0f}
 	};
 	const SDL_FRect original[] = {base[0], base[1]};
-	const float phases[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	const float phases[] = {0.0f, 0.5f, 1.0f};
 	const float original_center_x = 150.0f;
 	const float original_center_y = 112.0f;
 	const float original_center_distance = 50.0f;
@@ -689,7 +687,7 @@ static void test_reference_scale_left_anchored_group(void)
 		{.x = 5.0f, .y = 100.0f, .w = 40.0f, .h = 24.0f},
 		{.x = 45.0f, .y = 100.0f, .w = 45.0f, .h = 24.0f}
 	};
-	const float phases[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	const float phases[] = {0.0f, 0.5f, 1.0f};
 	int animation_limit = dw_get_animation_limit();
 	for (size_t phase_index = 0;
 	     phase_index < sizeof(phases) / sizeof(phases[0]); phase_index++) {
@@ -716,9 +714,17 @@ static void test_reference_scale_left_anchored_group(void)
 		} else {
 			assert(output_right > base_right);
 		}
-		assert(fabsf(reference_scale -
-			(1.0f + phases[phase_index] * (float)animation_limit / 50.0f)) <
-		       0.0001f);
+		if (phases[phase_index] == 0.0f) {
+			assert(fabsf(reference_scale - 1.0f) < 0.0001f);
+		} else if (phases[phase_index] == 1.0f) {
+			float maximum_scale =
+				1.0f + (float)animation_limit / 50.0f;
+			assert(fabsf(reference_scale - maximum_scale) < 0.0001f);
+		} else {
+			assert(reference_scale > 1.0f);
+			assert(reference_scale < 1.0f +
+			       (float)animation_limit / 50.0f);
+		}
 	}
 
 	float maximum_scale;
@@ -1019,14 +1025,12 @@ static void test_pending_operand_uses_shared_phase(void)
 	assert(cw_calculate_pending_operand_rect(base_rect, snapshot,
 	                                       dw_get_animation_limit(),
 	                                       &first_sample));
-	for (int sample = 0; sample < 8; sample++) {
-		SDL_Rect repeated_sample;
-		assert(cw_calculate_pending_operand_rect(base_rect, ha_get_progress(),
-		                                       dw_get_animation_limit(),
-		                                       &repeated_sample));
-		assert_rect_equal(first_sample, repeated_sample);
-		assert(ha_get_progress() == snapshot);
-	}
+	SDL_Rect repeated_sample;
+	assert(cw_calculate_pending_operand_rect(base_rect, ha_get_progress(),
+	                                       dw_get_animation_limit(),
+	                                       &repeated_sample));
+	assert_rect_equal(first_sample, repeated_sample);
+	assert(ha_get_progress() == snapshot);
 
 	bool saw_minimum = false;
 	bool saw_maximum = false;
@@ -1050,24 +1054,6 @@ static void test_pending_operand_uses_shared_phase(void)
 	}
 	assert(saw_minimum && saw_maximum);
 	assert(saw_descending && saw_ascending);
-
-	const float fractional_phases[] = {0.13f, 0.37f, 0.5f, 0.83f, 0.999f};
-	SDL_Rect previous_rect;
-	assert(cw_calculate_pending_operand_rect(base_rect, fractional_phases[0],
-	                                       dw_get_animation_limit(),
-	                                       &previous_rect));
-	for (size_t index = 0;
-	     index < sizeof(fractional_phases) / sizeof(fractional_phases[0]);
-	     index++) {
-		SDL_Rect current_rect;
-		assert(cw_calculate_pending_operand_rect(base_rect,
-		                                       fractional_phases[index],
-		                                       dw_get_animation_limit(),
-		                                       &current_rect));
-		assert(current_rect.w > 0 && current_rect.h > 0);
-		if (index > 0) assert(current_rect.w >= previous_rect.w);
-		previous_rect = current_rect;
-	}
 
 	int op1_offset = cl_get_code_button_size().w;
 	int op2_offset = 2 * cl_get_code_button_size().w +

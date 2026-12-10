@@ -1078,6 +1078,17 @@ static void test_blank_wrap_and_overflow(void)
 static void test_execution_control_highlights(void)
 {
 	int targets = 0;
+	char immediate_highlight[] = "immediate";
+	assert(tr_parse_highlights(immediate_highlight, &targets));
+	assert(targets == TUTORIAL_HIGHLIGHT_IMMEDIATES);
+
+	char register_immediate_highlights[] = "register, immediate";
+	assert(tr_parse_highlights(register_immediate_highlights, &targets));
+	assert(targets == (TUTORIAL_HIGHLIGHT_REGISTERS |
+	                   TUTORIAL_HIGHLIGHT_IMMEDIATES));
+	char unknown_immediate[] = "immedate";
+	assert(!tr_parse_highlights(unknown_immediate, &targets));
+
 	char zero_flag_highlight[] = "zero_flag";
 	assert(tr_parse_highlights(zero_flag_highlight, &targets));
 	assert(targets == TUTORIAL_HIGHLIGHT_ZERO_FLAG);
@@ -1841,7 +1852,7 @@ static void test_adjacent_tutorial_text_parser(void)
 	    "[tutorial]\nformat = 1\n[fixture]\n"
 	    "box = center\nheader = instruction\ndismiss = none\n"
 	    "when.code_size = 2\neffects.delete_enabled = 0\n"
-	    "arrow = operand_two\nhighlight = code_box\n"
+	    "arrow = operand_two\nhighlight = immediate,code_box\n"
 	    "text.en_begin\n@syntax MOV rax, [ib]\n<br><br>\n"
 	    "@directive Assign rax\ntext.en_end\n";
 	static const char spanish[] =
@@ -1861,6 +1872,8 @@ static void test_adjacent_tutorial_text_parser(void)
 	              "@syntax MOV rax, [ib]\n<br><br>\n@directive Asigna rax") == 0);
 	assert(step->text_message != NULL);
 	assert(!step->reviewable);
+	assert(step->highlight_targets ==
+	       (TUTORIAL_HIGHLIGHT_IMMEDIATES | TUTORIAL_HIGHLIGHT_CODE_BOX));
 
 	static const char *const invalid_fixtures[] = {
 		"[tutorial]\nformat = 1\n[fixture]\ntext.en_begin\nEnglish\ntext.en_end\n",

@@ -277,43 +277,6 @@ static void test_code_window_highlight_progress_accessors(void)
 	                                           animation_limit));
 }
 
-static void test_tutorial_highlight_parsing(void)
-{
-	int targets = 0;
-	char immediate[] = "immediate";
-	assert(tr_parse_highlights(immediate, &targets));
-	assert(targets == TUTORIAL_HIGHLIGHT_IMMEDIATES);
-
-	char combined[] = "register,immediate";
-	assert(tr_parse_highlights(combined, &targets));
-	assert(targets == (TUTORIAL_HIGHLIGHT_REGISTERS |
-	                   TUTORIAL_HIGHLIGHT_IMMEDIATES));
-
-	char unknown[] = "immedate";
-	assert(!tr_parse_highlights(unknown, &targets));
-	char zero_flag[] = "zero_flag";
-	assert(tr_parse_highlights(zero_flag, &targets));
-	assert(targets == TUTORIAL_HIGHLIGHT_ZERO_FLAG);
-	char invalid_alias[] = "zf";
-	assert(!tr_parse_highlights(invalid_alias, &targets));
-
-	static const char fixture[] =
-	    "[tutorial]\nformat = 1\n"
-	    "[fixture_immediate]\nbox = center\nheader = none\ndismiss = none\n"
-	    "highlight = immediate\ntext_begin\nImmediate fixture\ntext_end\n";
-	FILE *stream = tmpfile();
-	assert(stream != NULL);
-	assert(fwrite(fixture, 1, sizeof(fixture) - 1, stream) == sizeof(fixture) - 1);
-	rewind(stream);
-	assert(tr_load_tutorial_stream_for_testing(stream,
-	                                           "operand-highlight-fixture"));
-	fclose(stream);
-	const tutorial_step_t *step = tr_get_named_step("fixture_immediate");
-	assert(step != NULL);
-	assert(step->highlight_targets == TUTORIAL_HIGHLIGHT_IMMEDIATES);
-	tr_clear();
-}
-
 static void test_layout_invariants(void)
 {
 	SDL_Rect value_size = vb_get_size();
@@ -765,7 +728,6 @@ int main(void)
 	run_isolated_test(test_stage_button_highlight_sources);
 	run_isolated_test(test_code_window_highlight_progress_accessors);
 	run_isolated_test(test_operand_highlight_configuration);
-	run_isolated_test(test_tutorial_highlight_parsing);
 	run_isolated_test(test_layout_invariants);
 	test_immediate_grid_geometry_on_canonical_canvas();
 	reset_highlight_fixture();
