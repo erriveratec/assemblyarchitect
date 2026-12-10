@@ -48,6 +48,16 @@ code_end
 [level 05]
 unlocked = true
 code_begin
+MOV rax, [ib]
+ADD rax, rax
+ADD rax, rax
+ADD rax, rax
+ADD rax, rax
+ADD rax, rax
+ADD rax, rax
+ADD rax, rax
+ADD rax, rax
+ADD rax, rax
 code_end
 
 [level 06]

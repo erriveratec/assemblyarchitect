@@ -46,6 +46,13 @@ int ax_get_texture_w_fit_h(int height, texture_t *texture)
 	return 0;
 }
 
+int ax_get_texture_h_fit_w(int width, texture_t *texture)
+{
+	(void)width;
+	(void)texture;
+	return 0;
+}
+
 void dw_draw_filled_rectangle_with_outline(SDL_Rect rect, SDL_Color fill,
 	                                      SDL_Color border, int thickness)
 {
@@ -56,6 +63,13 @@ void dw_draw_filled_rectangle_with_outline(SDL_Rect rect, SDL_Color fill,
 }
 
 int dw_draw_texture_fit_h(SDL_Rect rect, texture_t *texture)
+{
+	(void)rect;
+	(void)texture;
+	return 0;
+}
+
+int dw_draw_texture_fits_width(SDL_Rect rect, texture_t *texture)
 {
 	(void)rect;
 	(void)texture;
