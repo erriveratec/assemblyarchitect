@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <limits.h>
 #include "instruction_layout_il.h"
 #include "ui/button_bt.h"
 #include "ui/escape_menu_em.h"
@@ -55,9 +56,18 @@ iface_btn_t *step;
 iface_btn_t *ret_btn;
 iface_btn_t *rst_btn;
 static iface_btn_t *tutorial_review_btn;
-static texture_t *tutorial_review_label;
-static uint64_t tutorial_review_label_revision;
-static uint64_t tutorial_review_label_failed_revision;
+typedef struct sb_cached_label_t {
+	l10n_key_t key;
+	texture_t *texture;
+	uint64_t revision;
+	uint64_t failed_revision;
+} sb_cached_label_t;
+static sb_cached_label_t reset_label = {
+	.key = L10N_KEY_STAGE_BUTTON_RESET
+};
+static sb_cached_label_t tutorial_review_label = {
+	.key = L10N_KEY_TUTORIAL_REVIEW_SHOW
+};
 static bool tutorial_review_visible;
 static bool tutorial_review_blocked;
 static bool g_modal_input_blocked;
@@ -66,6 +76,9 @@ static SDL_Rect get_return_button_box(void);
 static SDL_Rect get_rst_btn_box(void);
 static SDL_Rect get_tutorial_review_btn_box(void);
 static int get_ofs_space_stage_buttons(void);
+static void sb_draw_cached_label(const SDL_Rect *button_rect,
+	                             sb_cached_label_t *label_cache);
+static void sb_destroy_cached_label(sb_cached_label_t *label_cache);
 
 static SDL_Rect get_highlighted_button_rect(SDL_Rect rect)
 {
@@ -447,34 +460,114 @@ bool sb_get_button_highlight_progress(int button_id,
  */
 void sb_draw_rst_btn(void)
 {
-	bt_draw_iface_btn(rst_btn, sb_chk_draw_blocked(), g_sfx_iface_hover);
+	if (rst_btn == NULL) return;
+	bool blocked = sb_chk_draw_blocked();
+	bt_draw_iface_btn(rst_btn, blocked, g_sfx_iface_hover);
+	if (!blocked && rst_btn->enabled &&
+	    bt_chk_hover_iface_btn(rst_btn)) {
+		sb_draw_cached_label(&rst_btn->r, &reset_label);
+	}
 }
 
-static void sb_refresh_tutorial_review_label(void)
+static void sb_refresh_cached_label(sb_cached_label_t *label_cache)
 {
+	if (label_cache == NULL) return;
 	uint64_t revision = l10n_revision();
-	if (revision == 0 || tutorial_review_label_revision == revision ||
-	    tutorial_review_label_failed_revision == revision) {
+	if (revision == 0 || label_cache->revision == revision ||
+	    label_cache->failed_revision == revision) {
 		return;
 	}
 	l10n_result_t label = l10n_lookup_key_for_language(
-		l10n_current_language(), L10N_KEY_TUTORIAL_REVIEW_SHOW);
+		l10n_current_language(), label_cache->key);
 	if ((label.status != L10N_OK && label.status != L10N_FALLBACK) ||
 	    label.text == NULL || label.text[0] == '\0') {
-		tutorial_review_label_failed_revision = revision;
-		fprintf(stderr, "Stage buttons: tutorial-review label is unavailable\n");
+		label_cache->failed_revision = revision;
+		const char *key_name = l10n_key_name(label_cache->key);
+		fprintf(stderr, "Stage buttons: localized label '%s' is unavailable\n",
+		        key_name != NULL ? key_name : "unknown");
 		return;
 	}
 	texture_t *replacement = dw_create_text_tex(label.text, C_WHITE);
 	if (replacement == NULL) {
-		tutorial_review_label_failed_revision = revision;
-		fprintf(stderr, "Stage buttons: tutorial-review label texture creation failed\n");
+		label_cache->failed_revision = revision;
+		const char *key_name = l10n_key_name(label_cache->key);
+		fprintf(stderr,
+		        "Stage buttons: texture creation failed for localized label '%s'\n",
+		        key_name != NULL ? key_name : "unknown");
 		return;
 	}
-	dw_free_texture(tutorial_review_label);
-	tutorial_review_label = replacement;
-	tutorial_review_label_revision = revision;
-	tutorial_review_label_failed_revision = 0;
+	dw_free_texture(label_cache->texture);
+	label_cache->texture = replacement;
+	label_cache->revision = revision;
+	label_cache->failed_revision = 0;
+}
+
+static void sb_draw_cached_label(const SDL_Rect *button_rect,
+	                             sb_cached_label_t *label_cache)
+{
+	if (button_rect == NULL || label_cache == NULL) return;
+	sb_refresh_cached_label(label_cache);
+	texture_t *texture = label_cache->texture;
+	if (texture == NULL || texture->texture == NULL ||
+	    texture->w <= 0 || texture->h <= 0 ||
+	    button_rect->w <= 0 || button_rect->h <= 0) {
+		return;
+	}
+
+	int text_height = ty_message_height();
+	if (text_height <= 0 ||
+	    (int64_t)texture->w * text_height > INT_MAX) {
+		return;
+	}
+	int text_width = ax_get_texture_w_fit_h(text_height, texture);
+	if (text_width <= 0) return;
+
+	int64_t label_x = (int64_t)button_rect->x + button_rect->w +
+	                  um_padding_horizontal();
+	int logical_width = dm_get_logical_width();
+	int64_t available_width = (int64_t)logical_width - label_x -
+	                          SCREEN_BORDERS_OFS;
+	if (logical_width <= 0 || label_x < 0 || label_x > INT_MAX ||
+	    available_width <= 0) {
+		return;
+	}
+	if (available_width > INT_MAX) available_width = INT_MAX;
+
+	int label_height = text_height;
+	int label_width = text_width;
+	if (label_width > available_width) {
+		label_height = (int)((int64_t)label_height * available_width /
+		                     label_width);
+		label_width = (int)available_width;
+	}
+	if (label_width <= 0 || label_height <= 0 ||
+	    (int64_t)texture->w * label_height > INT_MAX) {
+		return;
+	}
+
+	int64_t label_y = (int64_t)button_rect->y +
+	                  ((int64_t)button_rect->h - label_height) / 2;
+	int logical_height = dm_get_logical_height();
+	if (label_y < 0 || label_y > INT_MAX || logical_height <= 0 ||
+	    label_y + label_height > logical_height) {
+		return;
+	}
+	SDL_Rect label_rect = {
+		.x = (int)label_x,
+		.y = (int)label_y,
+		.w = label_width,
+		.h = label_height
+	};
+	(void)dw_draw_texture_fit_h(label_rect, texture);
+}
+
+static void sb_destroy_cached_label(sb_cached_label_t *label_cache)
+{
+	if (label_cache == NULL) return;
+	dw_free_texture(label_cache->texture);
+	label_cache->texture = NULL;
+	label_cache->revision = 0;
+	label_cache->failed_revision = 0;
 }
 
 void sb_set_tutorial_review_btn_state(bool visible, bool blocked)
@@ -496,28 +589,9 @@ void sb_draw_tutorial_review_btn(void)
 	bool draw_blocked = blocked || sb_chk_draw_blocked();
 	(void)bt_draw_iface_btn(
 		tutorial_review_btn, draw_blocked, g_sfx_iface_hover);
-	if (!draw_blocked && bt_chk_hover_iface_btn(tutorial_review_btn)) {
-		sb_refresh_tutorial_review_label();
-		if (tutorial_review_label != NULL) {
-			SDL_Rect label_rect = {
-				.x = tutorial_review_btn->r.x + tutorial_review_btn->r.w +
-				     um_padding_horizontal(),
-				.h = ty_message_height()
-			};
-			label_rect.w = ax_get_texture_w_fit_h(
-				label_rect.h, tutorial_review_label);
-			int available_width =
-				dm_get_logical_width() - label_rect.x - SCREEN_BORDERS_OFS;
-			if (label_rect.w > available_width && label_rect.w > 0) {
-				label_rect.h = label_rect.h * available_width / label_rect.w;
-				label_rect.w = available_width;
-			}
-			label_rect.y = tutorial_review_btn->r.y +
-			               (tutorial_review_btn->r.h - label_rect.h) / 2;
-			if (label_rect.w > 0 && label_rect.h > 0) {
-				(void)dw_draw_texture_fit_h(label_rect, tutorial_review_label);
-			}
-		}
+	if (!draw_blocked && tutorial_review_btn->enabled &&
+	    bt_chk_hover_iface_btn(tutorial_review_btn)) {
+		sb_draw_cached_label(&tutorial_review_btn->r, &tutorial_review_label);
 	}
 }
 
@@ -534,15 +608,13 @@ void sb_destroy_tutorial_review_btn(void)
 {
 	free(tutorial_review_btn);
 	tutorial_review_btn = NULL;
-	dw_free_texture(tutorial_review_label);
-	tutorial_review_label = NULL;
+	sb_destroy_cached_label(&reset_label);
+	sb_destroy_cached_label(&tutorial_review_label);
 	dw_free_texture(tutorial_review_button);
 	tutorial_review_button = NULL;
 	tutorial_review_visible = false;
 	tutorial_review_blocked = false;
 	g_modal_input_blocked = false;
-	tutorial_review_label_revision = 0;
-	tutorial_review_label_failed_revision = 0;
 }
 
 /* Function: sb_init_rst_btn

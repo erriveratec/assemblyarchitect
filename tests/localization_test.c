@@ -513,7 +513,7 @@ static void test_typed_lookup(void)
 		"screen.sector.label", "screen.sector.name.architecture",
 		"screen.sector.name.jump_flow", "screen.sector.name.computation",
 		"screen.sector.name.branching", "screen.sector.name.advanced",
-		"screen.level.heading", "dialog.reset.heading",
+		"screen.level.heading", "stage_button.reset", "dialog.reset.heading",
 		"dialog.reset.question", "tutorial_review.show",
 		"tutorial_review.previous", "tutorial_review.next",
 		"tutorial_review.close", "common.no", "common.yes",
@@ -549,6 +549,9 @@ static void test_typed_lookup(void)
 	              "SYSTEM ALERT") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
 	              "Do you want to restart the current level?") == 0);
+	assert(strcmp(l10n_lookup_key_for_language(
+		L10N_ENGLISH, L10N_KEY_STAGE_BUTTON_RESET).text,
+		"RESTART LEVEL") == 0);
 	assert(strcmp(l10n_lookup_key(
 		L10N_KEY_DIALOG_SYSTEM_MESSAGE_HEADING).text, "SYSTEM MESSAGE") == 0);
 	assert(strcmp(l10n_lookup_key(
@@ -585,6 +588,9 @@ static void test_typed_lookup(void)
 	              "ALERTA DEL SISTEMA") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_DIALOG_RESET_QUESTION).text,
 	              "¿Deseas reiniciar el nivel actual?") == 0);
+	assert(strcmp(l10n_lookup_key_for_language(
+		L10N_SPANISH, L10N_KEY_STAGE_BUTTON_RESET).text,
+		"REINICIAR NIVEL") == 0);
 	assert(strcmp(l10n_lookup_key(
 		L10N_KEY_DIALOG_SYSTEM_MESSAGE_HEADING).text,
 		"MENSAJE DEL SISTEMA") == 0);

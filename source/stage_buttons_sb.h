@@ -52,6 +52,7 @@ void sb_init_rst_btn(void);
 void sb_set_tutorial_review_btn_state(bool visible, bool blocked);
 void sb_draw_tutorial_review_btn(void);
 bool sb_chk_rel_tutorial_btn(void);
+/* Releases the tutorial-review button and cached stage-button labels. */
 void sb_destroy_tutorial_review_btn(void);
 
 bool sb_chk_rel_rst_btn(void);

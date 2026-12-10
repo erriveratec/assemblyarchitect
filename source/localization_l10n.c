@@ -54,6 +54,7 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_SCREEN_SECTOR_NAME_BRANCHING] = "screen.sector.name.branching",
 	[L10N_KEY_SCREEN_SECTOR_NAME_ADVANCED] = "screen.sector.name.advanced",
 	[L10N_KEY_SCREEN_LEVEL_HEADING] = "screen.level.heading",
+	[L10N_KEY_STAGE_BUTTON_RESET] = "stage_button.reset",
 	[L10N_KEY_DIALOG_RESET_HEADING] = "dialog.reset.heading",
 	[L10N_KEY_DIALOG_RESET_QUESTION] = "dialog.reset.question",
 	[L10N_KEY_TUTORIAL_REVIEW_SHOW] = "tutorial_review.show",

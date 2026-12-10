@@ -671,7 +671,6 @@ int stage_level(int level_id)
 			review_frame_owned = true;
 		}
 	}
-	sb_set_modal_input_blocked(review_frame_owned);
 	if (!review_frame_owned && !rm_chk_rst_menu_state()) {
 		result_action = rr_update(operation_id);
 		if (rr_is_valid_operation(operation_id)) {
@@ -682,6 +681,9 @@ int stage_level(int level_id)
 		!rm_chk_rst_menu_state() && !em_get_escape_state() &&
 		!rr_is_valid_operation(operation_id) &&
 		result_action == RUN_RESULT_ACTION_NONE);
+	sb_set_modal_input_blocked(
+		review_frame_owned || feedback_frame_owned ||
+		rr_is_valid_operation(operation_id));
 	bool back_to_level_selection = !review_frame_owned &&
 	                               sb_chck_rel_ret_btn();
 

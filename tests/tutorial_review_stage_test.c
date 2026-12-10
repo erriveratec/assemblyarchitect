@@ -81,6 +81,10 @@ static int unlock_calls;
 static int save_calls;
 static int reset_level_calls;
 static int tooltip_draws;
+static int label_texture_create_calls;
+static bool fail_label_texture_creation;
+static char last_label_text[128];
+static SDL_Rect last_tooltip_rect;
 static draw_record_t ret_draw;
 static draw_record_t rst_draw;
 static draw_record_t review_draw;
@@ -110,14 +114,28 @@ static int test_draw_iface_btn(iface_btn_t *button, bool blocked,
 static int test_draw_tooltip(SDL_Rect rect, texture_t *texture)
 {
 	tooltip_draws++;
+	last_tooltip_rect = rect;
 	return dw_draw_texture_fit_h(rect, texture);
+}
+
+static texture_t *test_create_stage_label_texture(const char *text,
+	                                               SDL_Color color)
+{
+	label_texture_create_calls++;
+	if (text != NULL) {
+		snprintf(last_label_text, sizeof(last_label_text), "%s", text);
+	}
+	if (fail_label_texture_creation) return NULL;
+	return dw_create_text_tex(text, color);
 }
 
 #define rm_chk_rst_menu_state() reset_menu_active
 #define em_get_escape_state() escape_active
 #define bt_draw_iface_btn test_draw_iface_btn
 #define dw_draw_texture_fit_h test_draw_tooltip
+#define dw_create_text_tex test_create_stage_label_texture
 #include "../source/stage_buttons_sb.c"
+#undef dw_create_text_tex
 #undef bt_draw_iface_btn
 #undef dw_draw_texture_fit_h
 
@@ -723,6 +741,189 @@ static void test_review_button_geometry(void)
 	}
 }
 
+static void draw_reset_button(void)
+{
+	memset(&rst_draw, 0, sizeof(rst_draw));
+	tooltip_draws = 0;
+	sb_draw_rst_btn();
+}
+
+static void draw_review_button(void)
+{
+	memset(&review_draw, 0, sizeof(review_draw));
+	tooltip_draws = 0;
+	sb_draw_tutorial_review_btn();
+}
+
+static void test_stage_button_hover_labels(void)
+{
+	sb_destroy_cached_label(&reset_label);
+	sb_destroy_cached_label(&tutorial_review_label);
+	sb_cached_label_t partial_label = {
+		.key = L10N_KEY_STAGE_BUTTON_RESET,
+		.revision = 3,
+		.failed_revision = 4
+	};
+	sb_destroy_cached_label(&partial_label);
+	sb_destroy_cached_label(NULL);
+	assert(partial_label.texture == NULL && partial_label.revision == 0 &&
+	       partial_label.failed_revision == 0);
+	assert(reset_label.texture == NULL && reset_label.revision == 0 &&
+	       reset_label.failed_revision == 0);
+	assert(tutorial_review_label.texture == NULL &&
+	       tutorial_review_label.revision == 0 &&
+	       tutorial_review_label.failed_revision == 0);
+	assert(l10n_current_language() == L10N_ENGLISH);
+
+	int attempts = label_texture_create_calls;
+	no_pointer();
+	draw_reset_button();
+	assert(label_texture_create_calls == attempts && tooltip_draws == 0);
+
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	assert(rst_draw.calls == 1 && !rst_draw.blocked);
+	assert(label_texture_create_calls == attempts + 1);
+	assert(strcmp(last_label_text, "RESTART LEVEL") == 0);
+	assert(reset_label.key == L10N_KEY_STAGE_BUTTON_RESET);
+	assert(reset_label.texture != NULL &&
+	       reset_label.revision == l10n_revision());
+	assert(tooltip_draws == 1);
+
+	no_pointer();
+	draw_reset_button();
+	assert(tooltip_draws == 0);
+
+	sb_set_tutorial_review_btn_state(true, false);
+	hover_at(tutorial_review_btn->r);
+	draw_review_button();
+	assert(review_draw.calls == 1 && !review_draw.blocked);
+	assert(strcmp(last_label_text, "SHOW TUTORIAL") == 0);
+	assert(tutorial_review_label.key == L10N_KEY_TUTORIAL_REVIEW_SHOW);
+	assert(tutorial_review_label.texture != NULL &&
+	       tutorial_review_label.revision == l10n_revision());
+	assert(tooltip_draws == 1);
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	assert(strcmp(last_label_text, "REINICIAR NIVEL") == 0);
+	assert(reset_label.revision == l10n_revision());
+	hover_at(tutorial_review_btn->r);
+	draw_review_button();
+	assert(strcmp(last_label_text, "MOSTRAR TUTORIAL") == 0);
+	assert(tutorial_review_label.revision == l10n_revision());
+	texture_t *valid_reset_label = reset_label.texture;
+
+	fail_label_texture_creation = true;
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	hover_at(rst_btn->r);
+	attempts = label_texture_create_calls;
+	draw_reset_button();
+	assert(label_texture_create_calls == attempts + 1);
+	assert(reset_label.texture == valid_reset_label);
+	assert(reset_label.failed_revision == l10n_revision());
+	assert(reset_label.revision != l10n_revision());
+	draw_reset_button();
+	assert(label_texture_create_calls == attempts + 1);
+	assert(reset_label.texture == valid_reset_label);
+	fail_label_texture_creation = false;
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	hover_at(rst_btn->r);
+	attempts = label_texture_create_calls;
+	draw_reset_button();
+	assert(label_texture_create_calls == attempts + 1);
+	assert(strcmp(last_label_text, "REINICIAR NIVEL") == 0);
+	assert(reset_label.revision == l10n_revision());
+	assert(reset_label.failed_revision == 0);
+
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	SDL_Rect original_rect = rst_btn->r;
+	SDL_Rect moved_rect = {
+		.x = 280,
+		.y = 420,
+		.w = original_rect.w,
+		.h = original_rect.h
+	};
+	rst_btn->r = moved_rect;
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	assert(tooltip_draws == 1);
+	assert(last_tooltip_rect.x ==
+	       moved_rect.x + moved_rect.w + um_padding_horizontal());
+	assert(last_tooltip_rect.y ==
+	       moved_rect.y + (moved_rect.h - last_tooltip_rect.h) / 2);
+
+	int natural_width = ax_get_texture_w_fit_h(
+		ty_message_height(), reset_label.texture);
+	assert(natural_width > 2);
+	int available_width = natural_width / 2;
+	SDL_Rect fitted_rect = moved_rect;
+	fitted_rect.x = dm_get_logical_width() - fitted_rect.w -
+	                um_padding_horizontal() - SCREEN_BORDERS_OFS -
+	                available_width;
+	rst_btn->r = fitted_rect;
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	assert(last_tooltip_rect.w == available_width);
+	assert(last_tooltip_rect.h ==
+	       ty_message_height() * available_width / natural_width);
+
+	SDL_Rect zero_width_rect = rst_btn->r;
+	zero_width_rect.x = dm_get_logical_width() - zero_width_rect.w -
+	                    um_padding_horizontal() - SCREEN_BORDERS_OFS;
+	rst_btn->r = zero_width_rect;
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	assert(tooltip_draws == 0);
+	SDL_Rect negative_width_rect = rst_btn->r;
+	negative_width_rect.x = dm_get_logical_width() - negative_width_rect.w;
+	rst_btn->r = negative_width_rect;
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	assert(tooltip_draws == 0);
+	rst_btn->r = original_rect;
+
+	rst_btn->enabled = false;
+	hover_at(rst_btn->r);
+	draw_reset_button();
+	assert(tooltip_draws == 0);
+	rst_btn->enabled = true;
+
+	hover_at(rst_btn->r);
+	reset_menu_active = true;
+	draw_reset_button();
+	assert(rst_draw.blocked && tooltip_draws == 0);
+	reset_menu_active = false;
+	escape_active = true;
+	draw_reset_button();
+	assert(rst_draw.blocked && tooltip_draws == 0);
+	escape_active = false;
+	sb_set_modal_input_blocked(true);
+	draw_reset_button();
+	assert(rst_draw.blocked && tooltip_draws == 0);
+	sb_set_modal_input_blocked(false);
+
+	reset_world();
+	feedback_active = true;
+	hover_at(rst_btn->r);
+	assert(frame() == LV_PLAY_LEVEL);
+	assert(rst_draw.blocked && tooltip_draws == 0);
+
+	reset_world();
+	operation = MC_WIN;
+	hover_at(rst_btn->r);
+	assert(frame() == LV_PLAY_LEVEL);
+	assert(rst_draw.blocked && tooltip_draws == 0);
+
+	reset_world();
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	sb_set_tutorial_review_btn_state(false, false);
+}
+
 static void test_review_navigation_cycle(void)
 {
 	reset_world();
@@ -789,6 +990,7 @@ int main(void)
 	assert(g_tutorial_review != NULL);
 
 	test_review_button_geometry();
+	test_stage_button_hover_labels();
 	test_review_navigation_cycle();
 	test_review_owns_running_execution();
 	test_completed_step_is_not_repeated();
@@ -805,11 +1007,12 @@ int main(void)
 	free(fast);
 	free(ret_btn);
 	free(rst_btn);
-	tutorial_review_button = NULL;
-	free(tutorial_review_btn);
-	tutorial_review_btn = NULL;
-	dw_free_texture(tutorial_review_label);
-	dw_free_texture(icon);
+	sb_destroy_tutorial_review_btn();
+	assert(reset_label.texture == NULL && reset_label.revision == 0 &&
+	       reset_label.failed_revision == 0);
+	assert(tutorial_review_label.texture == NULL &&
+	       tutorial_review_label.revision == 0 &&
+	       tutorial_review_label.failed_revision == 0);
 	l10n_shutdown();
 	TTF_CloseFont(g_font);
 	SDL_DestroyRenderer(g_renderer);
