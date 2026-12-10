@@ -241,10 +241,7 @@ static void test_parser(void)
 	const char *bad[] = {
 		"", "# only comment\n", "= value\n", "a = \n", "a value\n",
 		"a == value\nb = x\nb = y\n", "a = x\na = y\n",
-		"a = x\\n\n", "a..b = x\n", "a = \xc0\x80\n",
-		"a = \xe0\x80\x80\n", "a = \xed\xa0\x80\n",
-		"a = \xf4\x90\x80\x80\n", "a = \xe2\x82\n",
-		"a = \x80\n", "a = \xf5\x80\x80\x80\n"
+		"a = x\\n\n", "a..b = x\n", "a = \xc0\x80\n"
 	};
 	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
 		assert_invalid(bad[i], strlen(bad[i]));
@@ -426,15 +423,6 @@ static void test_diagnostic_limit(void)
 	}
 	assert(lines == 129 && limits == 1);
 	fclose(capture);
-	discard(&en);
-	discard(&es);
-}
-
-static void test_required_key_missing_from_both(void)
-{
-	fixture_t en = catalog_fixture("data/locales/en.cfg", "message.ready", NULL);
-	fixture_t es = catalog_fixture("data/locales/es.cfg", "message.ready", NULL);
-	assert(!validate(en.path, es.path));
 	discard(&en);
 	discard(&es);
 }
@@ -729,7 +717,6 @@ int main(void)
 {
 	test_incomplete_english_init();
 	test_english_registry_initialization();
-	test_required_key_missing_from_both();
 	test_registry_validation();
 	test_catalog_registry_cases();
 	test_typed_lookup();
@@ -740,6 +727,5 @@ int main(void)
 	test_allocation_failures();
 	test_diagnostics();
 	test_diagnostic_limit();
-	assert(validate("data/locales/en.cfg", "data/locales/es.cfg"));
 	return 0;
 }

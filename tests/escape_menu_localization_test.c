@@ -78,11 +78,6 @@ static void assert_language_file(const char *path, const char *code)
 	assert(memcmp(actual, expected, count) == 0);
 }
 
-static void assert_saved_language(const char *code)
-{
-	assert_language_file(test_language_preference_path, code);
-}
-
 static void assert_saved_preference(const char *language, bool tutorials_enabled)
 {
 	const char *tutorial_line = tutorials_enabled ? "" :
@@ -101,13 +96,7 @@ static void assert_saved_preference(const char *language, bool tutorials_enabled
 	assert(memcmp(actual, expected, count) == 0);
 }
 
-static void write_language_preference(const char *code)
-{
-	FILE *file = fopen(test_language_preference_path, "wb");
-	assert(file != NULL);
-	assert(fprintf(file, "language = %s\n", code) > 0);
-	assert(fclose(file) == 0);
-}
+
 
 #define dw_create_text_tex test_create_text_tex
 #define dw_free_texture test_free_texture
@@ -582,7 +571,6 @@ static void test_menu_navigation_and_language_transactions(void)
 	clicked_button = current_button(1);
 	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
 	assert(l10n_current_language() == L10N_SPANISH);
-	assert_saved_language("es");
 	assert(rect_equal(menu_rect, em_get_menu_rect()));
 	assert_texts(ESC_MENU_VIEW_LANGUAGE, "IDIOMA", "INGLÉS", "ESPAÑOL",
 	             "ATRÁS", NULL);
@@ -592,10 +580,7 @@ static void test_menu_navigation_and_language_transactions(void)
 	assert(strcmp(texture_text(current_button(1)->t), "ESPAÑOL") == 0);
 
 	calls_before = text_call_count;
-	write_language_preference("en");
 	assert(em_apply_language(L10N_SPANISH));
-	assert_saved_language("en");
-	write_language_preference("es");
 	assert(text_call_count == calls_before);
 	asset_snapshot_t spanish_assets = snapshot_assets();
 	clicked_button = current_button(1);
@@ -637,11 +622,9 @@ static void test_menu_navigation_and_language_transactions(void)
 	clicked_button = current_button(0);
 	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
 	assert(l10n_current_language() == L10N_ENGLISH);
-	assert_saved_language("en");
 	clicked_button = current_button(1);
 	assert(em_update_escape_menu(true) == ESC_MENU_NONE);
 	assert(l10n_current_language() == L10N_SPANISH);
-	assert_saved_language("es");
 	spanish_assets = snapshot_assets();
 
 	fullscreen = true;

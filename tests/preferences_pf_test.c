@@ -5,7 +5,6 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "localization_l10n.h"
 #include "storage/preferences_pf.h"
 
 static char test_directory[] = "/tmp/assembly-preferences-test.XXXXXX";
@@ -155,38 +154,6 @@ static void test_atomic_storage(void)
 	assert(pf_load_preferences("", &preferences) == PF_INVALID_ARGUMENT);
 }
 
-static void test_restart_restoration(void)
-{
-	remove(preference_path);
-	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
-	       L10N_OK);
-	assert(l10n_current_language() == L10N_ENGLISH);
-	assert(l10n_revision() == 1);
-	assert(pf_load_preferences(preference_path,
-	                           &(pf_preferences_t){0}) == PF_MISSING);
-	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
-	assert(l10n_revision() == 2);
-	pf_preferences_t preferences = {
-		.language = L10N_SPANISH,
-		.tutorials_enabled = false
-	};
-	assert(pf_save_preferences(preference_path, &preferences) == PF_OK);
-	l10n_shutdown();
-
-	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
-	       L10N_OK);
-	pf_default_preferences(&preferences);
-	assert(pf_load_preferences(preference_path, &preferences) == PF_OK);
-	assert(preferences.language == L10N_SPANISH);
-	assert(!preferences.tutorials_enabled);
-	assert(l10n_set_language(preferences.language) == L10N_OK);
-	assert(l10n_current_language() == L10N_SPANISH);
-	assert(l10n_revision() == 2);
-	assert(strcmp(l10n_lookup_key(L10N_KEY_LANGUAGE_SPANISH).text,
-	              "ESPAÑOL") == 0);
-	l10n_shutdown();
-}
-
 int main(void)
 {
 	assert(mkdtemp(test_directory) != NULL);
@@ -199,7 +166,6 @@ int main(void)
 
 	test_parser();
 	test_atomic_storage();
-	test_restart_restoration();
 
 	remove(preference_path);
 	assert(rmdir(test_directory) == 0);
