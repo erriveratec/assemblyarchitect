@@ -797,6 +797,35 @@ static void test_invalid_replacement_keeps_session_and_ownership(void)
 	reset_fixture();
 }
 
+static void test_arithmetic_operand_compatibility(void)
+{
+	instruction_t add = {.id = ADD};
+	code_line_t pending = {.ins = &add, .state = MISSING_OP1};
+	operand_t register_operand = {.id = RAX};
+	operand_t immediate_operand = {.id = IMMUP5};
+	pending.op2 = &register_operand;
+	assert(!cl_is_op_compatible(&immediate_operand, &pending));
+	pending.state = MISSING_OP2;
+	pending.op1 = &register_operand;
+	pending.op2 = NULL;
+	assert(cl_is_op_compatible(&immediate_operand, &pending));
+}
+
+static void test_compare_operand_compatibility(void)
+{
+	instruction_t cmp = {.id = CMP};
+	code_line_t compare = {.ins = &cmp, .state = MISSING_OP1};
+	operand_t source_register = {.id = RBX};
+	operand_t destination_register = {.id = RAX};
+	operand_t immediate = {.id = IMMUP4};
+	compare.op2 = &source_register;
+	assert(cl_is_op_compatible(&destination_register, &compare));
+	compare.state = MISSING_OP2;
+	compare.op1 = &destination_register;
+	compare.op2 = NULL;
+	assert(cl_is_op_compatible(&immediate, &compare));
+}
+
 static void test_jump_replacement_completion(void)
 {
 	code_line_t *jump = add_line(JNE, true, false);
@@ -888,6 +917,8 @@ int main(void)
 	test_empty_slot_assignment();
 	test_replacement();
 	test_invalid_replacement_keeps_session_and_ownership();
+	test_arithmetic_operand_compatibility();
+	test_compare_operand_compatibility();
 	test_jump_replacement_completion();
 	test_pending_lookup_priority();
 	test_incomplete_transfer_click_away();
