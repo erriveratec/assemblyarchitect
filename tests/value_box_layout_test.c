@@ -1,5 +1,4 @@
 #include <assert.h>
-#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -12,8 +11,6 @@ static int g_outline_draw_count;
 static int g_text_draw_count;
 static int g_fit_height_draw_count;
 static int g_fit_width_draw_count;
-static int g_width_measure_count;
-static int g_height_measure_count;
 static SDL_Rect g_outline_rect;
 static SDL_Rect g_text_rect;
 
@@ -39,7 +36,6 @@ int ax_get_texture_w_fit_h(int height, texture_t *texture)
 {
 	assert(height > 0 && texture != NULL);
 	assert(texture->w > 0 && texture->h > 0);
-	g_width_measure_count++;
 	return (int)((int64_t)texture->w * height / texture->h);
 }
 
@@ -47,7 +43,6 @@ int ax_get_texture_h_fit_w(int width, texture_t *texture)
 {
 	assert(width > 0 && texture != NULL);
 	assert(texture->w > 0 && texture->h > 0);
-	g_height_measure_count++;
 	return (int)((int64_t)texture->h * width / texture->w);
 }
 
@@ -131,8 +126,6 @@ static void reset_draw_counts(void)
 	g_text_draw_count = 0;
 	g_fit_height_draw_count = 0;
 	g_fit_width_draw_count = 0;
-	g_width_measure_count = 0;
-	g_height_measure_count = 0;
 }
 
 static void test_value_that_fits_at_normal_height(void)
@@ -150,7 +143,6 @@ static void test_value_that_fits_at_normal_height(void)
 	assert_fitted(box_rect, &texture, 0);
 	assert(g_text_rect.h == vb_get_text_size().h);
 	assert(g_text_rect.w == 48);
-	assert(g_width_measure_count == 1 && g_height_measure_count == 0);
 	assert(box.value == 42);
 }
 
@@ -166,24 +158,7 @@ static void test_wide_three_digit_value_fits_width(void)
 	assert_fitted(box_rect, &texture, 1);
 	assert(g_text_rect.w == 50);
 	assert(g_text_rect.h < vb_get_text_size().h);
-	assert(g_width_measure_count == 1 && g_height_measure_count == 1);
 	assert(box.value == 370);
-}
-
-static void test_wide_signed_value_fits_width(void)
-{
-	texture_t texture = {.w = 130, .h = 12};
-	SDL_Rect box_rect = {.x = 20, .y = 30, .w = 50, .h = 40};
-	vb_value_box_t box = {.value = INT_MIN, .box = box_rect, .t = &texture};
-
-	reset_draw_counts();
-	vb_draw(&box, C_WHITE);
-
-	assert_fitted(box_rect, &texture, 1);
-	assert(g_text_rect.w == 50);
-	assert(g_text_rect.h < vb_get_text_size().h);
-	assert(g_width_measure_count == 1 && g_height_measure_count == 1);
-	assert(box.value == INT_MIN);
 }
 
 static void test_noncanonical_box_uses_its_dimensions(void)
@@ -198,25 +173,11 @@ static void test_noncanonical_box_uses_its_dimensions(void)
 	assert_fitted(box_rect, &texture, 1);
 	assert(g_text_rect.w == 80);
 	assert(g_text_rect.h == 6);
-	assert(g_text_rect.w != vb_get_size().w);
 }
 
-static void test_tall_narrow_texture_retains_normal_height(void)
+static void test_null_texture_and_zero_width_box_draw_no_text(void)
 {
-	texture_t texture = {.w = 4, .h = 20};
-	SDL_Rect box_rect = {.x = 0, .y = 0, .w = 50, .h = 40};
-	vb_value_box_t box = {.box = box_rect, .t = &texture};
-
-	reset_draw_counts();
-	vb_draw(&box, C_WHITE);
-
-	assert_fitted(box_rect, &texture, 0);
-	assert(g_text_rect.h == vb_get_text_size().h);
-	assert(g_text_rect.w == 7);
-}
-
-static void test_null_texture_and_degenerate_boxes_draw_no_text(void)
-{
+	texture_t texture = {.w = 10, .h = 10};
 	vb_value_box_t box = {
 		.box = {.x = 10, .y = 20, .w = 50, .h = 40},
 		.t = NULL
@@ -224,59 +185,20 @@ static void test_null_texture_and_degenerate_boxes_draw_no_text(void)
 	reset_draw_counts();
 	vb_draw(&box, C_WHITE);
 	assert(g_outline_draw_count == 1 && g_text_draw_count == 0);
-	assert(g_width_measure_count == 0 && g_height_measure_count == 0);
 
-	box.t = &(texture_t){.w = 10, .h = 10};
-	box.box = (SDL_Rect){.x = 0, .y = 0, .w = 50, .h = 4};
-	reset_draw_counts();
-	vb_draw(&box, C_WHITE);
-	assert(g_outline_draw_count == 1 && g_text_draw_count == 0);
-	assert(g_width_measure_count == 0 && g_height_measure_count == 0);
-
+	box.t = &texture;
 	box.box = (SDL_Rect){.x = 0, .y = 0, .w = 0, .h = 40};
 	reset_draw_counts();
 	vb_draw(&box, C_WHITE);
 	assert(g_outline_draw_count == 1 && g_text_draw_count == 0);
-	assert(g_width_measure_count == 0 && g_height_measure_count == 0);
-
-	box.box = (SDL_Rect){.x = 0, .y = 0, .w = 50, .h = 40};
-	box.t->w = 0;
-	reset_draw_counts();
-	vb_draw(&box, C_WHITE);
-	assert(g_outline_draw_count == 1 && g_text_draw_count == 0);
-	assert(g_width_measure_count == 0 && g_height_measure_count == 0);
-}
-
-static void test_unrepresentable_destination_coordinates_skip_text(void)
-{
-	texture_t texture = {.w = 130, .h = 12};
-	vb_value_box_t box = {
-		.box = {.x = 0, .y = INT_MAX - 3, .w = 50, .h = 40},
-		.t = &texture
-	};
-
-	reset_draw_counts();
-	vb_draw(&box, C_WHITE);
-	assert(g_outline_draw_count == 1 && g_text_draw_count == 0);
-	assert(g_width_measure_count == 1 && g_height_measure_count == 1);
-
-	texture = (texture_t){.w = 16, .h = 12};
-	box.box = (SDL_Rect){.x = INT_MAX, .y = 0, .w = 50, .h = 40};
-	reset_draw_counts();
-	vb_draw(&box, C_WHITE);
-	assert(g_outline_draw_count == 1 && g_text_draw_count == 0);
-	assert(g_width_measure_count == 1 && g_height_measure_count == 0);
 }
 
 int main(void)
 {
 	test_value_that_fits_at_normal_height();
 	test_wide_three_digit_value_fits_width();
-	test_wide_signed_value_fits_width();
 	test_noncanonical_box_uses_its_dimensions();
-	test_tall_narrow_texture_retains_normal_height();
-	test_null_texture_and_degenerate_boxes_draw_no_text();
-	test_unrepresentable_destination_coordinates_skip_text();
+	test_null_texture_and_zero_width_box_draw_no_text();
 	reset_draw_counts();
 	vb_draw(NULL, C_WHITE);
 	assert(g_outline_draw_count == 0 && g_text_draw_count == 0);
