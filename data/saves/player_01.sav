@@ -8,56 +8,31 @@ code_begin
 code_end
 
 [level 01]
-unlocked = true
+unlocked = false
 code_begin
-MOV rax, [ib]
 MOV [ob], rax
+MOV rax, rax
+MOV rax, rax
 code_end
 
 [level 02]
-unlocked = true
+unlocked = false
 code_begin
-MOV rax, [ib]
-MOV [ob], rax
-MOV [ob], rax
-MOV [ob], rax
 code_end
 
 [level 03]
-unlocked = true
+unlocked = false
 code_begin
-MOV rax, [ib]
-MOV [ob], rax
-MOV rax, [ib]
-MOV [ob], rax
-MOV rax, [ib]
-MOV [ob], rax
 code_end
 
 [level 04]
-unlocked = true
+unlocked = false
 code_begin
-MOV rax, [ib]
-MOV rbx, [ib]
-MOV rcx, [ib]
-MOV [ob], rcx
-MOV [ob], rbx
-MOV [ob], rax
 code_end
 
 [level 05]
-unlocked = true
+unlocked = false
 code_begin
-MOV rax, [ib]
-ADD rax, rax
-ADD rax, rax
-ADD rax, rax
-ADD rax, rax
-ADD rax, rax
-ADD rax, rax
-ADD rax, rax
-ADD rax, rax
-ADD rax, rax
 code_end
 
 [level 06]
