@@ -46,6 +46,10 @@ drawing/highlights and sorting. Semantic execution reset, operand-slot state
 transitions, and pure instruction spacing are delegated to `control_flow_cf`,
 `code_edit_ce`, and `code_layout_cly`; the reset coordinator remains in `cw_*`
 to release presentation animation claims.
+`cw_get_append_insertion_slot_rect` returns the full instruction-button bounds
+for `cp_count(program)` in the current committed logical-canvas layout. It
+fails without changing its output when the program, scroll/layout, or renderer
+assets are unavailable, or when the program has reached `MAX_CODE_LINES`.
 The public API includes `code_line_t *` and `operand_t *`, not opaque model IDs.
 Program membership, ordering, count and indexed reads use `code_program_cp`;
 execution jump transitions use `control_flow_cf` directly.

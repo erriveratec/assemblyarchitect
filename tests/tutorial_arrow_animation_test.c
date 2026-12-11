@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <SDL_ttf.h>
+#include "code_layout_cly.h"
+#include "code_line_cl.h"
 #include "code_program_cp.h"
 #include "game_mechanics_mc.h"
 #include "sdl_config.h"
@@ -19,6 +21,7 @@
 #include "stage_buttons_sb.h"
 #include "gameplay/ui_highlight_source.h"
 #include "gameplay/highlight_animation_ha.h"
+#include "ui/ui_metrics_um.h"
 
 static void test_draw_rotated_texture(int x, int y, int height, double angle,
 									  texture_t *texture);
@@ -910,6 +913,137 @@ static void test_op2_vertical_clearance(void)
 	}
 }
 
+static void assert_drop_arrow_targets_slot(SDL_Rect slot)
+{
+	SDL_Rect arrow_size = ar_get_arrow_wh();
+	assert(g_arrow_drop.visible);
+	assert(g_arrow_drop.box.w == arrow_size.w);
+	assert(g_arrow_drop.box.h == arrow_size.h);
+	assert(g_arrow_drop.dir == AR_RIGHT);
+	assert(g_arrow_drop.travel == arrow_size.w);
+	assert(g_arrow_drop.box.x == g_arrow_drop.startx);
+	assert(g_arrow_drop.box.y == g_arrow_drop.starty);
+	assert(g_arrow_drop.startx + g_arrow_drop.travel + arrow_size.w ==
+	       slot.x);
+	int arrow_center_twice = 2 * g_arrow_drop.starty + arrow_size.h;
+	int slot_center_twice = 2 * slot.y + slot.h;
+	assert(abs(arrow_center_twice - slot_center_twice) <= 1);
+}
+
+static bool rects_equal(SDL_Rect a, SDL_Rect b)
+{
+	return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+/* Two committed rows occupy zero-based indices 0 and 1 (displayed "01" and
+ * "02"); the append slot is zero-based index 2, displayed as position "03". */
+enum { TWO_ROW_APPEND_INDEX = 2, TWO_ROW_LAST_OCCUPIED_INDEX = 1 };
+
+static void assert_two_row_append_target(SDL_Rect first_row, int row_pitch,
+                                         SDL_Rect actual_slot)
+{
+	assert(cp_count(cw_get_code_program()) == 2);
+	SDL_Rect index2_slot =
+		cw_get_code_line_coord_at_pos(CW_INS, TWO_ROW_APPEND_INDEX);
+	assert(rects_equal(actual_slot, index2_slot));
+
+	/* cw_get_code_line_coord_at_pos() clamps at the program end, so with two
+	 * rows it returns the same rectangle for indices 1 and 2. The occupied
+	 * row is therefore derived from the rendered row pitch; an append index
+	 * of cp_count() - 1 is caught by the one-row case instead. */
+	int occupied_y = first_row.y + TWO_ROW_LAST_OCCUPIED_INDEX * row_pitch;
+	assert(index2_slot.y != occupied_y);
+	assert(index2_slot.y == occupied_y + row_pitch);
+
+	int arrow_center_twice = 2 * g_arrow_drop.starty + g_arrow_drop.box.h;
+	int index2_center_twice = 2 * index2_slot.y + index2_slot.h;
+	int occupied_center_twice = 2 * occupied_y + index2_slot.h;
+	int midpoint_center_twice =
+		(occupied_center_twice + index2_center_twice) / 2;
+	assert(abs(arrow_center_twice - index2_center_twice) <= 1);
+	assert(abs(arrow_center_twice - midpoint_center_twice) > 1);
+	assert(abs(arrow_center_twice - occupied_center_twice) > 1);
+}
+
+static void test_drop_arrow_tracks_append_slot(void)
+{
+	cw_destroy_code_window_assets();
+	cw_destroy_renderer_assets();
+	const SDL_Rect sentinel = {.x = 7, .y = 11, .w = 13, .h = 17};
+	SDL_Rect unavailable = sentinel;
+	assert(!cw_get_append_insertion_slot_rect(NULL));
+	assert(!cw_get_append_insertion_slot_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
+
+	cw_create_code_list();
+	SDL_Rect code_box = cw_get_stage_code_box();
+	cw_set_code_box(code_box);
+	cw_set_scroll_box(code_box);
+	assert(!cw_get_append_insertion_slot_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
+	ar_init_arrow(AR_DROP);
+	assert(!g_arrow_drop.visible);
+
+	cw_init_code_window_texture();
+	SDL_Rect first_row = cw_get_code_line_coord_at_pos(CW_INS, 0);
+	int row_pitch = cly_code_line_spacing(
+		cl_get_code_button_size().h, um_padding_vertical());
+	assert(row_pitch > 1);
+	for (int expected_count = 0; expected_count <= 5; expected_count++) {
+		assert(cp_count(cw_get_code_program()) == expected_count);
+		int expected_index = expected_count;
+		SDL_Rect expected_slot =
+			cw_get_code_line_coord_at_pos(CW_INS, expected_index);
+		SDL_Rect actual_slot;
+		assert(cw_get_append_insertion_slot_rect(&actual_slot));
+		assert(rects_equal(actual_slot, expected_slot));
+		assert(actual_slot.x == first_row.x);
+		assert(actual_slot.y == first_row.y + expected_index * row_pitch);
+		ar_init_arrow(AR_DROP);
+		assert_drop_arrow_targets_slot(actual_slot);
+		if (expected_count == 1) {
+			/* Only geometrically observable cp_count() - 1 case. */
+			SDL_Rect occupied_slot =
+				cw_get_code_line_coord_at_pos(CW_INS, expected_index - 1);
+			assert(!rects_equal(actual_slot, occupied_slot));
+		}
+		if (expected_count == 2) {
+			assert(expected_index == TWO_ROW_APPEND_INDEX);
+			assert_two_row_append_target(first_row, row_pitch, actual_slot);
+		}
+		if (expected_count < 5) {
+			char saved_line[] = "MOV _ _";
+			cw_add_saved_line(saved_line);
+		}
+	}
+
+	SDL_Rect append_before_scroll;
+	assert(cw_get_append_insertion_slot_rect(&append_before_scroll));
+	SDL_Rect scrolled_code_box = code_box;
+	scrolled_code_box.y -= 32;
+	cw_set_scroll_box(scrolled_code_box);
+	SDL_Rect append_after_scroll;
+	assert(cw_get_append_insertion_slot_rect(&append_after_scroll));
+	assert(append_after_scroll.y == append_before_scroll.y - 32);
+	ar_init_arrow(AR_DROP);
+	assert_drop_arrow_targets_slot(append_after_scroll);
+
+	for (int count = 5; count < MAX_CODE_LINES; count++) {
+		char saved_line[] = "MOV _ _";
+		cw_add_saved_line(saved_line);
+	}
+	assert(cp_count(cw_get_code_program()) == MAX_CODE_LINES);
+	assert(!cw_get_append_insertion_slot_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
+	ar_init_arrow(AR_DROP);
+	assert(!g_arrow_drop.visible);
+
+	cw_destroy_code_window_assets();
+	cw_destroy_renderer_assets();
+	assert(!cw_get_append_insertion_slot_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
+}
+
 static uint64_t tutorial_structure_signature(void)
 {
 	uint64_t signature = UINT64_C(1469598103934665603);
@@ -1188,6 +1322,7 @@ int main(void)
 	run_isolated_test(test_synchronized_arrow_positions);
 	run_isolated_test(test_op2_vertical_clearance);
 	run_isolated_test(test_error_arrow_tracks_output_highlight);
+	test_drop_arrow_tracks_append_slot();
 	test_canonical_canvas();
 	test_tutorial_reentry();
 	TTF_CloseFont(g_font);

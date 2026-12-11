@@ -63,6 +63,12 @@ bool cw_get_challenge_highlight_progress(float *progress,
 										float animation_limit);
 void cw_init_code_window_texture(void);
 SDL_Rect cw_get_code_line_coord_at_pos(int code_line_element, int pos);
+/* Returns the full instruction-button rectangle for the current append slot
+ * in logical canvas coordinates. Uses current committed code/scroll layout;
+ * false leaves out_rect unchanged if unavailable, uninitialized, at capacity,
+ * or out_rect is NULL. Does not mutate code-window state.
+ */
+bool cw_get_append_insertion_slot_rect(SDL_Rect *out_rect);
 /* Returns a borrowed held label on success; failure retains no candidate assets.
  * Temporary stage/controller adapter, retired with Stage 10/11 edit migration. */
 code_line_t *cw_create_automatic_jump_label(code_line_t *jump);

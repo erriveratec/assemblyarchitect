@@ -2472,6 +2472,34 @@ SDL_Rect cw_get_code_line_coord_at_pos(int code_line_element, int pos)
 		base, x_offset, code_line_spacing(), pos, list_size);
 }
 
+bool cw_get_append_insertion_slot_rect(SDL_Rect *out_rect)
+{
+	const code_program_t *program = g_code_window.program;
+	if (out_rect == NULL || program == NULL ||
+	    g_scroll_box.w <= 0 || g_scroll_box.h <= 0 ||
+	    g_code_window.renderer_assets.line_numbers == NULL ||
+	    g_code_window.renderer_assets.line_number_count == 0 ||
+	    g_code_window.renderer_assets.line_numbers[0] == NULL) {
+		return false;
+	}
+
+	int insertion_index = cp_count(program);
+	if (insertion_index >= MAX_CODE_LINES) {
+		return false;
+	}
+
+	if (ty_code_height() <= 0 || g_text_box.w <= 0 || g_text_box.h < 0) {
+		return false;
+	}
+
+	SDL_Rect slot = cw_get_code_line_coord_at_pos(CW_INS, insertion_index);
+	if (slot.w <= 0 || slot.h <= 0) {
+		return false;
+	}
+	*out_rect = slot;
+	return true;
+}
+
 static int get_code_line_y(int position)
 {
 	int list_size = cp_count(g_code_window.program);

@@ -3,7 +3,9 @@
 #include "aux.h"
 
 #include <SDL2/SDL_stdinc.h>
+#include <limits.h>
 #include <math.h>
+#include <stdint.h>
 #include<stdio.h>
 #include<stdlib.h>
 #include<assert.h>
@@ -433,19 +435,30 @@ static void initialize_ins_minus_arrow(void)
  */
 static void initialize_drop_arrow(void)
 {
-	int h = dm_get_logical_height();
+	SDL_Rect slot;
+	g_arrow_drop.visible = false;
+	if (!cw_get_append_insertion_slot_rect(&slot)) {
+		return;
+	}
+
 	SDL_Rect a = ar_get_arrow_wh();
-	SDL_Rect cb = cw_get_stage_code_box();
-	
-	g_arrow_drop.box.x = (cb.x - 2*a.w);
-	g_arrow_drop.box.y = h/2 - a.h*3/2;
+	int64_t start_x = (int64_t)slot.x - 2 * (int64_t)a.w;
+	int64_t center_y = (int64_t)slot.y + ((int64_t)slot.h - a.h) / 2;
+	if (a.w <= 0 || a.h <= 0 ||
+	    start_x < INT_MIN || start_x > INT_MAX ||
+	    center_y < INT_MIN || center_y > INT_MAX) {
+		return;
+	}
+
+	g_arrow_drop.box.x = (int)start_x;
+	g_arrow_drop.box.y = (int)center_y;
 	g_arrow_drop.box.w = a.w;
 	g_arrow_drop.box.h = a.h;
 	g_arrow_drop.in_place = false;
 	g_arrow_drop.visible = true;
 	g_arrow_drop.startx = g_arrow_drop.box.x;
 	g_arrow_drop.starty = g_arrow_drop.box.y;
-	g_arrow_drop.travel = a.w; 
+	g_arrow_drop.travel = a.w;
 	g_arrow_drop.dir = AR_RIGHT;
 	g_arrow_drop.texture = g_lv_arrow;
 }
