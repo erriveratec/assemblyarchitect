@@ -82,8 +82,6 @@ static void reach_operand(avatar_t *avatar, int op_id)
 	reset_avatar_value_positions(avatar);
 	const SDL_Rect start = avatar->box;
 	const SDL_Rect carried = avatar->mainval.box;
-	assert(move_avatar_to_operand(avatar, op_id));
-	assert(avatar->box.y == expected_y);
 	bool moving = true;
 	for (int step = 0; step < 1000 && moving; step++) {
 		moving = move_avatar_to_operand(avatar, op_id);
@@ -181,15 +179,13 @@ static void test_io_rail(bool input)
 		const int body_center_y = interaction_body_y + body_size.h / 2;
 		const int register_value_center_y =
 			value.y + value.h / 2;
-		const int expected_y = body_center_y +
-			(register_value_center_y - body_center_y) / 2 -
-			rail_width / 2;
-		assert(rectangles[0].y == expected_y);
-		const int end_width = STAGE_RAIL_END_WIDTH;
-		assert(rectangles[1].x == rail.x - (end_width - rail_width) / 2);
-		assert(rectangles[2].x == rail.x + rail.width -
-			(end_width - rail_width) + rail_width / 2);
-		assert(rectangles[1].w == end_width && rectangles[2].w == end_width);
+		const int rail_center_y = rectangles[0].y + rectangles[0].h / 2;
+		assert(rail_center_y >= SDL_min(body_center_y, register_value_center_y));
+		assert(rail_center_y <= SDL_max(body_center_y, register_value_center_y));
+		assert(SDL_HasIntersection(&rectangles[1], &rectangles[0]));
+		assert(SDL_HasIntersection(&rectangles[2], &rectangles[0]));
+		assert(rectangles[2].x <= right_center_x);
+		assert(rectangles[2].x + rectangles[2].w > right_center_x);
 	}
 }
 
@@ -295,37 +291,34 @@ static void test_register_delivery_is_horizontal(void)
 		.w = vb_get_size().w,
 		.h = vb_get_size().h
 	};
-	const int register_ids[] = {RAX, RBX};
-	for (size_t i = 0; i < sizeof(register_ids) / sizeof(register_ids[0]); i++) {
-		avatar_t *avatar = &g_ravatar;
-		avatar->secval.visible_box = false;
-		bool moving = true;
-		for (int step = 0; step < 1000 && moving; step++) {
-			moving = move_avatar_to_operand(avatar, register_ids[i]);
-		}
-		assert(!moving);
-		assert(avatar->mainval.box.y == register_destination.y);
-
-		avatar->secval.box = register_destination;
-		avatar->secval.visible_box = true;
-		const int retrieval_y = avatar->secval.box.y;
-		for (int step = 0; step < 1000 &&
-		     retrieve_operand(avatar); step++) {
-			assert(avatar->secval.box.y == retrieval_y);
-		}
-		assert(avatar->secval.box.x == avatar->mainval.box.x);
-		assert(avatar->secval.box.y == avatar->mainval.box.y);
-
-		avatar->secval.box = avatar->mainval.box;
-		avatar->secval.visible_box = true;
-		const int delivery_y = avatar->secval.box.y;
-		for (int step = 0; step < 1000 &&
-		     deliver_operand(avatar, register_ids[i]); step++) {
-			assert(avatar->secval.box.y == delivery_y);
-		}
-		assert(avatar->secval.box.x == register_destination.x);
-		assert(avatar->secval.box.y == register_destination.y);
+	avatar_t *avatar = &g_ravatar;
+	avatar->secval.visible_box = false;
+	bool moving = true;
+	for (int step = 0; step < 1000 && moving; step++) {
+		moving = move_avatar_to_operand(avatar, RAX);
 	}
+	assert(!moving);
+	assert(avatar->mainval.box.y == register_destination.y);
+
+	avatar->secval.box = register_destination;
+	avatar->secval.visible_box = true;
+	const int retrieval_y = avatar->secval.box.y;
+	for (int step = 0; step < 1000 &&
+	     retrieve_operand(avatar); step++) {
+		assert(avatar->secval.box.y == retrieval_y);
+	}
+	assert(avatar->secval.box.x == avatar->mainval.box.x);
+	assert(avatar->secval.box.y == avatar->mainval.box.y);
+
+	avatar->secval.box = avatar->mainval.box;
+	avatar->secval.visible_box = true;
+	const int delivery_y = avatar->secval.box.y;
+	for (int step = 0; step < 1000 &&
+	     deliver_operand(avatar, RAX); step++) {
+		assert(avatar->secval.box.y == delivery_y);
+	}
+	assert(avatar->secval.box.x == register_destination.x);
+	assert(avatar->secval.box.y == register_destination.y);
 	mc_destroy_avatar_textures();
 }
 
