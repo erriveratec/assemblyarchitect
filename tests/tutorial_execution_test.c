@@ -343,7 +343,9 @@ static void test_level_zero_tutorial(int button)
 	assert(mc_get_operation_flag() == MC_WIN);
 	assert(wc_is_satisfied());
 	frame(LV_LEVEL_0);
-	assert_matching_step("completion");
+	assert(tr_get_named_step("completion") == NULL);
+	cs_context_t context = cs_capture_context();
+	assert(tr_get_matching_step(&context) == NULL);
 	assert(unlock_count == 1);
 	destroy_level_fixture(LV_LEVEL_0);
 }

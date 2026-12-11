@@ -3393,6 +3393,56 @@ static void test_all_tutorial_language_selection(void)
 	l10n_shutdown();
 }
 
+static void test_optional_tutorial_step_enablement(void)
+{
+	static const char enabled_steps[] =
+	    "[tutorial]\nformat = 1\n"
+	    "[default_step]\nwhen.code_size = 0\n"
+	    "text.en_begin\nDefault explanation\ntext.en_end\n"
+	    "text.es_begin\nExplicación predeterminada\ntext.es_end\n"
+	    "[disabled_step]\nenabled = 0\npriority = 100\nreview = 1\n"
+	    "text.en_begin\nDisabled explanation\ntext.en_end\n"
+	    "text.es_begin\nExplicación desactivada\ntext.es_end\n"
+	    "[explicit_step]\nenabled = 1\npriority = 1\nwhen.code_size = 0\n"
+	    "text.en_begin\nEnabled explanation\ntext.en_end\n"
+	    "text.es_begin\nExplicación activada\ntext.es_end\n";
+	static const char invalid_value[] =
+	    "[tutorial]\nformat = 1\n[invalid]\nenabled = true\n";
+	static const char duplicate_value[] =
+	    "[tutorial]\nformat = 1\n[duplicate]\nenabled = 1\nenabled = 0\n";
+	static const char all_disabled[] =
+	    "[tutorial]\nformat = 1\n[first]\nenabled = 0\n"
+	    "text_begin\nDisabled\ntext_end\n"
+	    "[second]\nenabled = 0\ntext_begin\nDisabled\ntext_end\n";
+
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	reset_tutorial_factories();
+	tr_set_text_factories_for_testing(test_tutorial_body_factory,
+	                                  test_tutorial_hint_factory);
+	assert(load_tutorial_fixture_text(enabled_steps, "enabled-steps"));
+	assert(tr_get_step_count() == 2);
+	assert(tr_get_named_step("default_step") != NULL);
+	assert(tr_get_named_step("explicit_step") != NULL);
+	assert(tr_get_named_step("disabled_step") == NULL);
+	assert(tr_get_reviewable_step_count() == 0);
+	assert(tutorial_body_factory_calls == 2);
+
+	cs_context_t context = {.code_size = 0};
+	assert(tr_get_matching_step(&context) == tr_get_named_step("explicit_step"));
+
+	assert(!load_tutorial_fixture_text(invalid_value, "invalid-enabled"));
+	assert(tr_get_named_step("explicit_step") != NULL);
+	assert(!load_tutorial_fixture_text(duplicate_value, "duplicate-enabled"));
+	assert(tr_get_named_step("explicit_step") != NULL);
+	assert(load_tutorial_fixture_text(all_disabled, "all-disabled"));
+	assert(tr_get_step_count() == 0);
+
+	tr_clear();
+	reset_tutorial_factories();
+	l10n_shutdown();
+}
+
 static void render_current_tutorial_on_black(void)
 {
 	assert(SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255) == 0);
@@ -4592,6 +4642,7 @@ int main(void)
 	test_level_challenge_localization();
 	test_tutorial_without_localization_then_init();
 	test_all_tutorial_language_selection();
+	test_optional_tutorial_step_enablement();
 	test_transactional_tutorial_refresh();
 	test_transactional_tutorial_overflow_refresh();
 	test_transactional_tutorial_header_refresh();

@@ -1165,7 +1165,8 @@ static bool tr_is_behavior_key_line(const char *line)
 	}
 	static const char *const keys[] = {
 		"box", "box_size", "text_size", "header", "dismiss", "priority",
-		"arrow", "arrows", "highlight", "highlight_instruction", "review"
+		"arrow", "arrows", "highlight", "highlight_instruction", "review",
+		"enabled"
 	};
 	for (size_t index = 0; index < sizeof(keys) / sizeof(keys[0]); index++) {
 		if (strcmp(trimmed, keys[index]) == 0) return true;
@@ -1261,9 +1262,11 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 	*parsed_step_count = 0;
 	char             line[512];
 	tutorial_step_t *step         = NULL;
+	bool             step_enabled[TUTORIAL_MAX_STEPS] = {false};
 	tutorial_text_block_t reading_text = TUTORIAL_TEXT_BLOCK_NONE;
 	bool             arrow_key_seen = false;
 	bool             review_key_seen = false;
+	bool             enabled_key_seen = false;
 	size_t           text_line_count = 0;
 	size_t           text_length = 0;
 	char             text_buffer[TUTORIAL_MULTILINGUAL_TEXT_CAPACITY];
@@ -1311,6 +1314,7 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 
 			step = &steps[(*parsed_step_count)++];
 			memset(step, 0, sizeof(*step));
+			step_enabled[*parsed_step_count - 1] = true;
 			sscanf(text, "[%63[^]]]", step->name);
 			step->priority                     = 0;
 			step->large_box                    = false;
@@ -1318,6 +1322,7 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 			step->arrow_count                  = 0;
 			arrow_key_seen                     = false;
 			review_key_seen                    = false;
+			enabled_key_seen                   = false;
 			step->when_code_size               = -1;
 			step->when_code_size_max           = -1;
 			step->when_holding                 = -1;
@@ -1486,6 +1491,24 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 		*equals     = '\0';
 		char *key   = trim(text);
 		char *value = trim(equals + 1);
+
+		if (strcmp(key, "enabled") == 0) {
+			if (enabled_key_seen) {
+				fprintf(stderr,
+				        "%s step '%s': duplicate enabled declaration\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+			enabled_key_seen = true;
+			int enabled = 0;
+			if (!parse_effect_bool(value, &enabled)) {
+				fprintf(stderr,
+				        "%s step '%s': enabled must be 0 or 1\n",
+				        source_name, step->name);
+				goto invalid;
+			}
+			step_enabled[*parsed_step_count - 1] = enabled != 0;
+		}
 
 		if (strcmp(key, "review") == 0) {
 			if (review_key_seen) {
@@ -1749,7 +1772,8 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 		    step->text_representation == TUTORIAL_TEXT_LEGACY
 		        ? L10N_ENGLISH
 		        : l10n_current_language();
-		if (!tr_create_step_text_message(step, language, l10n_revision())) {
+		if (step_enabled[index] &&
+		    !tr_create_step_text_message(step, language, l10n_revision())) {
 			fprintf(stderr,
 			        "%s step '%s': %s tutorial text presentation could not be created\n",
 			        source_name, step->name,
@@ -1758,6 +1782,21 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 			goto invalid;
 		}
 	}
+
+	int retained_step_count = 0;
+	for (int index = 0; index < *parsed_step_count; index++) {
+		if (!step_enabled[index]) {
+			tr_destroy_steps(&steps[index], 1);
+			memset(&steps[index], 0, sizeof(steps[index]));
+			continue;
+		}
+		if (retained_step_count != index) {
+			steps[retained_step_count] = steps[index];
+			memset(&steps[index], 0, sizeof(steps[index]));
+		}
+		retained_step_count++;
+	}
+	*parsed_step_count = retained_step_count;
 	return true;
 
 invalid:
