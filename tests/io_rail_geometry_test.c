@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdlib.h>
 #include <SDL_ttf.h>
 #include "sdl_config.h"
 #include "immediates_im.h"
@@ -63,11 +64,9 @@ static void reach_operand(avatar_t *avatar, int op_id)
 		expected_x = im_get_imm_value_box_x_coord_by_id(op_id) + immediate_shift_x;
 	} else if (op_id == IB || op_id == OB) {
 		expected_x = bf_get_buffer_value_box_x_coord_by_id(op_id);
-		if (op_id == IB) {
-			expected_route_y += 3 * value_size.h / 2;
-		} else {
-			expected_route_y -= 2 * value_size.h + avatar_size.h;
-		}
+		expected_route_y = get_avatar_route_y_for_carried_value(
+			avatar, get_io_interaction_body_y(avatar, op_id) -
+				value_size.h);
 	} else {
 		assert(op_id == IBOX || op_id == OBOX);
 		expected_x = rg_get_ibox_x();
@@ -94,6 +93,29 @@ static void reach_operand(avatar_t *avatar, int op_id)
 	assert(avatar->box.y == expected_y);
 	assert(avatar->mainval.box.x - carried.x == avatar->box.x - start.x);
 	assert(avatar->mainval.box.y - carried.y == avatar->box.y - start.y);
+	if (op_id == IB || op_id == OB) {
+		const SDL_Rect buffer = op_id == IB ?
+			bf_get_input_buffer_bounds() : bf_get_output_buffer_bounds();
+		const int destination_y = bf_get_buffer_value_box_y_coord_by_id(op_id);
+		const SDL_Rect body = get_gripper_body(avatar->box);
+		assert(destination_y == buffer.y +
+			(buffer.h - value_size.h) / 2);
+		if (op_id == IB) {
+			assert(avatar->mainval.box.y ==
+				buffer.y + buffer.h + GRIPPER_VALUE_CLEARANCE);
+			assert(!SDL_HasIntersection(&avatar->mainval.box, &buffer));
+			assert(body.y - GRIPPER_ARM_LENGTH >=
+				buffer.y + buffer.h);
+		} else {
+			assert(buffer.y - (body.y + body.h) ==
+				GRIPPER_BUFFER_CLEARANCE);
+			assert(GRIPPER_BUFFER_CLEARANCE >= GRIPPER_ARM_WIDTH);
+			assert(avatar->mainval.box.y + avatar->mainval.box.h <
+				buffer.y);
+			assert(!SDL_HasIntersection(&body, &buffer));
+		}
+		assert(abs(destination_y - avatar->mainval.box.y) <= buffer.h);
+	}
 }
 
 static void capture_rail_rectangle(
@@ -119,20 +141,17 @@ static void test_io_rail(bool input)
 	reach_operand(avatar, IMMUP0);
 	const int connector_center_x = avatar->box.x + avatar->box.w / 2;
 	const int rail_width = STAGE_RAIL_WIDTH;
-	const SDL_Rect buffer = input ? bf_get_input_buffer_bounds() :
-		bf_get_output_buffer_bounds();
 	const SDL_Rect value = input ? rg_get_input_value_box_bounds() :
 		rg_get_output_value_box_bounds();
-	const int right_center_x = buffer.x + bf_get_value_box_spacing() + value.w / 2;
+	const int right_center_x =
+		bf_get_buffer_value_box_x_coord_by_id(input ? IB : OB) +
+		vb_get_size().w / 2;
 	const horizontal_rail_geometry_t rail =
 		get_io_rail_geometry(avatar, rail_width, right_center_x);
 	assert(rail.x + rail_width / 2 == connector_center_x);
 	assert(rail.width > 0);
 	assert(rail.width == right_center_x - connector_center_x + rail_width);
-	const int old_left_x = value.x + value.w / 2 - rail_width / 2;
-	const int old_width = buffer.x + value.w / 2 - old_left_x +
-		bf_get_value_box_spacing() + rail_width / 2;
-	assert(rail.x + rail.width == old_left_x + old_width);
+	assert(rail.x + rail.width == right_center_x + rail_width / 2);
 
 	for (int visible = 0; visible < 2; visible++) {
 		im_set_imm_up_avail(visible != 0);
@@ -153,17 +172,60 @@ static void test_io_rail(bool input)
 		const SDL_Rect body = get_gripper_body(avatar->box);
 		assert(SDL_HasIntersection(&rectangles[3], &body));
 		assert(SDL_HasIntersection(&rectangles[3], &rectangles[0]));
-		const SDL_Rect registers = rg_get_register_box();
-		const int medium = input ? (registers.y - buffer.y - buffer.h) / 2 :
-			(buffer.y - registers.y - registers.h) / 2;
-		const int expected_y = (input ? registers.y : buffer.y) - medium - rail_width / 2;
+		const int interaction_body_y = get_io_interaction_body_y(
+			avatar, input ? IB : OB);
+		const SDL_Rect body_size = get_gripper_body((SDL_Rect){
+			.w = avatar->box.w,
+			.h = avatar->box.h
+		});
+		const int body_center_y = interaction_body_y + body_size.h / 2;
+		const int register_value_center_y =
+			value.y + value.h / 2;
+		const int expected_y = body_center_y +
+			(register_value_center_y - body_center_y) / 2 -
+			rail_width / 2;
 		assert(rectangles[0].y == expected_y);
 		const int end_width = STAGE_RAIL_END_WIDTH;
 		assert(rectangles[1].x == rail.x - (end_width - rail_width) / 2);
-		assert(rectangles[2].x == old_left_x + old_width -
+		assert(rectangles[2].x == rail.x + rail.width -
 			(end_width - rail_width) + rail_width / 2);
 		assert(rectangles[1].w == end_width && rectangles[2].w == end_width);
 	}
+}
+
+static void test_buffer_transfers_are_vertical(void)
+{
+	mc_init_avatar();
+	bf_create_input_list();
+	bf_create_output_list();
+	bf_add_output_to_list();
+
+	reach_operand(&g_iavatar, IB);
+	g_iavatar.secval.box = (SDL_Rect){
+		.x = bf_get_buffer_value_box_x_coord_by_id(IB),
+		.y = bf_get_buffer_value_box_y_coord_by_id(IB),
+		.w = vb_get_size().w,
+		.h = vb_get_size().h
+	};
+	g_iavatar.secval.visible_box = true;
+	const int input_x = g_iavatar.secval.box.x;
+	for (int step = 0; step < 1000 && retrieve_operand(&g_iavatar); step++) {
+		assert(g_iavatar.secval.box.x == input_x);
+	}
+	assert(g_iavatar.secval.box.x == g_iavatar.mainval.box.x);
+	assert(g_iavatar.secval.box.y == g_iavatar.mainval.box.y);
+
+	reach_operand(&g_oavatar, OB);
+	g_oavatar.secval.box = g_oavatar.mainval.box;
+	g_oavatar.secval.visible_box = true;
+	const SDL_Rect output_target = bf_get_output_buffer_value_box().box;
+	for (int step = 0; step < 1000 && deliver_operand(&g_oavatar, OB); step++) {
+		assert(g_oavatar.secval.box.x == output_target.x);
+	}
+	assert(SDL_RectEquals(&g_oavatar.secval.box, &output_target));
+
+	bf_destroy_buffer_lists();
+	mc_destroy_avatar_textures();
 }
 
 static void test_gripper_transfer(void)
@@ -272,10 +334,28 @@ static void test_canonical_canvas(void)
 	ax_set_fast_move_delta(false);
 	im_layout_grid();
 	assert(im_get_imm_value_box_by_id(IMMUP0).box.x == im_get_grid_bounds().x);
-	test_io_rail(true);
-	test_io_rail(false);
-	const int original_left_end_center_x = rectangles[1].x + rectangles[1].w / 2;
-	const int original_connector_center_x = g_oavatar.box.x + g_oavatar.box.w / 2;
+	const SDL_Rect original_register_box = rg_get_register_box();
+	const SDL_Rect button_size = cl_get_code_button_size();
+	const int value_offset = rg_get_panel_value_offset();
+	const int register_heights[] = {
+		2 * value_offset + 2 * button_size.h,
+		3 * value_offset + 4 * button_size.h,
+		3 * value_offset + 6 * button_size.h
+	};
+	for (size_t index = 0;
+	     index < sizeof(register_heights) / sizeof(register_heights[0]);
+	     index++) {
+		SDL_Rect register_box = original_register_box;
+		register_box.h = register_heights[index];
+		register_box.y = (dm_get_logical_height() - register_box.h) / 2;
+		rg_set_register_box(register_box);
+		test_io_rail(true);
+		test_io_rail(false);
+	}
+	const int original_left_end_center_x =
+		rectangles[1].x + rectangles[1].w / 2;
+	const int original_connector_center_x =
+		g_oavatar.box.x + g_oavatar.box.w / 2;
 	immediate_shift_x = im_get_cell_size().w;
 	test_io_rail(true);
 	test_io_rail(false);
@@ -285,6 +365,7 @@ static void test_canonical_canvas(void)
 	assert(shifted_left_end_center_x - original_left_end_center_x ==
 		shifted_connector_center_x - original_connector_center_x);
 	immediate_shift_x = 0;
+	rg_set_register_box(original_register_box);
 }
 
 int main(void)
@@ -299,6 +380,8 @@ int main(void)
 	g_font = test_open_production_font();
 	assert(g_font != NULL);
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	bf_set_input_box(bf_get_input_buffer_bounds());
+	bf_set_output_box(bf_get_output_buffer_bounds());
 	assert(im_init_imm_assets());
 	assert(get_operand_x_dest(INVALID_OPERAND) == NO_VALUE);
 	assert(get_operand_y_dest(INVALID_OPERAND) == NO_VALUE);
@@ -312,6 +395,7 @@ int main(void)
 	rg_set_register_box(register_panel);
 	rg_init_flag_and_vboxes();
 	test_canonical_canvas();
+	test_buffer_transfers_are_vertical();
 	test_gripper_transfer();
 	test_vertical_delivery_is_aligned();
 	test_register_delivery_is_horizontal();

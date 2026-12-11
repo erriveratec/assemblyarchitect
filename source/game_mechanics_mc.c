@@ -30,6 +30,7 @@ static const int GRIPPER_ARM_WIDTH = 6;
 static const int GRIPPER_ARM_LENGTH = 24;
 static const int GRIPPER_MAX_OPENING = 8;
 static const int GRIPPER_VALUE_CLEARANCE = 1;
+static const int GRIPPER_BUFFER_CLEARANCE = 6;
 static const SDL_Color INPUT_RAIL_COLOR = {96, 16, 96, 255};
 static const SDL_Color OUTPUT_RAIL_COLOR = {16, 96, 96, 255};
 static const SDL_Color REGISTER_RAIL_COLOR = {112, 104, 16, 255};
@@ -222,6 +223,40 @@ static SDL_Rect get_gripper_carry_box(SDL_Rect body, SDL_Rect value_box)
 	value_box.x = body.x + body.w / 2 - value_box.w / 2;
 	value_box.y = body.y - value_box.h;
 	return value_box;
+}
+
+static int get_io_interaction_body_y(const avatar_t *avatar, int op_id)
+{
+	const SDL_Rect buffer = op_id == IB ? bf_get_input_buffer_bounds() :
+		bf_get_output_buffer_bounds();
+	const SDL_Rect avatar_origin = {
+		.w = avatar->box.w,
+		.h = avatar->box.h
+	};
+	const SDL_Rect body = get_gripper_body(avatar_origin);
+	const SDL_Rect value_box = vb_get_size();
+	if (op_id == IB) {
+		return buffer.y + buffer.h + GRIPPER_VALUE_CLEARANCE +
+			value_box.h;
+	}
+	assert(op_id == OB);
+	return buffer.y - GRIPPER_BUFFER_CLEARANCE - body.h;
+}
+
+static int get_io_rail_y(const avatar_t *avatar, int op_id,
+						 SDL_Rect register_value_box)
+{
+	const int body_y = get_io_interaction_body_y(avatar, op_id);
+	const SDL_Rect body = get_gripper_body((SDL_Rect){
+		.w = avatar->box.w,
+		.h = avatar->box.h
+	});
+	const int body_center_y = body_y + body.h / 2;
+	const int register_value_center_y =
+		register_value_box.y + register_value_box.h / 2;
+	return body_center_y +
+		(register_value_center_y - body_center_y) / 2 -
+		STAGE_RAIL_WIDTH / 2;
 }
 
 static int get_avatar_route_y_for_carried_value(
@@ -519,19 +554,14 @@ static void draw_avatar_gripper(const avatar_t *avatar, SDL_Rect body)
  */
 static void draw_iavatar(void)
 {
-	SDL_Rect bf = bf_get_input_buffer_bounds();
-	int bf_y_lower = bf.y + bf.h;
-	SDL_Rect rb = rg_get_register_box();
-	int medium = (rb.y - bf_y_lower)/2;
-
-	SDL_Rect ibox = rg_get_input_value_box_bounds();
+	const SDL_Rect register_value_box = rg_get_input_value_box_bounds();
 	int rail_w = STAGE_RAIL_WIDTH;
 
-	int offset = bf_get_value_box_spacing();
-	const int rail_right_center_x = bf.x + offset + ibox.w / 2;
+	const int rail_right_center_x =
+		bf_get_buffer_value_box_x_coord_by_id(IB) + vb_get_size().w / 2;
 	const horizontal_rail_geometry_t rail =
 		get_io_rail_geometry(&g_iavatar, rail_w, rail_right_center_x);
-	int y = rb.y - medium - rail_w/2;
+	int y = get_io_rail_y(&g_iavatar, IB, register_value_box);
 	int h = rail_w;
 
 	SDL_Rect r1 = {.x = rail.x, .y = y, .w = rail.width, .h = h};
@@ -577,19 +607,14 @@ static void draw_iavatar(void)
  */
 static void draw_oavatar(void)
 {
-	SDL_Rect bf = bf_get_output_buffer_bounds();
-	int bf_y_upper = bf.y;
-	SDL_Rect rb = rg_get_register_box();
-	int medium = (bf_y_upper - (rb.y + rb.h))/2;
-
-	SDL_Rect obox = rg_get_output_value_box_bounds();
+	const SDL_Rect register_value_box = rg_get_output_value_box_bounds();
 	int rail_w = STAGE_RAIL_WIDTH;
-	int offset = bf_get_value_box_spacing();
 
-	const int rail_right_center_x = bf.x + offset + obox.w / 2;
+	const int rail_right_center_x =
+		bf_get_buffer_value_box_x_coord_by_id(OB) + vb_get_size().w / 2;
 	const horizontal_rail_geometry_t rail =
 		get_io_rail_geometry(&g_oavatar, rail_w, rail_right_center_x);
-	int y = bf.y - medium - rail_w/2;
+	int y = get_io_rail_y(&g_oavatar, OB, register_value_box);
 	int h = rail_w;
 	
 	SDL_Rect r1 = {.x = rail.x, .y = y, .w = rail.width, .h = h};
@@ -829,10 +854,11 @@ static bool move_avatar_to_operand(avatar_t *avatar, int op_id)
 		y = get_operand_y_dest(op_id);
 	} else if (op_id > IMM_MIN && op_id < IMM_MAX){
 		y = get_operand_y_dest(op_id);
-	} else if (op_id == IB){
-		y = get_operand_y_dest(op_id) + 1.5*vb.h;
-	} else if (op_id == OB){
-		y = get_operand_y_dest(op_id) - 2*vb.h - avtr.h;
+	} else if (op_id == IB || op_id == OB){
+		const int carried_value_y =
+			get_io_interaction_body_y(avatar, op_id) - vb.h;
+		y = get_avatar_route_y_for_carried_value(avatar,
+			carried_value_y);
 	} else if (op_id == IBOX){
 		if (avatar->id == RAVATAR){
 			y = get_operand_y_dest(op_id) + vbox_offset;

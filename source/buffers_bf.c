@@ -1158,16 +1158,10 @@ int bf_get_buffer_value_box_x_coord_by_id(int id)
 int bf_get_buffer_value_box_y_coord_by_id(int id)
 {
 	assert(id > BUF_MIN && id < BUF_MAX && "Invalid buffer id");
-	
-	int y;
-	int ofs = bf_get_value_box_spacing();
-	if (id == IB){
-		y = input_box.y + ofs;	
-	} else {
-		y = output_box.y - ofs;
-	}
 
-	return y;
+	SDL_Rect value_box = vb_get_size();
+	SDL_Rect buffer = id == IB ? input_box : output_box;
+	return buffer.y + (buffer.h - value_box.h) / 2;
 }
 
 /* Function: bf_set_output_buffer_value_box
