@@ -69,6 +69,10 @@ int ax_get_texture_h_fit_w(int w, texture_t *t);
 SDL_Rect ax_pad_rectangle(SDL_Rect b, int offset, bool inside);
 SDL_Rect ax_scale_rect_proportion(SDL_Rect b, float scale);
 SDL_Rect ax_scale_rect_percentage(SDL_Rect b, float scale);
+/* Checked nonnegative percentage expansion, preserving the legacy float
+ * arithmetic and truncation. Output is unchanged on invalid input/overflow. */
+bool ax_calculate_scaled_rect_percentage(SDL_Rect rect, float scale,
+	                                     SDL_Rect *scaled);
 
 void ax_set_fast_move_delta(bool state);
 int ax_get_move_delta(void);

@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
+#include <limits.h>
+#include <stdint.h>
 #include <SDL.h>
 #include <SDL_mixer.h>
 #include "media/audio_au.h"
@@ -15,11 +17,12 @@
 #include "tutorial_tr.h"
 
 enum {
-	ESC_MENU_BOX_W = 420,
+	ESC_MENU_BOX_W = 448,
 	ESC_MENU_BUTTON_W = 364,
 	ESC_MENU_BUTTON_H = 60,
 	ESC_MENU_BUTTON_SPACE = 12,
 	ESC_MENU_CONTENT_MARGIN = 18,
+	ESC_MENU_VISUAL_SAFE_MARGIN = 12,
 	ESC_MENU_MAX_BUTTONS = 4
 };
 
@@ -119,21 +122,125 @@ static int em_button_group_height(EscapeMenuView view)
 	       ((int)count - 1) * ESC_MENU_BUTTON_SPACE;
 }
 
+static bool em_content_box(SDL_Rect menu, SDL_Rect *content)
+{
+	if (menu.x < 0 || menu.y < 0 || menu.w <= 0 || menu.h <= 0 ||
+	    (int64_t)menu.x + menu.w > INT_MAX ||
+	    (int64_t)menu.y + menu.h > INT_MAX) {
+		return false;
+	}
+	SDL_Rect relative = dw_get_iface_content_box(
+		(SDL_Rect){.w = menu.w, .h = menu.h});
+	if (relative.w <= 0 || relative.h <= 0) {
+		return false;
+	}
+	relative.x += menu.x;
+	relative.y += menu.y;
+	*content = relative;
+	return true;
+}
+
+static bool em_maximum_button_visual_rect(SDL_Rect stable, SDL_Rect *visual)
+{
+	return bt_calculate_visual_rect(stable, bt_get_hover_factor(),
+	                                bt_get_btn_lift(), visual);
+}
+
+static bool em_layout_button(SDL_Rect menu, EscapeMenuView view, size_t index,
+	                          SDL_Rect *button)
+{
+	size_t count = em_button_count(view);
+	if (count == 0 || index >= count) {
+		return false;
+	}
+
+	SDL_Rect content;
+	SDL_Rect base = {.w = ESC_MENU_BUTTON_W, .h = ESC_MENU_BUTTON_H};
+	SDL_Rect visual;
+	if (!em_content_box(menu, &content) ||
+	    !em_maximum_button_visual_rect(base, &visual)) {
+		return false;
+	}
+	int group_height = em_button_group_height(view);
+	int top = ESC_MENU_VISUAL_SAFE_MARGIN - visual.y;
+	int bottom = content.h - group_height - ESC_MENU_VISUAL_SAFE_MARGIN -
+	             (visual.y + visual.h - base.h);
+	if (content.w < base.w || top > bottom) {
+		return false;
+	}
+	/* Center the stable group where possible, reserving room for the lifted
+	 * hover envelope rather than moving controls in response to hover. */
+	int group_y = (content.h - group_height) / 2;
+	if (group_y < top) group_y = top;
+	if (group_y > bottom) group_y = bottom;
+	*button = (SDL_Rect){
+		.x = content.x + (content.w - ESC_MENU_BUTTON_W) / 2,
+		.y = content.y + group_y +
+		     (int)index * (ESC_MENU_BUTTON_H + ESC_MENU_BUTTON_SPACE),
+		.w = ESC_MENU_BUTTON_W,
+		.h = ESC_MENU_BUTTON_H
+	};
+	return true;
+}
+
+bool em_menu_rect_contains_buttons(SDL_Rect menu)
+{
+	SDL_Rect content;
+	if (!em_content_box(menu, &content)) return false;
+	for (size_t view_index = 0;
+	     view_index < sizeof(em_views) / sizeof(em_views[0]); view_index++) {
+		const em_view_descriptor_t *view = &em_views[view_index];
+		for (size_t index = 0; index < view->button_count; index++) {
+			SDL_Rect base;
+			SDL_Rect visual;
+			if (!em_layout_button(menu, view->view, index, &base) ||
+			    !em_maximum_button_visual_rect(base, &visual) ||
+			    (int64_t)visual.x - content.x < ESC_MENU_VISUAL_SAFE_MARGIN ||
+			    (int64_t)visual.y - content.y < ESC_MENU_VISUAL_SAFE_MARGIN ||
+			    (int64_t)content.x + content.w - visual.x - visual.w <
+			        ESC_MENU_VISUAL_SAFE_MARGIN ||
+			    (int64_t)content.y + content.h - visual.y - visual.h <
+			        ESC_MENU_VISUAL_SAFE_MARGIN) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 SDL_Rect em_get_menu_rect(void)
 {
-	/* Keep the existing frame height, based on the largest view. */
-	int content_height = ESC_MENU_MAX_BUTTONS * ESC_MENU_BUTTON_H +
-	                     (ESC_MENU_MAX_BUTTONS - 1) * ESC_MENU_BUTTON_SPACE +
-	                     2 * ESC_MENU_CONTENT_MARGIN;
-	int outer_height = 0;
+	SDL_Rect base = {.w = ESC_MENU_BUTTON_W, .h = ESC_MENU_BUTTON_H};
+	SDL_Rect visual;
+	if (!em_maximum_button_visual_rect(base, &visual)) {
+		SDL_Log("Could not calculate escape menu hover envelope");
+		return (SDL_Rect){0};
+	}
+	int left = -visual.x;
+	int right = visual.x + visual.w - base.w;
+	int horizontal_growth = left > right ? left : right;
+	int group_height = ESC_MENU_MAX_BUTTONS * ESC_MENU_BUTTON_H +
+	                   (ESC_MENU_MAX_BUTTONS - 1) * ESC_MENU_BUTTON_SPACE;
+	int content_height = group_height + 2 * ESC_MENU_CONTENT_MARGIN;
+	int minimum_height = group_height + visual.h - base.h +
+	                     2 * ESC_MENU_VISUAL_SAFE_MARGIN;
+	if (content_height < minimum_height) content_height = minimum_height;
+	int outer_height;
 	if (!dw_get_iface_outer_height_for_content(content_height, &outer_height)) {
 		SDL_Log("Could not calculate escape menu frame height");
 		return (SDL_Rect){0};
 	}
-
-	SDL_Rect rect = {0};
-	if (!dw_get_iface_centered_box(ESC_MENU_BOX_W, outer_height, &rect)) {
-		SDL_Log("Escape menu frame does not fit on the logical canvas");
+	SDL_Rect reference = {.w = ESC_MENU_BOX_W, .h = outer_height};
+	SDL_Rect content = dw_get_iface_content_box(reference);
+	/* The legacy scale expands each side, with asymmetric integer rounding.
+	 * Reserve the larger side on both sides to keep base controls centered. */
+	int width = base.w + 2 * (horizontal_growth + ESC_MENU_VISUAL_SAFE_MARGIN) +
+	            reference.w - content.w;
+	if (width < ESC_MENU_BOX_W) width = ESC_MENU_BOX_W;
+	SDL_Rect rect;
+	if (!dw_get_iface_centered_box(width, outer_height, &rect) ||
+	    !em_menu_rect_contains_buttons(rect)) {
+		SDL_Log("Escape menu hover bounds do not fit on the logical canvas");
 		return (SDL_Rect){0};
 	}
 	return rect;
@@ -141,24 +248,10 @@ SDL_Rect em_get_menu_rect(void)
 
 static SDL_Rect em_button_rect(EscapeMenuView view, size_t index)
 {
-	size_t count = em_button_count(view);
-	if (count == 0 || index >= count) {
+	SDL_Rect rect;
+	if (!em_layout_button(em_get_menu_rect(), view, index, &rect)) {
 		return (SDL_Rect){0};
 	}
-
-	SDL_Rect menu_box = em_get_menu_rect();
-	if (menu_box.w <= 0 || menu_box.h <= 0) {
-		return (SDL_Rect){0};
-	}
-	SDL_Rect content = dw_get_iface_content_box(menu_box);
-	int group_height = em_button_group_height(view);
-	SDL_Rect rect = {
-		.x = content.x + (content.w - ESC_MENU_BUTTON_W) / 2,
-		.y = content.y + (content.h - group_height) / 2 +
-		     (int)index * (ESC_MENU_BUTTON_H + ESC_MENU_BUTTON_SPACE),
-		.w = ESC_MENU_BUTTON_W,
-		.h = ESC_MENU_BUTTON_H
-	};
 	return rect;
 }
 
@@ -295,6 +388,10 @@ static bool em_build_assets(EscapeMenuView view,
 		}
 		SDL_Rect rect = previous != NULL ? previous->r :
 			em_button_rect(view, index);
+		if (rect.w <= 0 || rect.h <= 0) {
+			SDL_Log("Could not lay out escape menu button");
+			return false;
+		}
 		if (!em_create_button(&assets->buttons[index], rect, key, text,
 		                      enabled, previous)) {
 			return false;

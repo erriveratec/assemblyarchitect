@@ -2,7 +2,9 @@
 #include "ui/button_bt.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "mouse_ms.h"
@@ -18,6 +20,23 @@ static const int MODAL_BUTTON_HEIGHT = 60;
 
 static const Uint32 IFACE_BUTTON_SPACE_W = 7; // Used for the button inner bord
 static const Uint32 IFACE_BUTTON_OUTER_W = 3; //Outer width of the iface button
+
+bool bt_calculate_visual_rect(SDL_Rect stable, float scale, int lift,
+	                          SDL_Rect *visual)
+{
+	SDL_Rect scaled;
+	if (visual == NULL ||
+	    !ax_calculate_scaled_rect_percentage(stable, scale, &scaled)) {
+		return false;
+	}
+	int64_t y = (int64_t)scaled.y - lift;
+	if (y < INT_MIN || y > INT_MAX || y + scaled.h > INT_MAX) {
+		return false;
+	}
+	scaled.y = (int)y;
+	*visual = scaled;
+	return true;
+}
 
 
 SDL_Rect bt_get_modal_button_size(void)
@@ -196,8 +215,11 @@ static SDL_Rect get_button_draw_box(const bt_group_draw_item_t *item,
 	*is_hovered = hover;
 	SDL_Rect box = button->r;
 	if (hover) {
-		box = ax_scale_rect_percentage(box, bt_get_hover_factor());
-		box.y -= bt_get_btn_lift();
+		if (!bt_calculate_visual_rect(box, bt_get_hover_factor(),
+		                              bt_get_btn_lift(), &box)) {
+			SDL_Log("Could not calculate button hover bounds");
+			return (SDL_Rect){0};
+		}
 	}
 	return box;
 }
@@ -643,8 +665,10 @@ int bt_draw_iface_btn_at_rect(iface_btn_t *b,
 			b->hovered = true;
 		}
 		float h_ofs = bt_get_hover_factor();
-		box = ax_scale_rect_percentage(box, h_ofs);
-		box.y -= bt_get_btn_lift();
+		if (!bt_calculate_visual_rect(box, h_ofs, bt_get_btn_lift(), &box)) {
+			SDL_Log("Could not calculate interface button hover bounds");
+			return BTN_NONE;
+		}
 		shadow_offset += 2*h_ofs;
 		border_color = C_WHITE;
 		dw_set_texture_color_mod(b->t, C_WHITE);
@@ -836,8 +860,10 @@ static void draw_button(btn_t *b, bool blk, bool hv,
 	if ((hover == true && b->enabled == true && blk == false) 
 		|| (hv == true && blk == false)){
 		float h_ofs = bt_get_hover_factor();
-		box = ax_scale_rect_percentage(box, h_ofs);
-		box.y -= bt_get_btn_lift();
+		if (!bt_calculate_visual_rect(box, h_ofs, bt_get_btn_lift(), &box)) {
+			SDL_Log("Could not calculate button hover bounds");
+			return;
+		}
 		dw_set_texture_color_mod(b->t, C_WHITE);
 	} else if (b->enabled == false){
 		dw_set_texture_color_mod(b->t, C_GREY);

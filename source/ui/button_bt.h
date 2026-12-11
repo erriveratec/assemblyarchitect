@@ -94,6 +94,11 @@ bool bt_chk_rel_iface_btn(iface_btn_t *button, Mix_Chunk *rel_sound);
 void bt_destroy_iface_btn(iface_btn_t *b);
 float bt_get_hover_factor(void);
 int bt_get_btn_lift(void);
+/* Pure draw-box geometry; never changes the stable interaction rectangle.
+ * Scale is a nonnegative per-side percentage, as in aux. Output is unchanged
+ * on invalid input or overflow; lift is subtracted from the scaled y. */
+bool bt_calculate_visual_rect(SDL_Rect stable, float scale, int lift,
+	                          SDL_Rect *visual);
 
 int bt_get_ofs_button_shadow(void);
 bool bt_chk_hover_iface_btn(iface_btn_t *btn);

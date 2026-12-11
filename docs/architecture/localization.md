@@ -38,6 +38,18 @@ catalog initialization, before level text or localized UI assets are constructed
 The escape menu hierarchy is MAIN (RESUME, FULLSCREEN/WINDOWED, SETTINGS,
 EXIT), SETTINGS (LANGUAGE, TUTORIALS: ON|OFF, BACK), then LANGUAGE. Escape
 returns from LANGUAGE to SETTINGS and SETTINGS to MAIN, and closes MAIN.
+All three views share a centered 476x410 logical-pixel frame and stable 364x60
+button hit rectangles. `escape_menu_em` derives the width from the draw
+subsystem's content chrome and the shared maximum button hover bounds, reserving
+at least 12 logical pixels between each expanded draw box and the content
+boundary. The existing per-side 6% scaler produces a 407x67 draw box before
+the 4-pixel lift; a 448-pixel frame cannot provide that clearance. Symmetric
+base-button placement rounds the required frame width up to 476. Vertical
+placement reserves the lifted envelope without increasing the frame height or
+moving controls when hovered. `bt_calculate_visual_rect` uses the checked
+`aux` percentage geometry shared with rendering; neither geometry helper reads
+input or allocates. `em_menu_rect_contains_buttons` validates a candidate frame
+against all views without constructing menu assets.
 Language and tutorial changes persist only after a successful session change;
 a write failure does not undo the current-session setting. Tutorials default to
 ON and can be disabled immediately without changing per-level configuration, gameplay rules, or

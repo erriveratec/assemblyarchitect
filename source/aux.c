@@ -6,6 +6,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <limits.h>
+#include <stdint.h>
 
 #include "dbg.h"
 #include "draw_dw.h"
@@ -213,13 +214,42 @@ SDL_Rect ax_scale_rect_proportion(SDL_Rect r, float scale)
  */
 SDL_Rect ax_scale_rect_percentage(SDL_Rect r, float scale)
 {
-	SDL_Rect b = r;
-	b.x -= (int)(scale * (float)b.w);
-	b.y -= (int)(scale * (float)b.h);
-	b.w += (int)(2 * scale * (float)b.w);
-	b.h += (int)(2 * scale * (float)b.h);
+	SDL_Rect scaled;
+	if (!ax_calculate_scaled_rect_percentage(r, scale, &scaled)) {
+		SDL_Log("Invalid rectangle percentage expansion");
+		return (SDL_Rect){0};
+	}
+	return scaled;
+}
 
-	return b;
+bool ax_calculate_scaled_rect_percentage(SDL_Rect rect, float scale,
+	                                     SDL_Rect *scaled)
+{
+	if (scaled == NULL || rect.w <= 0 || rect.h <= 0 ||
+	    !isfinite(scale) || scale < 0.0f) {
+		return false;
+	}
+	const float offsets[] = {
+		scale * (float)rect.w, scale * (float)rect.h,
+		2 * scale * (float)rect.w, 2 * scale * (float)rect.h
+	};
+	for (size_t index = 0; index < sizeof(offsets) / sizeof(offsets[0]);
+	     index++) {
+		if (!isfinite(offsets[index]) || (double)offsets[index] > INT_MAX) {
+			return false;
+		}
+	}
+	int64_t x = (int64_t)rect.x - (int)offsets[0];
+	int64_t y = (int64_t)rect.y - (int)offsets[1];
+	int64_t width = (int64_t)rect.w + (int)offsets[2];
+	int64_t height = (int64_t)rect.h + (int)offsets[3];
+	if (x < INT_MIN || y < INT_MIN || width > INT_MAX ||
+	    height > INT_MAX || x + width > INT_MAX || y + height > INT_MAX) {
+		return false;
+	}
+	*scaled = (SDL_Rect){.x = (int)x, .y = (int)y,
+	                     .w = (int)width, .h = (int)height};
+	return true;
 }
 
 /* Function: ax_get_w_fit_h
