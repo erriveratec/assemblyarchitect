@@ -1015,7 +1015,7 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 	if (layout.overflowed) {
 		fprintf(stderr,
 		        "tutorial step '%s' (%s) text overflows: requires %d rows, "
-		        "box supports %d, %d row%s clipped\n",
+		        "box supports %d, overflow is %d row%s; candidate rejected\n",
 		        step->name, l10n_language_code(language),
 		        layout.required_rows, layout.visible_rows,
 		        layout.overflow_rows,

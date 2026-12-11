@@ -3601,10 +3601,12 @@ static void test_transactional_tutorial_overflow_refresh(void)
 	snprintf(expected_detail, sizeof(expected_detail), "box supports %d",
 	         tutorial_body_layout.visible_rows);
 	assert(strstr(diagnostic, expected_detail) != NULL);
-	snprintf(expected_detail, sizeof(expected_detail), "%d row%s clipped",
+	snprintf(expected_detail, sizeof(expected_detail), "overflow is %d row%s",
 	         tutorial_body_layout.overflow_rows,
 	         tutorial_body_layout.overflow_rows == 1 ? "" : "s");
 	assert(strstr(diagnostic, expected_detail) != NULL);
+	assert(strstr(diagnostic, "candidate rejected") != NULL);
+	assert(strstr(diagnostic, "clipped") == NULL);
 
 	assert(step->text_message == installed_message);
 	assert(step->text_header == installed_header);
