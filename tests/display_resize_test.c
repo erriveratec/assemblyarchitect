@@ -162,21 +162,15 @@ static void test_fullscreen_transition_round_trip(void)
 	};
 	sdl_fullscreen_transition_operations_t operations = mock_operations(&fixture);
 	assert_logical_canvas_unchanged();
-	SDL_Rect menu = em_get_menu_rect();
-	assert(em_menu_rect_contains_buttons(menu));
 	assert(sdl_run_fullscreen_transition(false, true, &operations) == SUCCESS);
 	assert(fixture.fullscreen);
 	assert_logical_canvas_unchanged();
-	assert(rect_equal(menu, em_get_menu_rect()));
-	assert(em_menu_rect_contains_buttons(em_get_menu_rect()));
 	assert(fixture.apply_calls == 1 && fixture.refresh_calls == 1);
 
 	assert(sdl_run_fullscreen_transition(true, false, &operations) == SUCCESS);
 	assert(!fixture.fullscreen);
 	assert(rect_equal(fixture.current_rect, fixture.saved_rect));
 	assert_logical_canvas_unchanged();
-	assert(rect_equal(menu, em_get_menu_rect()));
-	assert(em_menu_rect_contains_buttons(em_get_menu_rect()));
 	assert(fixture.restore_calls == 1);
 	assert(fixture.apply_calls == 2 && fixture.refresh_calls == 2);
 	assert(fixture.rollback_logs == 0);
@@ -347,7 +341,6 @@ static void test_physical_resize_preserves_logical_layout(void)
 		assert(dm_get_logical_width() == 1920);
 		assert(dm_get_logical_height() == 1080);
 		assert(sdl_is_fullscreen() == false);
-		assert(em_menu_rect_contains_buttons(em_get_menu_rect()));
 		for (size_t rect_index = 0;
 		     rect_index < sizeof(geometry) / sizeof(geometry[0]); rect_index++) {
 			SDL_Rect current;

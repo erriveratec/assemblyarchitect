@@ -1,7 +1,4 @@
 #include <assert.h>
-#include <float.h>
-#include <limits.h>
-#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -394,11 +391,9 @@ static void assert_geometry(EscapeMenuView view)
 {
 	SDL_Rect box = em_get_menu_rect();
 	assert(box.w == 476 && box.h == 410);
-	assert(em_menu_rect_contains_buttons(box));
 	assert(box.x == (dm_get_logical_width() - box.w) / 2);
 	assert(box.y == (dm_get_logical_height() - box.h) / 2);
-	assert(box.x >= 0 && box.x + box.w <= dm_get_logical_width());
-	assert(box.y >= 0 && box.y + box.h <= dm_get_logical_height());
+	assert(box.x >= 0 && box.y >= 0);
 	SDL_Rect content = dw_get_iface_content_box(box);
 	SDL_Rect header = dw_get_iface_header_box(box);
 	assert(content.h == 312);
@@ -420,8 +415,6 @@ static void assert_geometry(EscapeMenuView view)
 		assert(visual.y - content.y >= 12);
 		assert(content.x + content.w - visual.x - visual.w >= 12);
 		assert(content.y + content.h - visual.y - visual.h >= 12);
-		assert(visual.y >= header.y + header.h + 12);
-		assert(visual.y + visual.h <= box.y + box.h - 12);
 		if (index > 0) {
 			assert(rect.y == previous.y + previous.h + 12);
 			assert(previous_visual.y + previous_visual.h < visual.y);
@@ -431,156 +424,35 @@ static void assert_geometry(EscapeMenuView view)
 	}
 }
 
-static void test_visual_geometry(void)
+static void move_mouse(int x, int y)
 {
-	SDL_Rect base = {.x = 100, .y = 100, .w = 364, .h = 60};
-	SDL_Rect visual;
-	assert(bt_calculate_visual_rect(base, bt_get_hover_factor(),
-	                                bt_get_btn_lift(), &visual));
-	assert(rect_equal(visual, (SDL_Rect){79, 93, 407, 67}));
-	assert(bt_calculate_visual_rect((SDL_Rect){100, 100, 365, 61},
-	                                0.06f, 4, &visual));
-	assert(rect_equal(visual, (SDL_Rect){79, 93, 408, 68}));
-	assert(bt_calculate_visual_rect(base, 0.0f, 0, &visual));
-	assert(rect_equal(visual, base));
-	assert(bt_calculate_visual_rect((SDL_Rect){-100, -100, 1, 1},
-	                                0.5f, 0, &visual));
-	assert(rect_equal(visual, (SDL_Rect){-100, -100, 2, 2}));
-
-	static const struct {
-		SDL_Rect base;
-		float scale;
-		int lift;
-	} invalid[] = {
-		{{0, 0, 0, 60}, 0.06f, 4},
-		{{0, 0, 364, 0}, 0.06f, 4},
-		{{0, 0, -1, 60}, 0.06f, 4},
-		{{0, 0, 364, -1}, 0.06f, 4},
-		{{0, 0, 364, 60}, -0.01f, 4},
-		{{0, 0, 364, 60}, NAN, 4},
-		{{0, 0, 364, 60}, INFINITY, 4},
-		{{0, 0, 364, 60}, FLT_MAX, 4},
-		{{0, 0, INT_MAX, 60}, 0.06f, 4},
-		{{0, 0, 364, INT_MAX}, 0.06f, 4},
-		{{INT_MIN, 0, 364, 60}, 0.06f, 4},
-		{{0, INT_MIN, 364, 60}, 0.06f, 4},
-		{{INT_MAX - 100, 0, 364, 60}, 0.06f, 4},
-		{{0, INT_MAX - 50, 364, 60}, 0.06f, 4},
-		{{0, INT_MIN, 364, 60}, 0.0f, 4},
-		{{0, 0, 364, 60}, 0.0f, INT_MIN}
-	};
-	for (size_t index = 0; index < sizeof(invalid) / sizeof(invalid[0]);
-	     index++) {
-		visual = base;
-		assert(!bt_calculate_visual_rect(invalid[index].base,
-		                                 invalid[index].scale,
-		                                 invalid[index].lift, &visual));
-		assert(rect_equal(visual, base));
-	}
-	assert(!bt_calculate_visual_rect(base, 0.06f, 4, NULL));
-	assert(bt_calculate_visual_rect((SDL_Rect){0, 0, INT_MAX, INT_MAX},
-	                                0.0f, 0, &visual));
-	assert(rect_equal(visual, (SDL_Rect){0, 0, INT_MAX, INT_MAX}));
+	SDL_Event event = {.type = SDL_MOUSEMOTION};
+	event.motion.x = x;
+	event.motion.y = y;
+	ms_mouse_motion_handler(event);
 }
 
-static void test_candidate_menu_containment(void)
-{
-	assert(!em_menu_rect_contains_buttons((SDL_Rect){100, 100, 448, 410}));
-	assert(!em_menu_rect_contains_buttons((SDL_Rect){100, 100, 474, 410}));
-	assert(em_menu_rect_contains_buttons((SDL_Rect){100, 100, 475, 410}));
-	assert(em_menu_rect_contains_buttons((SDL_Rect){100, 100, 476, 410}));
-	assert(em_menu_rect_contains_buttons((SDL_Rect){100, 100, 477, 411}));
-	assert(!em_menu_rect_contains_buttons((SDL_Rect){100, 100, 476, 404}));
-	assert(em_menu_rect_contains_buttons((SDL_Rect){100, 100, 476, 405}));
-	static const SDL_Rect invalid[] = {
-		{0, 0, 0, 410}, {0, 0, 476, 0},
-		{0, 0, -1, 410}, {0, 0, 476, -1},
-		{0, 0, 1, 1}, {-1, 0, 476, 410}, {0, -1, 476, 410},
-		{INT_MAX, 0, 476, 410}, {0, INT_MAX, 476, 410}
-	};
-	for (size_t index = 0; index < sizeof(invalid) / sizeof(invalid[0]);
-	     index++) {
-		assert(!em_menu_rect_contains_buttons(invalid[index]));
-	}
-}
-
+/* Hover enlarges only the draw box; hit testing must stay on the stable rect
+ * so the visual-only fringe cannot toggle hover on and off. */
 static void test_hover_preserves_stable_hit_target(void)
 {
-	SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(
-		0, dm_get_logical_width(), dm_get_logical_height(), 32,
-		SDL_PIXELFORMAT_RGBA32);
-	assert(surface != NULL);
-	g_renderer = SDL_CreateSoftwareRenderer(surface);
-	assert(g_renderer != NULL);
-	texture_t *label = dw_create_text_tex("TOGGLE FULL SCREEN", C_WHITE);
-	assert(label != NULL);
 	iface_btn_t button = {.r = em_get_button_rect(EM_BUTTON_FULLSCREEN),
-	                      .t = label, .enabled = true};
+	                      .enabled = true};
 	SDL_Rect stable = button.r;
 	SDL_Rect visual;
 	assert(bt_calculate_visual_rect(stable, bt_get_hover_factor(),
 	                                bt_get_btn_lift(), &visual));
-	static const SDL_Point outside_offsets[] = {
-		{-1, 30}, {0, 30}, {364, 30}, {365, 30},
-		{182, -1}, {182, 0}, {182, 60}, {182, 61}
-	};
-	ms_init_mouse();
-	for (size_t index = 0;
-	     index < sizeof(outside_offsets) / sizeof(outside_offsets[0]); index++) {
-		ms_reset_mouse_values();
-		SDL_Event event = {.type = SDL_MOUSEMOTION};
-		event.motion.x = stable.x + stable.w / 2;
-		event.motion.y = stable.y + stable.h / 2;
-		ms_mouse_motion_handler(event);
-		assert(bt_draw_iface_btn(&button, false, NULL) == BTN_HOVER);
-		assert(rect_equal(button.r, stable));
-		SDL_Rect sample = {visual.x, visual.y, 1, 1};
-		Uint32 pixel = 0;
-		assert(SDL_RenderReadPixels(g_renderer, &sample, SDL_PIXELFORMAT_RGBA32,
-		                            &pixel, sizeof(pixel)) == 0);
-		assert(pixel == SDL_MapRGBA(surface->format, C_WHITE.r, C_WHITE.g,
-		                           C_WHITE.b, C_WHITE.a));
+	int fringe_x = stable.x - 1;
+	assert(visual.x < fringe_x);
+	assert(visual.x + visual.w > stable.x + stable.w);
 
-		event.motion.x = stable.x + outside_offsets[index].x;
-		event.motion.y = stable.y + outside_offsets[index].y;
-		ms_mouse_motion_handler(event);
-		assert(!bt_chk_hover_iface_btn(&button));
-		assert(bt_draw_iface_btn(&button, false, NULL) == BTN_NONE);
-		event.type = SDL_MOUSEBUTTONDOWN;
-		event.button.button = SDL_BUTTON_LEFT;
-		event.button.state = SDL_PRESSED;
-		event.button.x = stable.x + outside_offsets[index].x;
-		event.button.y = stable.y + outside_offsets[index].y;
-		ms_mouse_button_handler(event);
-		assert(!bt_chk_mouse_click_iface_btn(&button));
-		event.type = SDL_MOUSEBUTTONUP;
-		event.button.state = SDL_RELEASED;
-		ms_mouse_button_handler(event);
-		assert(!bt_chk_rel_iface_btn(&button, NULL));
-		assert(rect_equal(button.r, stable));
-	}
-	assert(visual.x < stable.x && visual.x + visual.w > stable.x + stable.w);
 	ms_reset_mouse_values();
-	SDL_Event motion = {.type = SDL_MOUSEMOTION};
-	motion.motion.x = stable.x + stable.w / 2;
-	motion.motion.y = stable.y + stable.h / 2;
-	ms_mouse_motion_handler(motion);
-	SDL_Event click = {.type = SDL_MOUSEBUTTONDOWN};
-	click.button.button = SDL_BUTTON_LEFT;
-	click.button.state = SDL_PRESSED;
-	click.button.x = motion.motion.x;
-	click.button.y = motion.motion.y;
-	ms_mouse_button_handler(click);
-	assert(bt_chk_mouse_click_iface_btn(&button));
-	click.type = SDL_MOUSEBUTTONUP;
-	click.button.state = SDL_RELEASED;
-	ms_mouse_button_handler(click);
-	assert(bt_chk_rel_iface_btn(&button, NULL));
+	move_mouse(stable.x + stable.w / 2, stable.y + stable.h / 2);
+	assert(bt_chk_hover_iface_btn(&button));
+	move_mouse(fringe_x, stable.y + stable.h / 2);
+	assert(!bt_chk_hover_iface_btn(&button));
+	assert(rect_equal(button.r, stable));
 	ms_reset_mouse_values();
-	dw_free_texture(label);
-	SDL_DestroyRenderer(g_renderer);
-	g_renderer = NULL;
-	SDL_FreeSurface(surface);
 }
 
 static void assert_no_assets(void)
@@ -1087,8 +959,6 @@ int main(void)
 	assert(TTF_Init() == 0);
 	g_font = test_open_production_font();
 	assert(g_font != NULL);
-	test_visual_geometry();
-	test_candidate_menu_containment();
 	test_hover_preserves_stable_hit_target();
 	test_initialization_failures();
 

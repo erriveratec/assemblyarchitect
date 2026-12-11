@@ -183,7 +183,9 @@ static bool em_layout_button(SDL_Rect menu, EscapeMenuView view, size_t index,
 	return true;
 }
 
-bool em_menu_rect_contains_buttons(SDL_Rect menu)
+/* Checks every view against the shared maximum hover scale/lift, requiring the
+ * visual safe margin from the content box on each side. */
+static bool em_menu_rect_contains_buttons(SDL_Rect menu)
 {
 	SDL_Rect content;
 	if (!em_content_box(menu, &content)) return false;

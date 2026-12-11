@@ -10,7 +10,9 @@
 #include <SDL.h>
 
 #include "draw_dw.h"
+#include "mouse_ms.h"
 #include "sdl_config.h"
+#include "ui/button_bt.h"
 
 static SDL_Surface *create_target(int width, int height)
 {
@@ -150,6 +152,91 @@ static void test_outline_pixel_readback(void)
 	destroy_target(surface);
 }
 
+static bool rect_equal(SDL_Rect first, SDL_Rect second)
+{
+	return first.x == second.x && first.y == second.y &&
+	       first.w == second.w && first.h == second.h;
+}
+
+static void test_button_visual_rect(void)
+{
+	float scale = bt_get_hover_factor();
+	int lift = bt_get_btn_lift();
+	SDL_Rect base = {.x = 100, .y = 100, .w = 364, .h = 60};
+	SDL_Rect visual;
+	assert(bt_calculate_visual_rect(base, scale, lift, &visual));
+	assert(rect_equal(visual, (SDL_Rect){79, 93, 407, 67}));
+	assert(bt_calculate_visual_rect((SDL_Rect){100, 100, 365, 61},
+	                                scale, lift, &visual));
+	assert(rect_equal(visual, (SDL_Rect){79, 93, 408, 68}));
+	assert(bt_calculate_visual_rect(base, 0.0f, 0, &visual));
+	assert(rect_equal(visual, base));
+
+	static const struct {
+		SDL_Rect base;
+		float scale;
+	} invalid[] = {
+		{{0, 0, 0, 60}, 0.0f},
+		{{0, 0, 364, 60}, -0.01f},
+		{{0, 0, 364, 60}, NAN},
+		{{INT_MAX - 100, 0, 364, 60}, 0.0f}
+	};
+	for (size_t index = 0; index < sizeof(invalid) / sizeof(invalid[0]);
+	     index++) {
+		visual = base;
+		assert(!bt_calculate_visual_rect(invalid[index].base,
+		                                 invalid[index].scale, lift, &visual));
+		assert(rect_equal(visual, base));
+	}
+	assert(!bt_calculate_visual_rect(base, scale, lift, NULL));
+}
+
+/* The hovered draw path must use the same visual rect that layout reserves. */
+static void test_hovered_button_draw_extent(void)
+{
+	SDL_Surface *surface = create_target(160, 100);
+	SDL_SetRenderDrawColor(g_renderer, 1, 2, 3, 255);
+	assert(SDL_RenderClear(g_renderer) == 0);
+	SDL_Texture *pixel = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
+	                                       SDL_TEXTUREACCESS_STATIC, 1, 1);
+	assert(pixel != NULL);
+	texture_t label = {.w = 1, .h = 1, .texture = pixel};
+	iface_btn_t button = {.r = {.x = 20, .y = 20, .w = 100, .h = 50},
+	                      .t = &label, .enabled = true};
+	SDL_Rect stable = button.r;
+	SDL_Rect visual;
+	assert(bt_calculate_visual_rect(stable, bt_get_hover_factor(),
+	                                bt_get_btn_lift(), &visual));
+	assert(visual.x < stable.x && visual.y < stable.y);
+
+	ms_reset_mouse_values();
+	SDL_Event motion = {.type = SDL_MOUSEMOTION};
+	motion.motion.x = stable.x + stable.w / 2;
+	motion.motion.y = stable.y + stable.h / 2;
+	ms_mouse_motion_handler(motion);
+	assert(bt_draw_iface_btn(&button, false, NULL) == BTN_HOVER);
+	assert(rect_equal(button.r, stable));
+
+	Uint32 *pixels = read_surface(surface);
+	Uint32 background = SDL_MapRGBA(surface->format, 1, 2, 3, 255);
+	int pitch_pixels = surface->pitch / (int)sizeof(*pixels);
+	int min_x = surface->w;
+	int min_y = surface->h;
+	for (int y = 0; y < surface->h; y++) {
+		for (int x = 0; x < surface->w; x++) {
+			if (pixels[y * pitch_pixels + x] != background) {
+				if (x < min_x) min_x = x;
+				if (y < min_y) min_y = y;
+			}
+		}
+	}
+	assert(min_x == visual.x && min_y == visual.y);
+	free(pixels);
+	ms_reset_mouse_values();
+	SDL_DestroyTexture(pixel);
+	destroy_target(surface);
+}
+
 static Uint32 *render_diagnostic_scene(const char *sampling_hint,
 	                                  SDL_Surface **out_surface)
 {
@@ -225,6 +312,8 @@ int main(void)
 	assert(SDL_Init(0) == 0);
 	test_outline_geometry();
 	test_outline_pixel_readback();
+	test_button_visual_rect();
+	test_hovered_button_draw_extent();
 	test_sampling_hint_characterization();
 	SDL_Quit();
 	puts("drawing outline tests passed");

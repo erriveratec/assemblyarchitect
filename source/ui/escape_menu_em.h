@@ -54,10 +54,6 @@ void em_render_escape_menu(bool show_menu);
 int em_update_escape_menu(bool show_menu);
 /* Returns the shared logical-canvas frame used by every escape-menu view. */
 SDL_Rect em_get_menu_rect(void);
-/* Pure candidate-frame validation for every view, including the shared maximum
- * hover scale/lift and 12 logical pixels of content clearance on each side.
- * Invalid/overflowing frames fail; no assets or interaction state are read. */
-bool em_menu_rect_contains_buttons(SDL_Rect menu);
 /* Returns logical-canvas geometry for a button in its owning view. */
 SDL_Rect em_get_button_rect(EscapeMenuButton button);
 
