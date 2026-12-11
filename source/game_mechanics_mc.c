@@ -2,6 +2,8 @@
 
 #include <SDL.h>
 #include <assert.h>
+#include <math.h>
+#include <stdint.h>
 #include "ui/value_box_vb.h"
 #include "aux.h"
 #include "draw_dw.h"
@@ -22,6 +24,15 @@ static const int AVATAR_WIDTH = 50;
 static const int AVATAR_HEIGHT = 50;
 static const int STAGE_RAIL_WIDTH = 4;
 static const int STAGE_RAIL_END_WIDTH = 16;
+static const int GRIPPER_BODY_WIDTH = 66;
+static const int GRIPPER_BODY_HEIGHT = 12;
+static const int GRIPPER_ARM_WIDTH = 6;
+static const int GRIPPER_ARM_LENGTH = 24;
+static const int GRIPPER_MAX_OPENING = 8;
+static const int GRIPPER_VALUE_CLEARANCE = 1;
+static const SDL_Color INPUT_RAIL_COLOR = {96, 16, 96, 255};
+static const SDL_Color OUTPUT_RAIL_COLOR = {16, 96, 96, 255};
+static const SDL_Color REGISTER_RAIL_COLOR = {112, 104, 16, 255};
 
 static SDL_Rect get_avatar_size(void)
 {
@@ -196,6 +207,43 @@ void mc_destroy_avatar_textures(void)
 	dw_free_texture(g_ravatar.secval.t);
 }
 
+static SDL_Rect get_gripper_body(SDL_Rect avatar_box)
+{
+	return (SDL_Rect){
+		.x = avatar_box.x + avatar_box.w / 2 - GRIPPER_BODY_WIDTH / 2,
+		.y = avatar_box.y + avatar_box.h / 2 - GRIPPER_BODY_HEIGHT / 2,
+		.w = GRIPPER_BODY_WIDTH,
+		.h = GRIPPER_BODY_HEIGHT
+	};
+}
+
+static SDL_Rect get_gripper_carry_box(SDL_Rect body, SDL_Rect value_box)
+{
+	value_box.x = body.x + body.w / 2 - value_box.w / 2;
+	value_box.y = body.y - value_box.h;
+	return value_box;
+}
+
+static int get_avatar_route_y_for_carried_value(
+	const avatar_t *avatar, int value_y)
+{
+	const SDL_Rect avatar_origin = {
+		.w = avatar->box.w,
+		.h = avatar->box.h
+	};
+	const SDL_Rect body = get_gripper_body(avatar_origin);
+	const SDL_Rect carried_value =
+		get_gripper_carry_box(body, vb_get_size());
+	return value_y - carried_value.y - avatar->box.h;
+}
+
+static void reset_avatar_value_positions(avatar_t *avatar)
+{
+	avatar->mainval.box = get_gripper_carry_box(
+		get_gripper_body(avatar->box), vb_get_size());
+	avatar->secval.box = avatar->mainval.box;
+}
+
 /* Function: mc_init_avatar
  * -------------------------------------
  * Arguments:
@@ -208,7 +256,6 @@ void mc_init_avatar(void)
 {
 	SDL_Rect avatar = get_avatar_size();
 	SDL_Rect ib = bf_get_input_buffer_bounds();
-	SDL_Rect vb = vb_get_size();
 	g_iavatar.id = IAVATAR;
 	g_iavatar.box.x = bf_get_buffer_value_box_x_coord_by_id(IB);	
 	g_iavatar.box.y = ib.y + ib.h + avatar.h;
@@ -226,14 +273,7 @@ void mc_init_avatar(void)
 
 	g_iavatar.mainval.value = NO_VALUE;
 	g_iavatar.secval.value = NO_VALUE;
-	g_iavatar.mainval.box.x = ib.x;
-	g_iavatar.mainval.box.y = g_iavatar.box.y - avatar.h;
-	g_iavatar.mainval.box.w = vb.w;
-	g_iavatar.mainval.box.h = vb.h;
-	g_iavatar.secval.box.x = ib.x;
-	g_iavatar.secval.box.y = g_iavatar.box.y - avatar.h;
-	g_iavatar.secval.box.w = vb.w;
-	g_iavatar.secval.box.h = vb.h;
+	reset_avatar_value_positions(&g_iavatar);
 
 	g_iavatar.mainval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 	g_iavatar.secval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
@@ -257,15 +297,8 @@ void mc_init_avatar(void)
 
 	g_oavatar.mainval.value = NO_VALUE;
 	g_oavatar.secval.value = NO_VALUE;
-	g_oavatar.mainval.box.x = ob.x;
-	g_oavatar.mainval.box.y = g_oavatar.box.y - avatar.h;
-	g_oavatar.mainval.box.w = vb.w;
-	g_oavatar.mainval.box.h = vb.h;
+	reset_avatar_value_positions(&g_oavatar);
 	g_oavatar.mainval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
-	g_oavatar.secval.box.x = ob.x;
-	g_oavatar.secval.box.y = g_oavatar.box.y - avatar.h;
-	g_oavatar.secval.box.w = vb.w;
-	g_oavatar.secval.box.h = vb.h;
 	g_oavatar.secval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 	g_oavatar.color = C_CYAN;
 
@@ -287,16 +320,9 @@ void mc_init_avatar(void)
 	g_ravatar.valop = false;
 
 	g_ravatar.mainval.value = NO_VALUE;
-	g_ravatar.mainval.box.x = g_ravatar.box.x;
-	g_ravatar.mainval.box.y = g_ravatar.box.y - avatar.h;
-	g_ravatar.mainval.box.w = vb.w;
-	g_ravatar.mainval.box.h = vb.h;
-	g_ravatar.mainval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 	g_ravatar.secval.value = NO_VALUE;
-	g_ravatar.secval.box.x = g_ravatar.box.x;
-	g_ravatar.secval.box.y = g_ravatar.box.y - avatar.h;
-	g_ravatar.secval.box.w = vb.w;
-	g_ravatar.secval.box.h = vb.h;
+	reset_avatar_value_positions(&g_ravatar);
+	g_ravatar.mainval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 	g_ravatar.secval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 
 	g_ravatar.color = C_YELLOW;
@@ -339,7 +365,6 @@ void mc_reset_avatar(void)
  */
 void reset_avatar_no_pos(void)
 {
-	SDL_Rect avatar = get_avatar_size();
 	g_iavatar.mainval.visible_box = false;
 	g_iavatar.secval.visible_box = false;
 	g_iavatar.in_place = false;
@@ -348,17 +373,14 @@ void reset_avatar_no_pos(void)
 	g_iavatar.op_delivered = false;
 	g_iavatar.flag1 = false;
 	g_iavatar.valop = false;
+	reset_avatar_value_positions(&g_iavatar);
 
 	g_iavatar.mainval.value = NO_VALUE;
-	g_iavatar.mainval.box.x = g_iavatar.box.x;
-	g_iavatar.mainval.box.y = g_iavatar.box.y - avatar.h;
 	dw_free_texture(g_iavatar.mainval.t);
 	g_iavatar.mainval.t = NULL;
 	g_iavatar.mainval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 	
 	g_iavatar.secval.value = NO_VALUE;
-	g_iavatar.secval.box.x = g_iavatar.box.x;
-	g_iavatar.secval.box.y = g_iavatar.box.y - avatar.h;
 	dw_free_texture(g_iavatar.secval.t);
 	g_iavatar.secval.t = NULL;
 	g_iavatar.secval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
@@ -372,17 +394,14 @@ void reset_avatar_no_pos(void)
 	g_oavatar.op_delivered = false;
 	g_oavatar.flag1 = false;
 	g_oavatar.valop = false;
+	reset_avatar_value_positions(&g_oavatar);
 
 	g_oavatar.mainval.value = NO_VALUE;
-	g_oavatar.mainval.box.x = g_oavatar.box.x;
-	g_oavatar.mainval.box.y = g_oavatar.box.y - avatar.h;
 	dw_free_texture(g_oavatar.mainval.t);
 	g_oavatar.mainval.t = NULL;
 	g_oavatar.mainval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 
 	g_oavatar.secval.value = NO_VALUE;
-	g_oavatar.secval.box.x = g_oavatar.box.x;
-	g_oavatar.secval.box.y = g_oavatar.box.y - avatar.h;
 	dw_free_texture(g_oavatar.secval.t);
 	g_oavatar.secval.t = NULL;
 	g_oavatar.secval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
@@ -395,17 +414,14 @@ void reset_avatar_no_pos(void)
 	g_ravatar.op_delivered = false;
 	g_ravatar.flag1 = false;
 	g_ravatar.valop = false;
+	reset_avatar_value_positions(&g_ravatar);
 
 	g_ravatar.mainval.value = NO_VALUE;
-	g_ravatar.mainval.box.x = g_ravatar.box.x;
-	g_ravatar.mainval.box.y = g_ravatar.box.y - avatar.h;
 	dw_free_texture(g_ravatar.mainval.t);
 	g_ravatar.mainval.t = NULL;
 	g_ravatar.mainval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
 
 	g_ravatar.secval.value = NO_VALUE;
-	g_ravatar.secval.box.x = g_ravatar.box.x;
-	g_ravatar.secval.box.y = g_ravatar.box.y - avatar.h;
 	dw_free_texture(g_ravatar.secval.t);
 	g_ravatar.secval.t = NULL;
 	g_ravatar.secval.t = dw_create_text_tex(ax_char_dash, C_WHITE);
@@ -433,6 +449,64 @@ static horizontal_rail_geometry_t get_io_rail_geometry(
 	};
 }
 
+static SDL_Rect get_io_rail_connector(SDL_Rect body, SDL_Rect rail)
+{
+	const int joint_y = body.y + (body.h - rail.h) / 2;
+	return (SDL_Rect){
+		.x = body.x + (body.w - rail.h) / 2,
+		.y = SDL_min(rail.y, joint_y),
+		.w = rail.h,
+		.h = SDL_abs(rail.y - joint_y) + rail.h
+	};
+}
+
+static int get_gripper_separation(const avatar_t *avatar, SDL_Rect body)
+{
+	const SDL_Rect value_size = vb_get_size();
+	const int carrying_separation =
+		value_size.w + 2 * GRIPPER_VALUE_CLEARANCE;
+	if (avatar->secval.visible_box == false) {
+		return carrying_separation;
+	}
+
+	const SDL_Rect target = get_gripper_carry_box(body, avatar->secval.box);
+	const int64_t x_distance = (int64_t)avatar->secval.box.x - target.x;
+	const int64_t y_distance = (int64_t)avatar->secval.box.y - target.y;
+	const double distance = sqrt(
+		(double)x_distance * (double)x_distance +
+		(double)y_distance * (double)y_distance);
+	const int opening_distance = value_size.w + value_size.h;
+	if (distance >= opening_distance) {
+		return carrying_separation + GRIPPER_MAX_OPENING;
+	}
+	const int opening = (int)(distance * GRIPPER_MAX_OPENING /
+		opening_distance);
+	return carrying_separation + opening;
+}
+
+static void draw_avatar_gripper(const avatar_t *avatar, SDL_Rect body)
+{
+	const int center_x = body.x + body.w / 2;
+	const int separation = get_gripper_separation(avatar, body);
+	const int arm_y = body.y - GRIPPER_ARM_LENGTH;
+
+	const SDL_Rect left_arm = {
+		.x = center_x - separation / 2 - GRIPPER_ARM_WIDTH,
+		.y = arm_y,
+		.w = GRIPPER_ARM_WIDTH,
+		.h = GRIPPER_ARM_LENGTH
+	};
+	const SDL_Rect right_arm = {
+		.x = center_x + separation / 2,
+		.y = arm_y,
+		.w = GRIPPER_ARM_WIDTH,
+		.h = GRIPPER_ARM_LENGTH
+	};
+	dw_draw_filled_rectangle(body, avatar->color, avatar->color);
+	dw_draw_filled_rectangle(left_arm, avatar->color, avatar->color);
+	dw_draw_filled_rectangle(right_arm, avatar->color, avatar->color);
+}
+
 /* Function: draw_iavatar
  * ----------------------------------------------------------------------------
  * Draws the iavatar and its corresponding rail
@@ -445,12 +519,6 @@ static horizontal_rail_geometry_t get_io_rail_geometry(
  */
 static void draw_iavatar(void)
 {
-	
-
-	SDL_Rect r0 = {.x = g_iavatar.box.x, .y = g_iavatar.box.y, 
-				  .w= g_iavatar.box.w, .h = g_iavatar.box.h};
-	dw_draw_filled_rectangle(r0, g_iavatar.color, g_iavatar.color);
-
 	SDL_Rect bf = bf_get_input_buffer_bounds();
 	int bf_y_lower = bf.y + bf.h;
 	SDL_Rect rb = rg_get_register_box();
@@ -467,7 +535,7 @@ static void draw_iavatar(void)
 	int h = rail_w;
 
 	SDL_Rect r1 = {.x = rail.x, .y = y, .w = rail.width, .h = h};
-	dw_draw_filled_rectangle(r1, C_MAGENTA, C_MAGENTA);
+	dw_draw_filled_rectangle(r1, INPUT_RAIL_COLOR, INPUT_RAIL_COLOR);
 
 	int rail_end_w = STAGE_RAIL_END_WIDTH;
 
@@ -475,28 +543,19 @@ static void draw_iavatar(void)
 	int rail_end_y = y - (rail_end_w - rail_w)/2;
 	SDL_Rect r2 = {.x = rail_end_x, .y = rail_end_y, .w = rail_end_w, 
 				   .h = rail_end_w};
-	dw_draw_filled_rectangle(r2 , C_MAGENTA, C_MAGENTA);
+	dw_draw_filled_rectangle(r2, INPUT_RAIL_COLOR, INPUT_RAIL_COLOR);
 
 	rail_end_x = rail.x + rail.width - (rail_end_w - rail_w) + rail_w/2;
 
 	SDL_Rect r3 = {.x = rail_end_x, .y = rail_end_y, .w = rail_end_w, 
 				   .h = rail_end_w};
-	dw_draw_filled_rectangle(r3, C_MAGENTA, C_MAGENTA);
+	dw_draw_filled_rectangle(r3, INPUT_RAIL_COLOR, INPUT_RAIL_COLOR);
 
-	int xc = g_iavatar.box.x + g_iavatar.box.w/2 - rail_w/2; 
-	int yc = g_iavatar.box.y + g_iavatar.box.h/2;
-	int wf = rail_w;
-	int yf;
-	int hf;
-	if (yc > y){
-	 	yf = y;
-		hf = yc - y + rail_w;
-	} else {
-		yf = yc;
-		hf = y - yc + rail_w;
-	}
-	SDL_Rect r4 = {.x = xc, .y = yf, .w = wf, .h = hf};
-	dw_draw_filled_rectangle(r4, C_MAGENTA, C_MAGENTA);
+	const SDL_Rect body = get_gripper_body(g_iavatar.box);
+	const SDL_Rect r4 = get_io_rail_connector(body, r1);
+	dw_draw_filled_rectangle(r4, INPUT_RAIL_COLOR, INPUT_RAIL_COLOR);
+
+	draw_avatar_gripper(&g_iavatar, body);
 
 	if (g_iavatar.mainval.visible_box == true){
 		vb_draw(&g_iavatar.mainval, g_iavatar.color);
@@ -518,11 +577,6 @@ static void draw_iavatar(void)
  */
 static void draw_oavatar(void)
 {
-	
-	SDL_Rect r0 = {.x = g_oavatar.box.x, .y = g_oavatar.box.y, 
-				  .w = g_oavatar.box.w, .h = g_oavatar.box.h};
-	dw_draw_filled_rectangle(r0, g_oavatar.color, g_oavatar.color);
-
 	SDL_Rect bf = bf_get_output_buffer_bounds();
 	int bf_y_upper = bf.y;
 	SDL_Rect rb = rg_get_register_box();
@@ -539,7 +593,7 @@ static void draw_oavatar(void)
 	int h = rail_w;
 	
 	SDL_Rect r1 = {.x = rail.x, .y = y, .w = rail.width, .h = h};
-	dw_draw_filled_rectangle(r1, C_CYAN, C_CYAN);
+	dw_draw_filled_rectangle(r1, OUTPUT_RAIL_COLOR, OUTPUT_RAIL_COLOR);
 
 	int rail_end_w = STAGE_RAIL_END_WIDTH;
 
@@ -548,27 +602,18 @@ static void draw_oavatar(void)
 	
 	SDL_Rect r2 = {.x = rail_end_x, .y = rail_end_y, .w = rail_end_w, 
 				   .h = rail_end_w};
-	dw_draw_filled_rectangle(r2, C_CYAN, C_CYAN);
+	dw_draw_filled_rectangle(r2, OUTPUT_RAIL_COLOR, OUTPUT_RAIL_COLOR);
 
 	rail_end_x = rail.x + rail.width - (rail_end_w - rail_w) + rail_w/2;
 	SDL_Rect r3 = {.x = rail_end_x, .y = rail_end_y, .w = rail_end_w, 
 				   .h = rail_end_w};
-	dw_draw_filled_rectangle(r3, C_CYAN, C_CYAN);
+	dw_draw_filled_rectangle(r3, OUTPUT_RAIL_COLOR, OUTPUT_RAIL_COLOR);
 
-	int xc = g_oavatar.box.x + g_oavatar.box.w/2 - rail_w/2; 
-	int yc = g_oavatar.box.y + g_oavatar.box.h/2;
-	int wf = rail_w;
-	int yf;
-	int hf;
-	if (yc > y){
-	 	yf = y;
-		hf = yc - y + rail_w;
-	} else {
-		yf = yc;
-		hf = y - yc + rail_w;
-	}
-	SDL_Rect r4 = {.x = xc, .y = yf, .w = wf, .h = hf};
-	dw_draw_filled_rectangle(r4, C_CYAN, C_CYAN);
+	const SDL_Rect body = get_gripper_body(g_oavatar.box);
+	const SDL_Rect r4 = get_io_rail_connector(body, r1);
+	dw_draw_filled_rectangle(r4, OUTPUT_RAIL_COLOR, OUTPUT_RAIL_COLOR);
+
+	draw_avatar_gripper(&g_oavatar, body);
 
 	if (g_oavatar.mainval.visible_box == true){
 		vb_draw(&g_oavatar.mainval, g_oavatar.color);
@@ -590,12 +635,6 @@ static void draw_oavatar(void)
  */
 void draw_ravatar(void)
 {
-	
-
-	SDL_Rect r0 = {.x = g_ravatar.box.x, .y =  g_ravatar.box.y, 
-				   .w = g_ravatar.box.w, .h = g_ravatar.box.h};
-	dw_draw_filled_rectangle(r0, g_ravatar.color, g_ravatar.color);
-
 	SDL_Rect ibox = rg_get_input_value_box_bounds();
 	SDL_Rect rb = rg_get_register_box();
 	int reg_ofs =  rg_get_panel_value_offset();
@@ -607,22 +646,17 @@ void draw_ravatar(void)
 	int rh = rb.h - 2*reg_ofs;
 	
 	SDL_Rect r1 = {.x = rx, .y = ry, .w = rw, .h = rh};
-	dw_draw_filled_rectangle(r1, C_YELLOW, C_YELLOW);
+	dw_draw_filled_rectangle(r1, REGISTER_RAIL_COLOR, REGISTER_RAIL_COLOR);
 	
-	int xc = g_ravatar.box.x + g_ravatar.box.w/2; 
-	int yc = g_ravatar.box.y + g_ravatar.box.h/2 - rail_w/2;
-	int hf = rail_w;
-	int xf;
-	int wf;
-	if (xc < rx){
-	 	xf = xc;
-		wf = rx - xf + rail_w;
-	} else {
-		xf = rx;
-		wf = xc - xf + rail_w;
-	}
-	SDL_Rect r2 = {.x = xf, .y = yc, .w = wf, .h = hf};
-	dw_draw_filled_rectangle(r2, C_YELLOW, C_YELLOW);
+	const SDL_Rect body = get_gripper_body(g_ravatar.box);
+	const int joint_x = body.x + (body.w - rail_w) / 2;
+	const SDL_Rect r2 = {
+		.x = SDL_min(rx, joint_x),
+		.y = body.y + (body.h - rail_w) / 2,
+		.w = SDL_abs(rx - joint_x) + rail_w,
+		.h = rail_w
+	};
+	dw_draw_filled_rectangle(r2, REGISTER_RAIL_COLOR, REGISTER_RAIL_COLOR);
 
 	int rail_end_w = STAGE_RAIL_END_WIDTH;
 
@@ -631,12 +665,14 @@ void draw_ravatar(void)
 
 	SDL_Rect r3 = {.x = rail_end_x, .y = rail_end_y, .w = rail_end_w, 
 				   .h = rail_end_w};
-	dw_draw_filled_rectangle(r3, C_YELLOW, C_YELLOW);
+	dw_draw_filled_rectangle(r3, REGISTER_RAIL_COLOR, REGISTER_RAIL_COLOR);
 
 	rail_end_y = ry + rh - (rail_end_w - rail_w) + rail_w/2;
 	SDL_Rect r4 = {.x = rail_end_x, .y = rail_end_y, .w = rail_end_w, 
 				   .h = rail_end_w};
-	dw_draw_filled_rectangle(r4, C_YELLOW, C_YELLOW);
+	dw_draw_filled_rectangle(r4, REGISTER_RAIL_COLOR, REGISTER_RAIL_COLOR);
+
+	draw_avatar_gripper(&g_ravatar, body);
 
 	if (g_ravatar.mainval.visible_box == true){
 		vb_draw(&g_ravatar.mainval, g_ravatar.color);
@@ -787,7 +823,8 @@ static bool move_avatar_to_operand(avatar_t *avatar, int op_id)
 	SDL_Rect vb = vb_get_size();
 	int vbox_offset = vb_get_vertical_offset();
 	if (op_id > REG_MIN && op_id < REG_MAX){
-		y = get_operand_y_dest(op_id);
+		y = get_avatar_route_y_for_carried_value(
+			avatar, get_operand_y_dest(op_id));
 	} else if (op_id > FLAG_MIN && op_id < FLAG_MAX){
 		y = get_operand_y_dest(op_id);
 	} else if (op_id > IMM_MIN && op_id < IMM_MAX){
@@ -838,16 +875,13 @@ static bool move_avatar_to_operand(avatar_t *avatar, int op_id)
 		mov = true;
 	}
 	
-	int avatar_final_y = avatar->box.y - avtr.h;
-	if (avatar_final_y < y){
-		int delta = ax_get_movement_delta(avatar->mainval.box.y, y, mdelta);
-		avatar->box.y += delta;
-		avatar->mainval.box.y += delta;
-		mov = true;
-	} else if (avatar_final_y > y){
-		int delta = ax_get_movement_delta(avatar->mainval.box.y, y, mdelta);
-		avatar->box.y -= delta;
-		avatar->mainval.box.y -= delta;
+	/* Operand route coordinates retain their original avatar-height offset. */
+	const int route_y = avatar->box.y - avtr.h;
+	if (route_y != y){
+		const int delta = ax_get_movement_delta(route_y, y, mdelta);
+		const int step = route_y < y ? delta : -delta;
+		avatar->box.y += step;
+		avatar->mainval.box.y += step;
 		mov = true;
 	}
 
@@ -1132,9 +1166,10 @@ static bool deliver_operand(avatar_t *avatar, int op_id)
  */
 static bool retrieve_operand(avatar_t *avatar)
 {
-	SDL_Rect avtr = get_avatar_size();
-	int x = avatar->box.x;
-	int y = avatar->box.y - avtr.h;	
+	const SDL_Rect target = get_gripper_carry_box(
+		get_gripper_body(avatar->box), avatar->secval.box);
+	const int x = target.x;
+	const int y = target.y;
 
 	bool mov = false;
 
