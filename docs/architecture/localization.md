@@ -130,6 +130,10 @@ body, or hint refresh retains the last coherent presentation. The text owner
 supplies header and hint creation and drawing helpers; header keys follow the
 standard English fallback rule, while missing required body/hint translations
 or any required texture failure aborts the step refresh.
+The styled body layout's overflow flag is also part of candidate validity:
+overflow releases the entire candidate set and preserves the prior presentation
+and successful revision, while the failed revision is suppressed until a later
+localization revision.
 Legacy steps retain their English body and use the shared localized header and
 dismissal hint. Their shared header and hint textures refresh atomically, so a
 failed shared refresh retains the previous pair. If a tutorial is parsed before
@@ -137,14 +141,24 @@ localization is initialized, its multilingual steps have no localized header
 or hint; rendering reports unavailable hints until localization initialization
 allows the body, header, and hint to be built together.
 
+Tutorial boxes request semantic text regions through
+`tx_text_box_options_t.regions`. `text_tx` subdivides the chrome-aware content
+rectangle from `dw_get_iface_content_box()` into a padded body and, for
+mouse-dismissed steps, a footer below it; `draw_dw` still owns all interface
+chrome. Body text wraps, centers as one block, and clips inside the body;
+dismissal hints center inside the footer and are not drawn unless they fit.
+The padding, gap, footer height, and footer inset are shared `text_tx`
+constants, not per-level or per-language offsets. Other dialogs keep the
+zero-value content region and historical bottom-message placement.
+
 `make test-tutorial-text` validates each existing tutorial in the implemented
 level range; a missing `tutorial.cfg` is allowed. Each loaded step must have a
 nonempty, terminated name unique within its level; supported box, header,
 dismissal, highlight, and arrow values; and nonempty English and Spanish text
 in valid UTF-8. The test compares protected-token counts between languages and
 checks that any `@syntax`, `@directive`, and `@warning` lines occur in the same
-order. It also checks production-font glyphs and body, header, and dismissal
-hint layout. It checks structured tutorial references to instructions,
+order. It also checks production-font glyphs, header layout, and that body text
+fits its body region and any dismissal hint fits its footer. It checks structured tutorial references to instructions,
 register operands, immediate visibility, and STEP/FAST controls against the
 matching `level.cfg`. Separate hover and challenge layout tests check fit and
 rendered text against the currently loaded translation.
@@ -282,7 +296,11 @@ header textures. Shared headers map stable IDs to typed keys for system
 message, system notice, system warning, instruction, and instruction feedback;
 the feedback header reuses `dialog.instruction_feedback.heading`, also used by
 the separately owned Instruction Feedback UI. `TX_MSG_CLICKANY` resolves the
-typed `message.click_anywhere` key. The shared dismissal hint and all shared
+typed `message.click_anywhere` key; the Instruction Feedback modal and legacy
+tutorial steps use it. Multilingual tutorial steps instead create their own
+hint from the tutorial-only `message.click_to_continue` key through
+`tx_create_tutorial_dismiss_hint_for_language()`, so tutorial wording can
+change without altering other dialogs. The shared dismissal hint and all shared
 headers are cached against one committed localization revision and staged as
 one replacement set. A changed revision replaces the set only after every
 required texture is created; failure retains all prior textures and does not

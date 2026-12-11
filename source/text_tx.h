@@ -22,10 +22,22 @@ enum text_box_positions {
 	TX_BOX_MAX
 };
 
+/* Semantic regions inside the chrome-aware content rectangle. The zero value
+ * keeps the shared content rectangle for body text and the historical
+ * bottom-message placement used by non-tutorial dialogs. */
+typedef enum tx_text_box_regions_t {
+	TX_TEXT_REGIONS_CONTENT = 0,
+	/* Padded tutorial body without a dismissal footer. */
+	TX_TEXT_REGIONS_TUTORIAL_BODY,
+	/* Padded tutorial body above a dedicated dismissal-hint footer. */
+	TX_TEXT_REGIONS_TUTORIAL_BODY_FOOTER
+} tx_text_box_regions_t;
+
 typedef struct tx_text_box_options_t {
 	enum text_box_positions position;
 	bool large_box;
 	bool large_text;
+	tx_text_box_regions_t regions;
 } tx_text_box_options_t;
 
 typedef struct tx_text_layout_info_t {
@@ -80,6 +92,13 @@ bool tx_get_text_box_rects(const tx_text_box_options_t *options,
 						   SDL_Rect *box, SDL_Rect *content,
 						   int *text_height);
 
+#ifdef TX_STYLED_TEXT_TESTING
+/* Resolves the body and, when requested by options->regions, footer regions
+ * used by styled box messages and dismissal hints. footer may be NULL. */
+bool tx_get_text_box_regions_for_testing(
+	const tx_text_box_options_t *options, SDL_Rect *body, SDL_Rect *footer);
+#endif
+
 /* Initializes shared messages and localized headers for the active language. */
 void tx_init_global_msgs(void);
 /* Stages and commits the localized dismissal hint and all shared headers as one
@@ -88,8 +107,9 @@ void tx_init_global_msgs(void);
 bool tx_refresh_global_msgs(bool retry_failed_revision);
 /* Frees shared dismissal-message and header textures; safe to call repeatedly. */
 void tx_destroy_global_msgs(void);
-/* Creates an owned dismissal hint only when the requested translation exists. */
-texture_array_t *tx_create_click_any_message_for_language(
+/* Creates an owned tutorial dismissal hint (message.click_to_continue) only
+ * when the requested translation exists. */
+texture_array_t *tx_create_tutorial_dismiss_hint_for_language(
 	l10n_language_t language);
 /* Creates an owned localized header. Missing translations use the standard
  * English fallback. TX_NONE, invalid IDs, unavailable translations, and
@@ -107,9 +127,15 @@ void tx_draw_bottom_msg_texture(
 	const tx_text_box_options_t *options, texture_array_t *message);
 void tx_text_box(int pos, int msg_id, int header);
 void tx_bottom_msg(const tx_text_box_options_t *options, int msg_id);
-/* Returns bounds occupied by the shared bottom-message glyphs. */
+/* Returns bounds occupied by the shared bottom-message glyphs. Tutorial
+ * regions place them in the footer and fail unless they fit inside it. */
 bool tx_get_bottom_msg_bounds(
 	const tx_text_box_options_t *options, int msg_id, SDL_Rect *bounds);
+/* Same contract as tx_get_bottom_msg_bounds() for a borrowed message texture,
+ * such as a tutorial step's own dismissal hint. */
+bool tx_get_bottom_msg_texture_bounds(const tx_text_box_options_t *options,
+                                      const texture_array_t *message,
+                                      SDL_Rect *bounds);
 void tx_free_level_text_textures(void);
 void tx_set_and_allocate_msgs_array(int size);
 /* Historical monochrome APIs retained for source compatibility. */

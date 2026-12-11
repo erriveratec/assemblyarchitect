@@ -17,8 +17,15 @@ typedef tx_styled_text_t *(*tr_text_factory_t)(
 	const tx_text_box_options_t *options, const char *text,
 	tx_text_layout_info_t *layout);
 typedef texture_array_t *(*tr_hint_factory_t)(l10n_language_t language);
+typedef struct tr_presentation_free_counts_t {
+	unsigned int messages;
+	unsigned int headers;
+	unsigned int hints;
+} tr_presentation_free_counts_t;
 void tr_set_text_factories_for_testing(
 	tr_text_factory_t text_factory, tr_hint_factory_t hint_factory);
+void tr_reset_presentation_free_counts_for_testing(void);
+tr_presentation_free_counts_t tr_get_presentation_free_counts_for_testing(void);
 #endif
 
 #endif

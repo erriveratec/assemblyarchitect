@@ -39,6 +39,29 @@ static const Uint32 BORDER_OFS = 10;
 static const int MESSAGE_BOX_WIDTH = 270;
 static const int MESSAGE_BOX_HEIGHT = 270;
 
+/* Tutorial reading regions, in logical pixels, measured from the chrome-aware
+ * interface content rectangle. */
+static const int TX_TUTORIAL_BODY_PADDING_X = 24;
+static const int TX_TUTORIAL_BODY_PADDING_Y = 8;
+static const int TX_TUTORIAL_BODY_FOOTER_GAP = 8;
+static const int TX_TUTORIAL_FOOTER_H = 34;
+static const int TX_TUTORIAL_FOOTER_BOTTOM_INSET = 8;
+
+typedef struct tx_text_box_layout_t {
+	SDL_Rect box;
+	/* Chrome-aware interface content from dw_get_iface_content_box(). */
+	SDL_Rect content;
+	/* Styled body text is wrapped, centered, and clipped inside this region. */
+	SDL_Rect body;
+	/* Dismissal hints are centered here; valid only when has_footer. */
+	SDL_Rect footer;
+	bool has_footer;
+	int text_height;
+} tx_text_box_layout_t;
+
+static bool tx_resolve_text_box_layout(const tx_text_box_options_t *options,
+                                       tx_text_box_layout_t *layout);
+
 static texture_t *g_header_textures[TX_INS_FEEDBACK + 1];
 
 int               g_lvl_msgs_size;
@@ -76,12 +99,12 @@ static SDL_Rect get_text_box_center_right(void);
 static SDL_Rect get_error_box_bounds(void);
 static SDL_Rect get_stagebutton_box_bounds(void);
 
-static texture_array_t *tx_create_click_any_message_from_result(
+static texture_array_t *tx_create_dismiss_hint_from_result(
 	l10n_result_t message)
 {
 	if ((message.status != L10N_OK && message.status != L10N_FALLBACK) ||
 	    message.text == NULL || message.text[0] == '\0') {
-		fprintf(stderr, "tx_create_click_any_message: localized hint unavailable\n");
+		fprintf(stderr, "tx_create_dismiss_hint: localized hint unavailable\n");
 		return NULL;
 	}
 	int width = dw_get_iface_content_box(tx_get_text_box_wh()).w;
@@ -89,21 +112,21 @@ static texture_array_t *tx_create_click_any_message_from_result(
 		width, get_h_bottom_msg(), C_WHITE, message.text);
 }
 
-texture_array_t *tx_create_click_any_message_for_language(
+texture_array_t *tx_create_tutorial_dismiss_hint_for_language(
 	l10n_language_t language)
 {
 	l10n_result_t message = l10n_lookup_key_for_language(
-		language, L10N_KEY_MESSAGE_CLICK_ANYWHERE);
+		language, L10N_KEY_MESSAGE_CLICK_TO_CONTINUE);
 	if (message.status != L10N_OK) {
-		fprintf(stderr, "tx_create_click_any_message: direct localized hint unavailable\n");
+		fprintf(stderr, "tx_create_tutorial_dismiss_hint: direct localized hint unavailable\n");
 		return NULL;
 	}
-	return tx_create_click_any_message_from_result(message);
+	return tx_create_dismiss_hint_from_result(message);
 }
 
 static texture_array_t *tx_create_click_any_message(void)
 {
-	return tx_create_click_any_message_from_result(
+	return tx_create_dismiss_hint_from_result(
 		l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE));
 }
 
@@ -826,6 +849,51 @@ void tx_bottom_msg(const tx_text_box_options_t *options, int msg_id)
 	tx_draw_bottom_msg_texture(options, g_gbl_msgs[msg_id]);
 }
 
+static bool tx_rect_contains(SDL_Rect outer, SDL_Rect inner)
+{
+	return inner.x >= outer.x && inner.y >= outer.y &&
+	       (int64_t)inner.x + inner.w <= (int64_t)outer.x + outer.w &&
+	       (int64_t)inner.y + inner.h <= (int64_t)outer.y + outer.h;
+}
+
+/* Resolves the area in which dw_draw_wrapped_texture_by_h() centers a bottom
+ * message. Tutorial regions use the footer; other boxes keep their historical
+ * placement. */
+static bool tx_get_bottom_msg_area(const tx_text_box_options_t *options,
+                                   SDL_Rect *area, int *text_height)
+{
+	int resolved_height = get_h_bottom_msg();
+	SDL_Rect resolved;
+	if (options->regions != TX_TEXT_REGIONS_CONTENT) {
+		tx_text_box_layout_t layout;
+		if (!tx_resolve_text_box_layout(options, &layout) ||
+		    !layout.has_footer) {
+			return false;
+		}
+		resolved = layout.footer;
+	} else if (options->position == TX_ERROR_BOX) {
+		resolved = get_error_box_bounds();
+		resolved.y += resolved.h * 4 / 6;
+		resolved.h /= 6;
+	} else {
+		if (!tx_get_text_box_rects(options, &resolved, NULL, NULL)) {
+			return false;
+		}
+		if (options->position == TX_STAGEBUTTON_BOX) {
+			resolved_height = ty_message_height();
+		}
+		resolved.y += resolved.h / 2 - 2 * resolved_height;
+	}
+	*area = resolved;
+	*text_height = resolved_height;
+	return true;
+}
+
+/* Mirrors dw_draw_wrapped_texture_by_h() placement for the drawn glyph rows. */
+static bool tx_get_wrapped_texture_bounds(SDL_Rect area, int text_height,
+                                          const texture_array_t *array,
+                                          SDL_Rect *bounds);
+
 void tx_draw_bottom_msg_texture(const tx_text_box_options_t *options,
                                 texture_array_t *message)
 {
@@ -833,25 +901,26 @@ void tx_draw_bottom_msg_texture(const tx_text_box_options_t *options,
 		fprintf(stderr, "tx_draw_bottom_msg_texture: missing options or message\n");
 		return;
 	}
-	SDL_Rect         b;
-	SDL_Rect         content;
-	int              layout_text_height;
-	int              text_h = get_h_bottom_msg();
-	if (options->position == TX_ERROR_BOX) {
-		b      = get_error_box_bounds();
-		b.y    = get_error_box_bounds().y + get_error_box_bounds().h * 4 / 6;
-		b.h    = get_error_box_bounds().h / 6;
-	} else {
-		if (!tx_get_text_box_rects(options, &b, &content,
-	                           &layout_text_height)) {
+	SDL_Rect area;
+	int      text_h = 0;
+	if (!tx_get_bottom_msg_area(options, &area, &text_h)) {
+		fprintf(stderr, "tx_draw_bottom_msg_texture: no valid message region\n");
+		return;
+	}
+	if (options->regions != TX_TEXT_REGIONS_CONTENT) {
+		SDL_Rect bounds;
+		if (!tx_get_wrapped_texture_bounds(area, text_h, message, &bounds)) {
+			fprintf(stderr, "tx_draw_bottom_msg_texture: dismissal hint "
+			        "has no drawable rows\n");
 			return;
 		}
-		if (options->position == TX_STAGEBUTTON_BOX) {
-			text_h = ty_message_height();
+		if (!tx_rect_contains(area, bounds)) {
+			fprintf(stderr, "tx_draw_bottom_msg_texture: dismissal hint "
+			        "does not fit its footer\n");
+			return;
 		}
-		b.y += b.h / 2 - 2 * text_h;
 	}
-	dw_draw_wrapped_texture_by_h(b, text_h, message);
+	dw_draw_wrapped_texture_by_h(area, text_h, message);
 }
 
 bool tx_get_bottom_msg_bounds(
@@ -864,27 +933,35 @@ bool tx_get_bottom_msg_bounds(
 	if (msg_id == TX_MSG_CLICKANY) {
 		(void)tx_refresh_global_msgs(false);
 	}
-	if (g_gbl_msgs[msg_id] == NULL) return false;
-	texture_array_t *array = g_gbl_msgs[msg_id];
+	return tx_get_bottom_msg_texture_bounds(options, g_gbl_msgs[msg_id], bounds);
+}
+
+bool tx_get_bottom_msg_texture_bounds(const tx_text_box_options_t *options,
+                                      const texture_array_t *message,
+                                      SDL_Rect *bounds)
+{
+	if (options == NULL || message == NULL || bounds == NULL) return false;
 	SDL_Rect area;
-	SDL_Rect content;
-	int layout_text_height = 0;
-	int text_height = get_h_bottom_msg();
-	if (options->position == TX_ERROR_BOX) {
-		area = get_error_box_bounds();
-		area.y += area.h * 4 / 6;
-		area.h /= 6;
-	} else {
-		if (!tx_get_text_box_rects(options, &area, &content,
-		                           &layout_text_height)) {
-			return false;
-		}
-		if (options->position == TX_STAGEBUTTON_BOX) {
-			text_height = ty_message_height();
-		}
-		area.y += area.h / 2 - 2 * text_height;
+	int text_height = 0;
+	SDL_Rect result;
+	if (!tx_get_bottom_msg_area(options, &area, &text_height) ||
+	    !tx_get_wrapped_texture_bounds(area, text_height, message, &result)) {
+		return false;
 	}
-	if (array->size <= 0 || text_height <= 0 || area.w <= 0 || area.h <= 0) {
+	if (options->regions != TX_TEXT_REGIONS_CONTENT &&
+	    !tx_rect_contains(area, result)) {
+		return false;
+	}
+	*bounds = result;
+	return true;
+}
+
+static bool tx_get_wrapped_texture_bounds(SDL_Rect area, int text_height,
+                                          const texture_array_t *array,
+                                          SDL_Rect *bounds)
+{
+	if (array == NULL || array->size <= 0 || text_height <= 0 ||
+	    array->size > INT_MAX / text_height || area.w <= 0 || area.h <= 0) {
 		return false;
 	}
 	int y = area.y + (area.h - array->size * text_height) / 2;
@@ -1049,6 +1126,105 @@ bool tx_get_text_box_rects(
 	}
 	return true;
 }
+
+static bool tx_rect_is_positive(SDL_Rect rect)
+{
+	return rect.w > 0 && rect.h > 0;
+}
+
+/* Function: tx_resolve_text_box_layout
+ * -----------------------------------------------------------------------------
+ * Resolves the semantic regions of a text box. Interface chrome remains owned
+ * by draw_dw through tx_get_text_box_rects(); this function only subdivides
+ * the resulting content rectangle. Tutorial regions inset the body by the
+ * reading padding and, when requested, reserve a footer below it separated by
+ * a gap. Every region is positive, inside content, and body and footer never
+ * overlap; otherwise the layout is rejected and *layout is unchanged.
+ */
+static bool tx_resolve_text_box_layout(const tx_text_box_options_t *options,
+                                       tx_text_box_layout_t *layout)
+{
+	if (options == NULL || layout == NULL) {
+		return false;
+	}
+	tx_text_box_layout_t resolved = {0};
+	if (!tx_get_text_box_rects(options, &resolved.box, &resolved.content,
+	                           &resolved.text_height)) {
+		return false;
+	}
+	SDL_Rect content = resolved.content;
+	switch (options->regions) {
+	case TX_TEXT_REGIONS_CONTENT:
+		resolved.body = content;
+		*layout = resolved;
+		return true;
+	case TX_TEXT_REGIONS_TUTORIAL_BODY:
+	case TX_TEXT_REGIONS_TUTORIAL_BODY_FOOTER:
+		break;
+	default:
+		return false;
+	}
+
+	int64_t content_bottom = (int64_t)content.y + content.h;
+	int64_t body_x = (int64_t)content.x + TX_TUTORIAL_BODY_PADDING_X;
+	int64_t body_w = (int64_t)content.w - 2 * (int64_t)TX_TUTORIAL_BODY_PADDING_X;
+	int64_t body_y = (int64_t)content.y + TX_TUTORIAL_BODY_PADDING_Y;
+	int64_t body_bottom = content_bottom - TX_TUTORIAL_BODY_PADDING_Y;
+	if (options->regions == TX_TEXT_REGIONS_TUTORIAL_BODY_FOOTER) {
+		int64_t footer_y = content_bottom - TX_TUTORIAL_FOOTER_BOTTOM_INSET -
+		                   TX_TUTORIAL_FOOTER_H;
+		if (footer_y < body_y || footer_y > INT_MAX) {
+			return false;
+		}
+		resolved.footer = (SDL_Rect){
+			.x = (int)body_x,
+			.y = (int)footer_y,
+			.w = (int)body_w,
+			.h = TX_TUTORIAL_FOOTER_H
+		};
+		resolved.has_footer = true;
+		body_bottom = footer_y - TX_TUTORIAL_BODY_FOOTER_GAP;
+	}
+	int64_t body_h = body_bottom - body_y;
+	if (body_w <= 0 || body_h <= 0 || body_x > INT_MAX || body_y > INT_MAX) {
+		return false;
+	}
+	resolved.body = (SDL_Rect){
+		.x = (int)body_x,
+		.y = (int)body_y,
+		.w = (int)body_w,
+		.h = (int)body_h
+	};
+	if (!tx_rect_is_positive(resolved.body) ||
+	    !tx_rect_contains(content, resolved.body)) {
+		return false;
+	}
+	if (resolved.has_footer &&
+	    (!tx_rect_is_positive(resolved.footer) ||
+	     !tx_rect_contains(content, resolved.footer) ||
+	     SDL_HasIntersection(&resolved.body, &resolved.footer))) {
+		return false;
+	}
+	*layout = resolved;
+	return true;
+}
+
+#ifdef TX_STYLED_TEXT_TESTING
+bool tx_get_text_box_regions_for_testing(
+	const tx_text_box_options_t *options, SDL_Rect *body, SDL_Rect *footer)
+{
+	tx_text_box_layout_t layout;
+	if (body == NULL || !tx_resolve_text_box_layout(options, &layout) ||
+	    (footer != NULL && !layout.has_footer)) {
+		return false;
+	}
+	*body = layout.body;
+	if (footer != NULL) {
+		*footer = layout.footer;
+	}
+	return true;
+}
+#endif
 
 texture_t *tx_get_header_texture(int header)
 {
@@ -1786,9 +1962,8 @@ tx_styled_text_t *tx_create_styled_text_box_message(
 		}
 		return NULL;
 	}
-	SDL_Rect content;
-	int text_height = 0;
-	if (!tx_get_text_box_rects(options, NULL, &content, &text_height)) {
+	tx_text_box_layout_t box_layout;
+	if (!tx_resolve_text_box_layout(options, &box_layout)) {
 		if (layout_info != NULL) {
 			*layout_info = (tx_text_layout_info_t){0};
 		}
@@ -1799,8 +1974,8 @@ tx_styled_text_t *tx_create_styled_text_box_message(
 		.parse_authoring_prefixes = true,
 		.body_color = C_WHITE
 	};
-	return tx_create_styled_text(content, text_height, message,
-	                             &styled_options, layout_info);
+	return tx_create_styled_text(box_layout.body, box_layout.text_height,
+	                             message, &styled_options, layout_info);
 }
 
 tx_styled_text_t *tx_create_styled_text_for_width(
@@ -2065,14 +2240,12 @@ void tx_draw_styled_text_box_message_with_header(
 	if (message == NULL || message->rows == NULL || message->row_count <= 0) {
 		return;
 	}
-	SDL_Rect box;
-	SDL_Rect content;
-	int text_height = 0;
-	if (!tx_get_text_box_rects(options, &box, &content, &text_height)) {
+	tx_text_box_layout_t layout;
+	if (!tx_resolve_text_box_layout(options, &layout)) {
 		return;
 	}
-	dw_draw_iface_box(box, header);
-	tx_draw_styled_text(content, text_height, message, 0);
+	dw_draw_iface_box(layout.box, header);
+	tx_draw_styled_text(layout.body, layout.text_height, message, 0);
 }
 
 /* Function: tx_text_box

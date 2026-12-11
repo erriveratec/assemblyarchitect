@@ -60,8 +60,19 @@ _Static_assert(TR_LANGUAGE_COUNT ==
 static tr_text_factory_t g_test_text_factory;
 static tr_hint_factory_t g_test_hint_factory;
 static unsigned int g_test_parse_count;
+static tr_presentation_free_counts_t g_test_presentation_free_counts;
 
 unsigned int tr_get_parse_count_for_testing(void) { return g_test_parse_count; }
+
+void tr_reset_presentation_free_counts_for_testing(void)
+{
+	g_test_presentation_free_counts = (tr_presentation_free_counts_t){0};
+}
+
+tr_presentation_free_counts_t tr_get_presentation_free_counts_for_testing(void)
+{
+	return g_test_presentation_free_counts;
+}
 
 void tr_set_text_factories_for_testing(
 	tr_text_factory_t text_factory, tr_hint_factory_t hint_factory)
@@ -72,13 +83,27 @@ void tr_set_text_factories_for_testing(
 
 #endif
 
+static void tr_free_presentation_assets(tx_styled_text_t *message,
+                                       texture_t *header,
+                                       texture_array_t *hint)
+{
+#ifdef TR_TUTORIAL_TESTING
+	if (message != NULL) g_test_presentation_free_counts.messages++;
+	if (header != NULL) g_test_presentation_free_counts.headers++;
+	if (hint != NULL) g_test_presentation_free_counts.hints++;
+#endif
+	tx_free_styled_text(message);
+	dw_free_texture(header);
+	dw_free_texture_array(hint);
+}
+
 static void tr_destroy_steps(tutorial_step_t *steps, int count)
 {
 	if (steps == NULL || count < 0 || count > TUTORIAL_MAX_STEPS) return;
 	for (int index = 0; index < count; index++) {
-		tx_free_styled_text(steps[index].text_message);
-		dw_free_texture(steps[index].text_header);
-		dw_free_texture_array(steps[index].text_dismiss_hint);
+		tr_free_presentation_assets(steps[index].text_message,
+		                            steps[index].text_header,
+		                            steps[index].text_dismiss_hint);
 		free(steps[index].localized_text[0]);
 		free(steps[index].localized_text[1]);
 	}
@@ -876,6 +901,10 @@ static tx_text_box_options_t get_text_box_options(const tutorial_step_t *step)
 	    .position = TX_CENTER_UP_BOX,
 	    .large_box = step->large_box,
 	    .large_text = step->large_text,
+	    .regions = (step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
+	                step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE)
+	                   ? TX_TEXT_REGIONS_TUTORIAL_BODY_FOOTER
+	                   : TX_TEXT_REGIONS_TUTORIAL_BODY,
 	};
 
 	switch (step->box) {
@@ -964,7 +993,7 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 		} else
 #endif
 		{
-			hint = tx_create_click_any_message_for_language(language);
+			hint = tx_create_tutorial_dismiss_hint_for_language(language);
 		}
 	}
 	texture_t *header = NULL;
@@ -978,24 +1007,24 @@ static bool tr_create_step_text_message(tutorial_step_t *step,
 	if (replacement == NULL ||
 	    (needs_hint && revision != 0 && hint == NULL) ||
 	    (needs_header && header == NULL)) {
-		tx_free_styled_text(replacement);
-		dw_free_texture(header);
-		dw_free_texture_array(hint);
+		tr_free_presentation_assets(replacement, header, hint);
 		fprintf(stderr, "tutorial step '%s': presentation asset creation failed\n",
 		        step->name);
 		return false;
 	}
 	if (layout.overflowed) {
 		fprintf(stderr,
-		        "tutorial step '%s' text overflows: requires %d rows, "
+		        "tutorial step '%s' (%s) text overflows: requires %d rows, "
 		        "box supports %d, %d row%s clipped\n",
-		        step->name, layout.required_rows, layout.visible_rows,
+		        step->name, l10n_language_code(language),
+		        layout.required_rows, layout.visible_rows,
 		        layout.overflow_rows,
 		        layout.overflow_rows == 1 ? "" : "s");
+		tr_free_presentation_assets(replacement, header, hint);
+		return false;
 	}
-	tx_free_styled_text(step->text_message);
-	dw_free_texture(step->text_header);
-	dw_free_texture_array(step->text_dismiss_hint);
+	tr_free_presentation_assets(step->text_message, step->text_header,
+	                            step->text_dismiss_hint);
 	step->text_message = replacement;
 	step->text_header = header;
 	step->text_dismiss_hint = hint;

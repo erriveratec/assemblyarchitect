@@ -30,6 +30,7 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_MENU_SETTINGS_TUTORIALS_OFF] = "menu.settings.tutorials_off",
 	[L10N_KEY_MESSAGE_READY] = "message.ready",
 	[L10N_KEY_MESSAGE_CLICK_ANYWHERE] = "message.click_anywhere",
+	[L10N_KEY_MESSAGE_CLICK_TO_CONTINUE] = "message.click_to_continue",
 	[L10N_KEY_DIALOG_SYSTEM_MESSAGE_HEADING] =
 		"dialog.system_message.heading",
 	[L10N_KEY_DIALOG_SYSTEM_NOTICE_HEADING] =

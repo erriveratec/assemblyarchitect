@@ -1638,11 +1638,21 @@ static void test_review_pointer_capture(trv_controller_t *controller)
 	assert(trv_open(controller));
 }
 
+static tx_styled_text_t *review_fixture_body_factory(
+	const tx_text_box_options_t *options, const char *text,
+	tx_text_layout_info_t *layout)
+{
+	(void)text;
+	return tx_create_styled_text_box_message(
+		options, "Review pagination fixture", layout);
+}
+
 static void test_tutorial_review_controller(void)
 {
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
 	       L10N_OK);
 	tr_set_tutorials_enabled(true);
+	tr_set_text_factories_for_testing(review_fixture_body_factory, NULL);
 	char fixture[8192];
 	size_t used = 0;
 	int written = snprintf(
@@ -1679,6 +1689,7 @@ static void test_tutorial_review_controller(void)
 		"text.es_begin\nSegundo concepto\ntext.es_end\n");
 	assert(written > 0 && (size_t)written < sizeof(fixture) - used);
 	assert(load_tutorial_fixture_text(fixture, "review-controller-fixture"));
+	tr_set_text_factories_for_testing(NULL, NULL);
 	assert(tr_get_reviewable_step_count() == 2);
 	const tutorial_step_t *first_step = tr_get_step(0);
 	assert(first_step != NULL && first_step->active);
@@ -2160,11 +2171,20 @@ static bool validate_tutorial_step_layout(const char *path, int level_id,
                                           FILE *diagnostic)
 {
 	tx_text_box_options_t options = tr_get_text_box_options_for_testing(step);
+	bool has_hint = step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
+	                step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE;
 	SDL_Rect box;
 	SDL_Rect content;
+	SDL_Rect body;
+	SDL_Rect footer = {0};
 	int text_height = 0;
 	if (!tx_get_text_box_rects(&options, &box, &content, &text_height) ||
-	    text_height <= 0) {
+	    text_height <= 0 ||
+	    !tx_get_text_box_regions_for_testing(
+	        &options, &body, has_hint ? &footer : NULL) ||
+	    body.x < content.x || body.y < content.y ||
+	    body.x + body.w > content.x + content.w ||
+	    body.y + body.h > content.y + content.h) {
 		return test_tutorial_validation_failure(
 		    diagnostic, path, level_id, index, step, "text box geometry");
 	}
@@ -2201,22 +2221,30 @@ static bool validate_tutorial_step_layout(const char *path, int level_id,
 			    diagnostic, path, level_id, index, step, "text layout");
 		}
 		bool fits = !layout.overflowed &&
-		            message->row_count * text_height <= content.h;
+		            message->row_count * text_height <= body.h;
 		for (int row = 0; row < message->row_count; row++) {
-			fits &= message->rows[row].rendered_width <= content.w;
+			fits &= message->rows[row].rendered_width <= body.w;
 		}
-		if (step->dismiss == TUTORIAL_DISMISS_MOUSE_PRESS ||
-		    step->dismiss == TUTORIAL_DISMISS_MOUSE_RELEASE) {
+		if (has_hint) {
 			SDL_Rect hint;
-			if (!tx_get_bottom_msg_bounds(&options, TX_MSG_CLICKANY, &hint)) {
+			texture_array_t *step_hint = step->text_representation ==
+			        TUTORIAL_TEXT_MULTILINGUAL ?
+			    tx_create_tutorial_dismiss_hint_for_language(language) :
+			    NULL;
+			bool hint_bounds_ok = step_hint != NULL ?
+			    tx_get_bottom_msg_texture_bounds(&options, step_hint, &hint) :
+			    tx_get_bottom_msg_bounds(&options, TX_MSG_CLICKANY, &hint);
+			dw_free_texture_array(step_hint);
+			if (!hint_bounds_ok) {
 				fits = false;
 			} else {
-				double body_bottom = content.y +
-				    (content.h + message->row_count * text_height) / 2.0;
-				fits &= hint.x >= box.x && hint.y >= box.y &&
-				        hint.x + hint.w <= box.x + box.w &&
-				        hint.y + hint.h <= box.y + box.h &&
-				        body_bottom <= hint.y;
+				double body_bottom = body.y +
+				    (body.h + message->row_count * text_height) / 2.0;
+				fits &= hint.x >= footer.x && hint.y >= footer.y &&
+				        hint.x + hint.w <= footer.x + footer.w &&
+				        hint.y + hint.h <= footer.y + footer.h &&
+				        body_bottom <= body.y + body.h &&
+				        body.y + body.h <= footer.y;
 			}
 		}
 		if (!fits && diagnostic != NULL) {
@@ -2976,10 +3004,17 @@ static void test_tutorial_production_layout(void)
 	tx_init_global_msgs();
 	for (l10n_language_t language = L10N_ENGLISH;
 	     language <= L10N_SPANISH; language++) {
-		l10n_result_t hint = l10n_lookup_key_for_language(
-		    language, L10N_KEY_MESSAGE_CLICK_ANYWHERE);
-		assert(hint.status == L10N_OK && hint.text != NULL);
-		assert_production_font_glyphs(hint.text);
+		const l10n_key_t hint_keys[] = {
+			L10N_KEY_MESSAGE_CLICK_TO_CONTINUE,
+			L10N_KEY_MESSAGE_CLICK_ANYWHERE
+		};
+		for (size_t key = 0; key < sizeof(hint_keys) / sizeof(hint_keys[0]);
+		     key++) {
+			l10n_result_t hint =
+			    l10n_lookup_key_for_language(language, hint_keys[key]);
+			assert(hint.status == L10N_OK && hint.text != NULL);
+			assert_production_font_glyphs(hint.text);
+		}
 	}
 	const char *root = getenv("TEST_TUTORIAL_LEVELS_ROOT");
 	if (root == NULL) root = "data/levels";
@@ -3034,6 +3069,8 @@ static int tutorial_hint_factory_calls;
 static int tutorial_hint_failure_call;
 static bool fail_tutorial_body;
 static bool fail_tutorial_hint;
+static bool overflow_tutorial_body;
+static tx_text_layout_info_t tutorial_body_layout;
 static unsigned int header_factory_calls;
 static char header_factory_texts[16][128];
 static const char *fail_header_factory_text;
@@ -3044,7 +3081,18 @@ static tx_styled_text_t *test_tutorial_body_factory(
 {
 	tutorial_body_factory_calls++;
 	if (fail_tutorial_body) return NULL;
-	return tx_create_styled_text_box_message(options, text, layout);
+	const char *candidate_text = text;
+	char oversized_text[4096] = "";
+	if (overflow_tutorial_body) {
+		for (int index = 0; index < 60; index++) {
+			strcat(oversized_text, "Overflow candidate tutorial content ");
+		}
+		candidate_text = oversized_text;
+	}
+	tx_styled_text_t *message =
+	    tx_create_styled_text_box_message(options, candidate_text, layout);
+	if (layout != NULL) tutorial_body_layout = *layout;
+	return message;
 }
 
 static texture_array_t *test_tutorial_hint_factory(l10n_language_t language)
@@ -3054,7 +3102,7 @@ static texture_array_t *test_tutorial_hint_factory(l10n_language_t language)
 	    tutorial_hint_factory_calls == tutorial_hint_failure_call) {
 		return NULL;
 	}
-	return tx_create_click_any_message_for_language(language);
+	return tx_create_tutorial_dismiss_hint_for_language(language);
 }
 
 static texture_t *test_header_texture_factory(const char *text, SDL_Color color)
@@ -3086,6 +3134,8 @@ static void reset_tutorial_factories(void)
 	tutorial_hint_failure_call = 0;
 	fail_tutorial_body = false;
 	fail_tutorial_hint = false;
+	overflow_tutorial_body = false;
+	tutorial_body_layout = (tx_text_layout_info_t){0};
 }
 
 static void test_localized_shared_headers(void)
@@ -3357,6 +3407,25 @@ static void render_tutorial_step_on_black(const char *name)
 	tr_render_step(name);
 }
 
+static void render_tutorial_step_with_diagnostic(
+	const char *name, char *diagnostic, size_t diagnostic_size)
+{
+	FILE *capture = tmpfile();
+	assert(capture != NULL);
+	fflush(stderr);
+	int saved_stderr = dup(STDERR_FILENO);
+	assert(saved_stderr >= 0);
+	assert(dup2(fileno(capture), STDERR_FILENO) >= 0);
+	render_tutorial_step_on_black(name);
+	fflush(stderr);
+	assert(dup2(saved_stderr, STDERR_FILENO) >= 0);
+	close(saved_stderr);
+	rewind(capture);
+	size_t bytes_read = fread(diagnostic, 1, diagnostic_size - 1, capture);
+	diagnostic[bytes_read] = '\0';
+	fclose(capture);
+}
+
 static unsigned char *capture_tutorial_area(SDL_Rect area)
 {
 	assert(area.w > 0 && area.h > 0 && area.x >= 0 && area.y >= 0);
@@ -3479,6 +3548,132 @@ static void test_transactional_tutorial_refresh(void)
 	tr_clear();
 	tr_clear();
 	reset_tutorial_factories();
+	tx_destroy_global_msgs();
+	l10n_shutdown();
+}
+
+static void test_transactional_tutorial_overflow_refresh(void)
+{
+	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
+	       L10N_OK);
+	tx_init_global_msgs();
+	ms_init_mouse();
+	assert(load_tutorial_fixture_file("tests/fixtures/tutorial_engine/overview.cfg"));
+	const tutorial_step_t *step = tr_get_named_step("fixture_overview");
+	assert(step != NULL && step->text_representation ==
+	       TUTORIAL_TEXT_MULTILINGUAL);
+	assert(step->text_message != NULL && step->text_header != NULL &&
+	       step->text_dismiss_hint != NULL);
+	reset_tutorial_factories();
+	tr_set_text_factories_for_testing(
+		test_tutorial_body_factory, test_tutorial_hint_factory);
+	tx_set_header_texture_factory_for_testing(test_header_texture_factory);
+	tr_reset_presentation_free_counts_for_testing();
+
+	tx_styled_text_t *installed_message = step->text_message;
+	texture_t *installed_header = step->text_header;
+	texture_array_t *installed_hint = step->text_dismiss_hint;
+	uint64_t installed_revision = step->text_revision;
+	l10n_language_t installed_language = step->text_language;
+	assert(installed_language == L10N_ENGLISH);
+	tx_text_box_options_t options = tr_get_text_box_options_for_testing(step);
+	SDL_Rect box;
+	assert(tx_get_text_box_rects(&options, &box, NULL, NULL));
+	render_tutorial_step_on_black(step->name);
+	unsigned char *installed_pixels = capture_tutorial_area(box);
+	size_t pixel_bytes = (size_t)box.w * (size_t)box.h * 4;
+
+	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
+	overflow_tutorial_body = true;
+	char diagnostic[512];
+	render_tutorial_step_with_diagnostic(
+		step->name, diagnostic, sizeof(diagnostic));
+	assert(tutorial_body_layout.overflowed);
+	assert(tutorial_body_layout.required_rows >
+	       tutorial_body_layout.visible_rows);
+	assert(tutorial_body_layout.overflow_rows > 0);
+	assert(strstr(diagnostic, "fixture_overview") != NULL);
+	assert(strstr(diagnostic, "(es)") != NULL);
+	char expected_detail[96];
+	snprintf(expected_detail, sizeof(expected_detail), "requires %d rows",
+	         tutorial_body_layout.required_rows);
+	assert(strstr(diagnostic, expected_detail) != NULL);
+	snprintf(expected_detail, sizeof(expected_detail), "box supports %d",
+	         tutorial_body_layout.visible_rows);
+	assert(strstr(diagnostic, expected_detail) != NULL);
+	snprintf(expected_detail, sizeof(expected_detail), "%d row%s clipped",
+	         tutorial_body_layout.overflow_rows,
+	         tutorial_body_layout.overflow_rows == 1 ? "" : "s");
+	assert(strstr(diagnostic, expected_detail) != NULL);
+
+	assert(step->text_message == installed_message);
+	assert(step->text_header == installed_header);
+	assert(step->text_dismiss_hint == installed_hint);
+	assert(step->text_revision == installed_revision);
+	assert(step->text_language == installed_language);
+	assert(step->text_failed_revision == l10n_revision());
+	unsigned char *failed_pixels = capture_tutorial_area(box);
+	assert(memcmp(installed_pixels, failed_pixels, pixel_bytes) == 0);
+	free(failed_pixels);
+	tr_presentation_free_counts_t frees =
+		tr_get_presentation_free_counts_for_testing();
+	assert(frees.messages == 1 && frees.headers == 1 && frees.hints == 1);
+
+	int body_calls = tutorial_body_factory_calls;
+	int hint_calls = tutorial_hint_factory_calls;
+	unsigned int header_calls = header_factory_calls;
+	render_tutorial_step_on_black(step->name);
+	assert(tutorial_body_factory_calls == body_calls);
+	assert(tutorial_hint_factory_calls == hint_calls);
+	assert(header_factory_calls == header_calls);
+	frees = tr_get_presentation_free_counts_for_testing();
+	assert(frees.messages == 1 && frees.headers == 1 && frees.hints == 1);
+	assert(step->text_message == installed_message);
+	assert(step->text_header == installed_header);
+	assert(step->text_dismiss_hint == installed_hint);
+
+	overflow_tutorial_body = false;
+	assert(l10n_set_language(L10N_ENGLISH) == L10N_OK);
+	render_tutorial_step_on_black(step->name);
+	assert(tutorial_body_factory_calls == body_calls + 1);
+	assert(tutorial_hint_factory_calls == hint_calls + 1);
+	assert(header_factory_calls == header_calls + 1);
+	assert(step->text_message != installed_message);
+	assert(step->text_header != installed_header);
+	assert(step->text_dismiss_hint != installed_hint);
+	assert(step->text_revision == l10n_revision());
+	assert(step->text_language == L10N_ENGLISH);
+	assert(step->text_failed_revision == 0);
+	frees = tr_get_presentation_free_counts_for_testing();
+	assert(frees.messages == 2 && frees.headers == 2 && frees.hints == 2);
+
+	free(installed_pixels);
+	tr_clear();
+
+	reset_tutorial_factories();
+	tr_set_text_factories_for_testing(
+		test_tutorial_body_factory, test_tutorial_hint_factory);
+	overflow_tutorial_body = true;
+	tr_reset_presentation_free_counts_for_testing();
+	assert(!load_tutorial_fixture_file(
+		"tests/fixtures/tutorial_engine/overview.cfg"));
+	assert(tr_get_step_count() == 0);
+	assert(tr_get_named_step("fixture_welcome") == NULL);
+	frees = tr_get_presentation_free_counts_for_testing();
+	assert(frees.messages == 1 && frees.headers == 1 && frees.hints == 1);
+	body_calls = tutorial_body_factory_calls;
+	hint_calls = tutorial_hint_factory_calls;
+	header_calls = header_factory_calls;
+	tr_render_step("fixture_welcome");
+	assert(tutorial_body_factory_calls == body_calls);
+	assert(tutorial_hint_factory_calls == hint_calls);
+	assert(header_factory_calls == header_calls);
+	frees = tr_get_presentation_free_counts_for_testing();
+	assert(frees.messages == 1 && frees.headers == 1 && frees.hints == 1);
+
+	reset_tutorial_factories();
+	tx_set_header_texture_factory_for_testing(NULL);
+	reset_header_factory_log();
 	tx_destroy_global_msgs();
 	l10n_shutdown();
 }
@@ -3649,7 +3844,7 @@ static void test_missing_tutorial_hint_translation(void)
 
 	assert(l10n_set_language(L10N_SPANISH) == L10N_OK);
 	assert(l10n_lookup_key_for_language(
-	           L10N_SPANISH, L10N_KEY_MESSAGE_CLICK_ANYWHERE).status ==
+	           L10N_SPANISH, L10N_KEY_MESSAGE_CLICK_TO_CONTINUE).status ==
 	       L10N_FALLBACK);
 	assert(tx_refresh_global_msgs(false));
 	render_current_tutorial_on_black();
@@ -4396,6 +4591,7 @@ int main(void)
 	test_tutorial_without_localization_then_init();
 	test_all_tutorial_language_selection();
 	test_transactional_tutorial_refresh();
+	test_transactional_tutorial_overflow_refresh();
 	test_transactional_tutorial_header_refresh();
 	test_missing_tutorial_hint_translation();
 	test_legacy_tutorial_fixture_stays_english();

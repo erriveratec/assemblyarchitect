@@ -493,6 +493,7 @@ static void test_typed_lookup(void)
 		"menu.escape.settings", "menu.settings.heading",
 		"menu.settings.tutorials_on", "menu.settings.tutorials_off",
 		"message.ready", "message.click_anywhere",
+		"message.click_to_continue",
 		"dialog.instruction_feedback.heading",
 		"navigation.back", "navigation.continue",
 		"screen.title.prompt", "screen.player.heading",
@@ -553,6 +554,8 @@ static void test_typed_lookup(void)
 		"INSTRUCTION FEEDBACK") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE).text,
 	              "CLICK ANYWHERE") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_TO_CONTINUE).text,
+	              "CLICK TO CONTINUE") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "YES") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_REGISTERS_HEADING).text,
@@ -595,6 +598,8 @@ static void test_typed_lookup(void)
 		"RETROALIMENTACIÓN") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_ANYWHERE).text,
 	              "HAZ CLIC EN CUALQUIER LUGAR") == 0);
+	assert(strcmp(l10n_lookup_key(L10N_KEY_MESSAGE_CLICK_TO_CONTINUE).text,
+	              "HAZ CLIC PARA CONTINUAR") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_NO).text, "NO") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_COMMON_YES).text, "SÍ") == 0);
 	assert(strcmp(l10n_lookup_key(L10N_KEY_PANEL_REGISTERS_HEADING).text,
