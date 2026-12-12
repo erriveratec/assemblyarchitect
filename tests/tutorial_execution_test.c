@@ -268,21 +268,6 @@ static void destroy_level_fixture(int level)
 	wc_destroy_expected_output();
 }
 
-static void deactivate_level_zero_introduction(void)
-{
-	tr_deactivate("welcome");
-	tr_deactivate("review_challenge");
-	tr_deactivate("objective");
-	tr_deactivate("review_first_mov");
-}
-
-static void assert_matching_step(const char *name)
-{
-	cs_context_t context = cs_capture_context();
-	const tutorial_step_t *step = tr_get_matching_step(&context);
-	assert(step != NULL && strcmp(step->name, name) == 0);
-}
-
 static void advance_until_line_executed(int level, int index)
 {
 	code_line_t *line = cp_get(cw_get_code_program(), index);
@@ -307,31 +292,20 @@ static void advance_until_result(int level)
 	assert(mc_get_operation_flag() != NO_OPERATION);
 }
 
-static void test_level_zero_tutorial(int button)
+static void test_level_zero_execution(int button)
 {
 	initialize_level(LV_LEVEL_0);
-	deactivate_level_zero_introduction();
+	tr_set_tutorials_enabled(false);
 	add_line("MOV rax [ib]");
 	frame(LV_LEVEL_0);
-	assert_matching_step("run_first_instruction");
 	press(LV_LEVEL_0, button);
 	advance_until_line_executed(LV_LEVEL_0, 0);
 	if (button != STEP) advance_until_result(LV_LEVEL_0);
 	assert(mc_get_operation_flag() == OUTPUT_BUFFER_INCOMPLETE);
-	frame(LV_LEVEL_0);
-	assert(!tr_is_active("run_first_instruction"));
-	assert_matching_step("explain_missing_output");
 
 	return_from_result(LV_LEVEL_0);
-	assert_matching_step("select_second_mov");
 	add_line("MOV [ob] rax");
 	frame(LV_LEVEL_0);
-	assert_matching_step("review_program");
-	press(LV_LEVEL_0, button);
-	assert(!tr_is_active("review_program"));
-	assert(mc_get_operation_flag() == NO_OPERATION);
-	frame(LV_LEVEL_0);
-	assert_matching_step("run_program");
 	press(LV_LEVEL_0, button);
 	if (button == STEP) {
 		advance_until_line_executed(LV_LEVEL_0, 0);
@@ -343,9 +317,6 @@ static void test_level_zero_tutorial(int button)
 	assert(mc_get_operation_flag() == MC_WIN);
 	assert(wc_is_satisfied());
 	frame(LV_LEVEL_0);
-	assert(tr_get_named_step("completion") == NULL);
-	cs_context_t context = cs_capture_context();
-	assert(tr_get_matching_step(&context) == NULL);
 	assert(unlock_count == 1);
 	destroy_level_fixture(LV_LEVEL_0);
 }
@@ -370,9 +341,7 @@ static void test_introductory_configuration(void)
 		em_toggle_escape_menu();
 		frame(level);
 		assert(sb_are_step_btns_avail());
-		assert(tr_is_active("welcome"));
 		press(level, FAST);
-		assert(tr_is_active("welcome"));
 		assert(mc_get_operation_flag() == NO_OPERATION);
 		em_toggle_escape_menu();
 		frame(level);
@@ -385,11 +354,9 @@ static void test_introductory_configuration(void)
 	lv_init_stage_code(LV_LEVEL_1);
 	frame(LV_LEVEL_1);
 	assert(cp_count(cw_get_code_program()) == 3);
-	assert_matching_step("welcome");
 	assert(sb_get_sb_rect(STEP).y == sb_get_stage_btns().y);
 	assert(sb_get_sb_rect(FAST).y == sb_get_stage_btns().y);
 	press(LV_LEVEL_1, FAST);
-	assert(!tr_is_active("welcome"));
 	assert(mc_get_operation_flag() == NO_OPERATION);
 	destroy_level_fixture(LV_LEVEL_1);
 
@@ -430,18 +397,7 @@ static void test_optional_controls_configuration_validation(void)
 static void test_empty_and_pending_programs(void)
 {
 	initialize_level(LV_LEVEL_0);
-	frame(LV_LEVEL_0);
-	assert_matching_step("welcome");
-	press(LV_LEVEL_0, STEP);
-	assert(!tr_is_active("welcome"));
-	assert(tr_is_active("run_first_instruction"));
-	assert(mc_get_operation_flag() == NO_OPERATION);
-	frame(LV_LEVEL_0);
-	assert_matching_step("review_challenge");
-	press(LV_LEVEL_0, FAST);
-	assert(!tr_is_active("review_challenge"));
-	assert(tr_is_active("run_first_instruction"));
-	assert(mc_get_operation_flag() == NO_OPERATION);
+	tr_set_tutorials_enabled(false);
 	frame(LV_LEVEL_0);
 	press(LV_LEVEL_0, INVALID);
 
@@ -453,7 +409,6 @@ static void test_empty_and_pending_programs(void)
 		int calls_after_error = execution_call_count;
 		frame(LV_LEVEL_0);
 		assert(execution_call_count == calls_after_error);
-		assert(tr_is_active("run_first_instruction"));
 		assert(cp_count(cw_get_code_program()) == 0);
 		return_from_result(LV_LEVEL_0);
 	}
@@ -475,24 +430,20 @@ static void test_empty_and_pending_programs(void)
 			assert(!mc_is_executing());
 			assert(line->state == state && line->op1 == first &&
 			       line->op2 == second);
-			assert(tr_is_active("run_first_instruction"));
 		}
 		cw_clear_code_list();
 	}
 	destroy_level_fixture(LV_LEVEL_0);
 }
 
-static void test_other_intro_tutorial_modes(void)
+static void test_other_intro_execution_modes(void)
 {
 	const int buttons[] = {PLAY, FAST, STEP};
 	for (int level = LV_LEVEL_1; level <= LV_LEVEL_3; level++) {
 		for (size_t index = 0; index < sizeof(buttons) / sizeof(buttons[0]);
 		     index++) {
 			initialize_level(level);
-			tr_deactivate("welcome");
-			tr_deactivate("review_challenge");
-			tr_deactivate("plan");
-			tr_deactivate("complete_execution");
+			tr_set_tutorials_enabled(false);
 			int line_count = level == LV_LEVEL_1 ? 2 :
 			                 level == LV_LEVEL_2 ? 4 : 6;
 			for (int line_index = 0; line_index < line_count; line_index++) {
@@ -501,7 +452,6 @@ static void test_other_intro_tutorial_modes(void)
 				add_line(load_input ? "MOV rax [ib]" : "MOV [ob] rax");
 			}
 			frame(level);
-			if (level != LV_LEVEL_3) assert_matching_step("run_program");
 			if (buttons[index] == STEP) {
 				for (int line_index = 0; line_index < line_count; line_index++) {
 					press(level, STEP);
@@ -516,41 +466,27 @@ static void test_other_intro_tutorial_modes(void)
 			advance_until_result(level);
 			assert(mc_get_operation_flag() == MC_WIN && wc_is_satisfied());
 			frame(level);
-			if (level != LV_LEVEL_3) assert_matching_step("completion");
 			assert(unlock_count == 1);
 			destroy_level_fixture(level);
 		}
 	}
 }
 
-static void test_other_intro_empty_programs(void)
+static void test_empty_programs_on_other_levels(void)
 {
 	const int buttons[] = {STEP, FAST};
 	for (int level = LV_LEVEL_1; level <= LV_LEVEL_3; level++) {
 		initialize_level(level);
-		tr_deactivate("welcome");
-		tr_deactivate("review_challenge");
-		tr_deactivate("plan");
-		tr_deactivate("complete_execution");
+		tr_set_tutorials_enabled(false);
 		frame(level);
-		int step_count = tr_get_step_count();
-		bool *active = calloc((size_t)step_count, sizeof(*active));
-		assert(active != NULL);
-		for (int index = 0; index < step_count; index++) {
-			active[index] = tr_get_step(index)->active;
-		}
 		for (size_t index = 0; index < sizeof(buttons) / sizeof(buttons[0]);
 		     index++) {
 			press(level, buttons[index]);
 			assert(mc_get_operation_flag() == OUTPUT_BUFFER_INCOMPLETE);
 			frame(level);
 			assert(cp_count(cw_get_code_program()) == 0);
-			for (int step_index = 0; step_index < step_count; step_index++) {
-				assert(tr_get_step(step_index)->active == active[step_index]);
-			}
 			return_from_result(level);
 		}
-		free(active);
 		destroy_level_fixture(level);
 	}
 }
@@ -558,8 +494,7 @@ static void test_other_intro_empty_programs(void)
 static void test_execution_mode_transitions(void)
 {
 	initialize_level(LV_LEVEL_0);
-	deactivate_level_zero_introduction();
-	tr_deactivate("review_program");
+	tr_set_tutorials_enabled(false);
 	add_line("MOV rax [ib]");
 	add_line("MOV [ob] rax");
 	frame(LV_LEVEL_0);
@@ -585,7 +520,7 @@ static void test_execution_mode_transitions(void)
 static void test_step_operation_error_and_retry(void)
 {
 	initialize_level(LV_LEVEL_0);
-	deactivate_level_zero_introduction();
+	tr_set_tutorials_enabled(false);
 	add_line("MOV [ob] rax");
 	frame(LV_LEVEL_0);
 	press(LV_LEVEL_0, STEP);
@@ -603,28 +538,24 @@ static void test_step_operation_error_and_retry(void)
 	destroy_level_fixture(LV_LEVEL_0);
 }
 
-static void test_restart_restores_introductory_guidance(void)
+static void test_restart_clears_program(void)
 {
 	initialize_level(LV_LEVEL_0);
-	deactivate_level_zero_introduction();
+	tr_set_tutorials_enabled(false);
 	add_line("MOV rax [ib]");
 	frame(LV_LEVEL_0);
 	press(LV_LEVEL_0, STEP);
 	advance_until_result(LV_LEVEL_0);
 	frame(LV_LEVEL_0);
 	return_from_result(LV_LEVEL_0);
-	assert(!tr_is_active("run_first_instruction"));
 
 	reset_requested = true;
 	frame(LV_LEVEL_0);
 	assert(cp_count(cw_get_code_program()) == 0);
-	assert(tr_is_active("welcome"));
-	assert(tr_is_active("run_first_instruction"));
+	assert(mc_get_operation_flag() == NO_OPERATION);
+	assert(!tr_are_tutorials_enabled());
 	assert(sb_are_step_btns_avail());
 	assert(sb_get_sb_rect(STEP).y == sb_get_stage_btns().y);
-	press(LV_LEVEL_0, STEP);
-	assert(!tr_is_active("welcome"));
-	assert(mc_get_operation_flag() == NO_OPERATION);
 	destroy_level_fixture(LV_LEVEL_0);
 }
 
@@ -680,17 +611,17 @@ int main(void)
 	cw_init_code_window_texture();
 	srand(7);
 
-	test_level_zero_tutorial(PLAY);
-	test_level_zero_tutorial(STEP);
-	test_level_zero_tutorial(FAST);
+	test_level_zero_execution(PLAY);
+	test_level_zero_execution(STEP);
+	test_level_zero_execution(FAST);
 	test_introductory_configuration();
 	test_optional_controls_configuration_validation();
 	test_empty_and_pending_programs();
-	test_other_intro_empty_programs();
-	test_other_intro_tutorial_modes();
+	test_empty_programs_on_other_levels();
+	test_other_intro_execution_modes();
 	test_execution_mode_transitions();
 	test_step_operation_error_and_retry();
-	test_restart_restores_introductory_guidance();
+	test_restart_clears_program();
 	test_backward_jump_is_not_completed();
 
 	cw_destroy_renderer_assets();

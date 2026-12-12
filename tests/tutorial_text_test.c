@@ -1506,6 +1506,27 @@ static bool load_tutorial_fixture_text(const char *text,
 	return loaded;
 }
 
+static bool load_tutorial_fixture_text_with_diagnostic(
+	const char *text, const char *fixture_name,
+	char *diagnostic, size_t diagnostic_size)
+{
+	FILE *capture = tmpfile();
+	assert(capture != NULL);
+	fflush(stderr);
+	int saved_stderr = dup(STDERR_FILENO);
+	assert(saved_stderr >= 0);
+	assert(dup2(fileno(capture), STDERR_FILENO) >= 0);
+	bool loaded = load_tutorial_fixture_text(text, fixture_name);
+	fflush(stderr);
+	assert(dup2(saved_stderr, STDERR_FILENO) >= 0);
+	close(saved_stderr);
+	rewind(capture);
+	size_t bytes_read = fread(diagnostic, 1, diagnostic_size - 1, capture);
+	diagnostic[bytes_read] = '\0';
+	fclose(capture);
+	return loaded;
+}
+
 static bool load_tutorial_fixture_file(const char *path)
 {
 	FILE *fixture = fopen(path, "rb");
@@ -2863,9 +2884,20 @@ static void test_tutorial_validator_boundaries(void)
 
 static void test_tutorial_mutation_regressions(void)
 {
+	static const char step_controls_tutorial[] =
+	    "[tutorial]\nformat = 1\n[fixture_controls]\n"
+	    "highlight = step,fast\n"
+	    "text.en_begin\nControls are available\ntext.en_end\n"
+	    "text.es_begin\nControles disponibles\ntext.es_end\n";
 	char *root = create_fixture_root();
 	copy_tutorial_fixture_files(root);
 	assert(validate_tutorial_root(root, stderr));
+	char tutorial_config_path[160];
+	tutorial_fixture_path(tutorial_config_path, sizeof(tutorial_config_path),
+	                      root, 4, "tutorial.cfg");
+	write_file(tutorial_config_path, step_controls_tutorial,
+	           sizeof(step_controls_tutorial) - 1);
+	assert(validate_tutorial_root(root, NULL));
 	char level_config_path[160];
 	tutorial_fixture_path(level_config_path, sizeof(level_config_path),
 	                      root, 0, "level.cfg");
@@ -3410,9 +3442,17 @@ static void test_optional_tutorial_step_enablement(void)
 	    "[tutorial]\nformat = 1\n[invalid]\nenabled = true\n";
 	static const char duplicate_value[] =
 	    "[tutorial]\nformat = 1\n[duplicate]\nenabled = 1\nenabled = 0\n";
+	static const char unknown_property[] =
+	    "[tutorial]\nformat = 1\n[unknown]\nenable = 0\n";
+	static const char unknown_condition[] =
+	    "[tutorial]\nformat = 1\n[unknown]\nwhen.code_szie = 1\n";
+	static const char unknown_effect[] =
+	    "[tutorial]\nformat = 1\n[unknown]\neffects.code_editble = 0\n";
+	static const char unknown_bare_property[] =
+	    "[tutorial]\nformat = 1\n[unknown]\nnot_a_property\n";
 	static const char all_disabled[] =
 	    "[tutorial]\nformat = 1\n[first]\nenabled = 0\n"
-	    "text_begin\nDisabled\ntext_end\n"
+	    "text_begin\nrax = 5\nDisabled\ntext_end\n"
 	    "[second]\nenabled = 0\ntext_begin\nDisabled\ntext_end\n";
 
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") ==
@@ -3427,14 +3467,37 @@ static void test_optional_tutorial_step_enablement(void)
 	assert(tr_get_named_step("disabled_step") == NULL);
 	assert(tr_get_reviewable_step_count() == 0);
 	assert(tutorial_body_factory_calls == 2);
+	const tutorial_step_t *committed_step =
+	    tr_get_named_step("explicit_step");
+	assert(committed_step != NULL);
 
 	cs_context_t context = {.code_size = 0};
-	assert(tr_get_matching_step(&context) == tr_get_named_step("explicit_step"));
+	assert(tr_get_matching_step(&context) == committed_step);
 
 	assert(!load_tutorial_fixture_text(invalid_value, "invalid-enabled"));
-	assert(tr_get_named_step("explicit_step") != NULL);
+	assert(tr_get_named_step("explicit_step") == committed_step);
 	assert(!load_tutorial_fixture_text(duplicate_value, "duplicate-enabled"));
-	assert(tr_get_named_step("explicit_step") != NULL);
+	assert(tr_get_named_step("explicit_step") == committed_step);
+	char diagnostic[1024];
+	assert(!load_tutorial_fixture_text_with_diagnostic(
+	    unknown_property, "unknown-property-fixture",
+	    diagnostic, sizeof(diagnostic)));
+	assert(strstr(diagnostic, "unknown-property-fixture") != NULL);
+	assert(strstr(diagnostic, "step 'unknown'") != NULL);
+	assert(strstr(diagnostic, "enable") != NULL);
+	assert(tr_get_named_step("explicit_step") == committed_step);
+	assert(!load_tutorial_fixture_text_with_diagnostic(
+	    unknown_condition, "unknown-condition-fixture",
+	    diagnostic, sizeof(diagnostic)));
+	assert(tr_get_named_step("explicit_step") == committed_step);
+	assert(!load_tutorial_fixture_text_with_diagnostic(
+	    unknown_effect, "unknown-effect-fixture",
+	    diagnostic, sizeof(diagnostic)));
+	assert(tr_get_named_step("explicit_step") == committed_step);
+	assert(!load_tutorial_fixture_text_with_diagnostic(
+	    unknown_bare_property, "unknown-bare-property-fixture",
+	    diagnostic, sizeof(diagnostic)));
+	assert(tr_get_named_step("explicit_step") == committed_step);
 	assert(load_tutorial_fixture_text(all_disabled, "all-disabled"));
 	assert(tr_get_step_count() == 0);
 

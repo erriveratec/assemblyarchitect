@@ -1485,6 +1485,12 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 
 		char *equals = strchr(text, '=');
 		if (equals == NULL) {
+			if (trimmed_length > 0) {
+				fprintf(stderr,
+				        "%s step '%s': unknown tutorial property '%s'\n",
+				        source_name, step->name, text);
+				goto invalid;
+			}
 			continue;
 		}
 
@@ -1509,8 +1515,7 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 			}
 			step_enabled[*parsed_step_count - 1] = enabled != 0;
 		}
-
-		if (strcmp(key, "review") == 0) {
+		else if (strcmp(key, "review") == 0) {
 			if (review_key_seen) {
 				fprintf(stderr,
 				        "%s step '%s': duplicate review declaration\n",
@@ -1527,11 +1532,12 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 			}
 			step->reviewable = reviewable != 0;
 		}
-
-		if (strcmp(key, "box") == 0 && !parse_box(value, &step->box)) {
-			goto invalid;
+		else if (strcmp(key, "box") == 0) {
+			if (!parse_box(value, &step->box)) {
+				goto invalid;
+			}
 		}
-		if (strcmp(key, "box_size") == 0) {
+		else if (strcmp(key, "box_size") == 0) {
 			if (strcmp(value, "large") == 0) {
 				step->large_box = true;
 			} else if (strcmp(value, "normal") == 0) {
@@ -1540,21 +1546,24 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "text_size") == 0) {
+		else if (strcmp(key, "text_size") == 0) {
 			if (strcmp(value, "large") == 0) {
 				step->large_text = true;
 			} else {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "header") == 0 && !parse_header(value, &step->header)) {
-			goto invalid;
+		else if (strcmp(key, "header") == 0) {
+			if (!parse_header(value, &step->header)) {
+				goto invalid;
+			}
 		}
-		if (strcmp(key, "dismiss") == 0 &&
-		    !parse_dismiss(value, &step->dismiss)) {
-			goto invalid;
+		else if (strcmp(key, "dismiss") == 0) {
+			if (!parse_dismiss(value, &step->dismiss)) {
+				goto invalid;
+			}
 		}
-		if (strcmp(key, "priority") == 0) {
+		else if (strcmp(key, "priority") == 0) {
 			char *end      = NULL;
 			long  priority = strtol(value, &end, 10);
 
@@ -1568,7 +1577,7 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 
 			step->priority = (int)priority;
 		}
-		if (strcmp(key, "arrow") == 0) {
+		else if (strcmp(key, "arrow") == 0) {
 			char invalid_token[128] = {0};
 			if (arrow_key_seen || !parse_arrows(
 			        step, value, invalid_token, sizeof(invalid_token))) {
@@ -1581,7 +1590,7 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 			}
 			arrow_key_seen = true;
 		}
-		if (strcmp(key, "arrows") == 0) {
+		else if (strcmp(key, "arrows") == 0) {
 			char invalid_token[128] = {0};
 			if (arrow_key_seen || !parse_arrows(
 			        step, value, invalid_token, sizeof(invalid_token))) {
@@ -1594,119 +1603,126 @@ static bool tr_parse_tutorial_stream(FILE *file, const char *source_name,
 			}
 			arrow_key_seen = true;
 		}
-		if (strcmp(key, "highlight") == 0 &&
-		    !tr_parse_highlights(value, &step->highlight_targets)) {
-			goto invalid;
+		else if (strcmp(key, "highlight") == 0) {
+			if (!tr_parse_highlights(value, &step->highlight_targets)) {
+				goto invalid;
+			}
 		}
-		if (strcmp(key, "highlight_instruction") == 0 &&
-		    !parse_instruction_highlights(value,
-		                                  &step->highlight_instruction_mask)) {
-			goto invalid;
+		else if (strcmp(key, "highlight_instruction") == 0) {
+			if (!parse_instruction_highlights(
+			    value, &step->highlight_instruction_mask)) {
+				goto invalid;
+			}
 		}
-		if (strcmp(key, "when.code_size") == 0) {
+		else if (strcmp(key, "when.code_size") == 0) {
 			step->when_code_size = atoi(value);
 		}
-		if (strcmp(key, "when.code_size_max") == 0) {
+		else if (strcmp(key, "when.code_size_max") == 0) {
 			step->when_code_size_max = atoi(value);
 		}
-		if (strcmp(key, "when.holding") == 0) {
+		else if (strcmp(key, "when.holding") == 0) {
 			step->when_holding = atoi(value);
 		}
-		if (strcmp(key, "when.held_instruction") == 0) {
+		else if (strcmp(key, "when.held_instruction") == 0) {
 			if (!parse_instruction_id(value, &step->when_held_instruction_id)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "when.held_instruction_not") == 0) {
+		else if (strcmp(key, "when.held_instruction_not") == 0) {
 			if (!parse_instruction_id(value,
 			                          &step->when_held_instruction_not_id)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "when.operand_pending") == 0) {
+		else if (strcmp(key, "when.operand_pending") == 0) {
 			step->when_operand_pending = atoi(value);
 		}
-		if (strcmp(key, "when.operand_1_pending") == 0) {
+		else if (strcmp(key, "when.operand_1_pending") == 0) {
 			step->when_operand_1_pending = atoi(value);
 		}
-		if (strcmp(key, "when.operand_2_pending") == 0) {
+		else if (strcmp(key, "when.operand_2_pending") == 0) {
 			step->when_operand_2_pending = atoi(value);
 		}
-		if (strcmp(key, "when.last_operand_1") == 0) {
+		else if (strcmp(key, "when.last_operand_1") == 0) {
 			if (!parse_operand_id(value, &step->when_last_operand_1_id)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "when.first_operand_1") == 0) {
+		else if (strcmp(key, "when.first_operand_1") == 0) {
 			if (!parse_operand_id(value, &step->when_first_operand_1_id)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "when.first_operand_2") == 0) {
+		else if (strcmp(key, "when.first_operand_2") == 0) {
 			if (!parse_operand_id(value, &step->when_first_operand_2_id)) {
 				goto invalid;
 			}
 		}
 
-		if (strcmp(key, "when.last_operand_2") == 0) {
+		else if (strcmp(key, "when.last_operand_2") == 0) {
 			if (!parse_operand_id(value, &step->when_last_operand_2_id)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "when.last_line_state") == 0) {
+		else if (strcmp(key, "when.last_line_state") == 0) {
 			if (!parse_line_state(value, &step->when_last_line_state)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "when.code_sorted") == 0) {
+		else if (strcmp(key, "when.code_sorted") == 0) {
 			step->when_code_sorted = atoi(value);
 		}
-		if (strcmp(key, "when.play_state") == 0) {
+		else if (strcmp(key, "when.play_state") == 0) {
 			step->when_play_state = atoi(value);
 		}
-		if (strcmp(key, "when.won") == 0) {
+		else if (strcmp(key, "when.won") == 0) {
 			if (!parse_effect_bool(value, &step->when_won)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "when.operation_flag") == 0) {
+		else if (strcmp(key, "when.operation_flag") == 0) {
 			step->when_operation_flag = atoi(value);
 		}
-		if (strcmp(key, "when.operation_error") == 0) {
+		else if (strcmp(key, "when.operation_error") == 0) {
 			if (!parse_effect_bool(value, &step->when_operation_error)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "effects.code_editable") == 0) {
+		else if (strcmp(key, "effects.code_editable") == 0) {
 			if (!parse_effect_bool(value, &step->effect_code_editable)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "effects.code_editable_exception") == 0) {
+		else if (strcmp(key, "effects.code_editable_exception") == 0) {
 			if (!parse_edit_exception(value,
 			                          &step->effect_code_editable_exception)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "effects.buffer_selectable") == 0) {
+		else if (strcmp(key, "effects.buffer_selectable") == 0) {
 			if (!parse_effect_bool(value, &step->effect_buffer_selectable)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "effects.register_selectable") == 0) {
+		else if (strcmp(key, "effects.register_selectable") == 0) {
 			if (!parse_effect_bool(value, &step->effect_register_selectable)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "effects.arrange_enabled") == 0) {
+		else if (strcmp(key, "effects.arrange_enabled") == 0) {
 			if (!parse_effect_bool(value, &step->effect_arrange_enabled)) {
 				goto invalid;
 			}
 		}
-		if (strcmp(key, "effects.delete_enabled") == 0) {
+		else if (strcmp(key, "effects.delete_enabled") == 0) {
 			if (!parse_effect_bool(value, &step->effect_delete_enabled)) {
 				goto invalid;
 			}
+		} else {
+			fprintf(stderr,
+			        "%s step '%s': unknown tutorial property '%s'\n",
+			        source_name, step->name, key);
+			goto invalid;
 		}
 	}
 
