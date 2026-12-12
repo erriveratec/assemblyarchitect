@@ -5,8 +5,6 @@ id = 1
 [level 00]
 unlocked = true
 code_begin
-MOV rax, [ib]
-MOV [ob], rax
 code_end
 
 [level 01]
@@ -40,28 +38,46 @@ code_end
 unlocked = true
 code_begin
 MOV rax, [ib]
+MOV rbx, [ib]
+MOV rcx, [ib]
+MOV [ob], rcx
+MOV [ob], rbx
+MOV [ob], rax
 code_end
 
 [level 05]
-unlocked = false
+unlocked = true
 code_begin
+MOV rax, [ib]
+MOV rbx, [ib]
+ADD rax, rbx
+MOV [ob], rax
 code_end
 
 [level 06]
-unlocked = false
+unlocked = true
 code_begin
+MOV rax, [ib]
+ADD rax, rax
+MOV [ob], rax
 code_end
 
 [level 07]
-unlocked = false
+unlocked = true
 code_begin
+MOV rax, [ib]
+ADD rax, rax
+ADD rax, rax
+MOV [ob], rax
 code_end
 
 [level 08]
-unlocked = false
+unlocked = true
 code_begin
 MOV rax, [ib]
 MOV [ob], rax
+JMP 03
+line 04
 code_end
 
 [level 09]
