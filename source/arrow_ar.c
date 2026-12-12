@@ -13,6 +13,7 @@
 #include"draw_dw.h"
 #include"instruction_window_iw.h"
 #include"code_window_cw.h"
+#include "code_window_cw_internal.h"
 #include "code_program_cp.h"
 #include"stage_buttons_sb.h"
 #include"buffers_bf.h"
@@ -21,6 +22,7 @@
 #include "ui/run_result_rr_internal.h"
 #include "immediates_im.h"
 #include "ui/typography_ty.h"
+#include "ui/ui_metrics_um.h"
 #include "gameplay/highlight_animation_ha.h"
 
 static const Uint32 ARROW_H = 45;
@@ -436,15 +438,24 @@ static void initialize_ins_minus_arrow(void)
 static void initialize_drop_arrow(void)
 {
 	SDL_Rect slot;
+	SDL_Rect line_number;
 	g_arrow_drop.visible = false;
-	if (!cw_get_append_insertion_slot_rect(&slot)) {
+	if (!cw_get_append_insertion_slot_rect(&slot) ||
+	    !cw_get_append_line_number_rect(&line_number)) {
 		return;
 	}
 
 	SDL_Rect a = ar_get_arrow_wh();
-	int64_t start_x = (int64_t)slot.x - 2 * (int64_t)a.w;
+	if (a.w <= 0 || a.h <= 0 || g_lv_arrow == NULL ||
+	    g_lv_arrow->w <= 0 || g_lv_arrow->h <= 0) {
+		return;
+	}
+	int rendered_width = ax_get_texture_w_fit_h(a.h, g_lv_arrow);
+	int clearance = um_padding_horizontal();
+	int64_t tip_x = (int64_t)line_number.x - clearance;
+	int64_t start_x = tip_x - a.w - rendered_width;
 	int64_t center_y = (int64_t)slot.y + ((int64_t)slot.h - a.h) / 2;
-	if (a.w <= 0 || a.h <= 0 ||
+	if (rendered_width <= 0 || clearance < 0 ||
 	    start_x < INT_MIN || start_x > INT_MAX ||
 	    center_y < INT_MIN || center_y > INT_MAX) {
 		return;

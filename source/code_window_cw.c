@@ -2500,6 +2500,40 @@ bool cw_get_append_insertion_slot_rect(SDL_Rect *out_rect)
 	return true;
 }
 
+bool cw_get_append_line_number_rect(SDL_Rect *out_rect)
+{
+	const code_program_t *program = g_code_window.program;
+	SDL_Rect insertion_slot;
+	if (out_rect == NULL || program == NULL ||
+	    !cw_get_append_insertion_slot_rect(&insertion_slot)) {
+		return false;
+	}
+
+	size_t line_number = 1;
+	for (int index = 0; index < cp_count(program); index++) {
+		const code_line_t *line = cp_get(program, index);
+		if (line != NULL && line->ins != NULL && line->ins->id != LABEL) {
+			line_number++;
+		}
+	}
+
+	SDL_Rect code_box = cw_get_stage_code_box();
+	int number_x;
+	if (!cr_calculate_line_number_x(
+		    code_box.x, um_padding_horizontal_with_border(),
+		    CODE_CONTENT_X_ADJUSTMENT, &number_x)) {
+		return false;
+	}
+	SDL_Rect line_number_rect;
+	if (!cr_get_line_number_rect(
+		    &g_code_window.renderer_assets, line_number, number_x,
+		    insertion_slot.y, ty_code_height(), &line_number_rect)) {
+		return false;
+	}
+	*out_rect = line_number_rect;
+	return true;
+}
+
 static int get_code_line_y(int position)
 {
 	int list_size = cp_count(g_code_window.program);

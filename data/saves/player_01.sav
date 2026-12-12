@@ -74,14 +74,14 @@ code_end
 [level 08]
 unlocked = true
 code_begin
+line 01
 MOV rax, [ib]
 MOV [ob], rax
-JMP 03
-line 04
+JMP 00
 code_end
 
 [level 09]
-unlocked = false
+unlocked = true
 code_begin
 code_end
 

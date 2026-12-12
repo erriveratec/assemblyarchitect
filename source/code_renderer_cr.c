@@ -8,6 +8,8 @@
 #include "ui/typography_ty.h"
 #include "draw_dw.h"
 #include <math.h>
+#include <limits.h>
+#include <stdint.h>
 
 #include <stdlib.h>
 
@@ -195,18 +197,62 @@ void cr_draw_line_numbers(
 	if (program == NULL || assets == NULL || assets->line_numbers == NULL) {
 		return;
 	}
-	int line_number = 1;
+	size_t line_number = 1;
 	int y = first_y;
 	for (int index = 0; index < cp_count(program); index++) {
 		code_line_t *line = cp_get(program, index);
-		if (line != NULL && line->ins != NULL && line->ins->id != LABEL &&
-		    (size_t)line_number < assets->line_number_count) {
-			SDL_Rect rect = {.x = x, .y = y, .h = text_height};
-			dw_draw_texture_fit_h(rect, assets->line_numbers[line_number]);
+		if (line != NULL && line->ins != NULL && line->ins->id != LABEL) {
+			SDL_Rect rect;
+			if (line_number < assets->line_number_count &&
+			    cr_get_line_number_rect(
+				    assets, line_number, x, y, text_height, &rect)) {
+				dw_draw_texture_fit_h(
+					rect, assets->line_numbers[line_number]);
+			}
 			line_number++;
 		}
 		y += spacing;
 	}
+}
+
+bool cr_calculate_line_number_x(int code_line_x, int horizontal_padding,
+	int content_x_adjustment, int *out_x)
+{
+	if (out_x == NULL) {
+		return false;
+	}
+	int64_t x = (int64_t)code_line_x + horizontal_padding +
+	            content_x_adjustment;
+	if (x < INT_MIN || x > INT_MAX) {
+		return false;
+	}
+	*out_x = (int)x;
+	return true;
+}
+
+bool cr_get_line_number_rect(const cr_assets_t *assets, size_t line_number,
+	int x, int y, int text_height, SDL_Rect *out_rect)
+{
+	if (assets == NULL || assets->line_numbers == NULL || out_rect == NULL ||
+	    line_number >= assets->line_number_count || text_height <= 0) {
+		return false;
+	}
+	const texture_t *texture = assets->line_numbers[line_number];
+	if (texture == NULL || texture->w <= 0 || texture->h <= 0) {
+		return false;
+	}
+	int64_t width = (int64_t)texture->w * text_height / texture->h;
+	int64_t right = (int64_t)x + width;
+	int64_t bottom = (int64_t)y + text_height;
+	if (width <= 0 || width > INT_MAX ||
+	    right < INT_MIN || right > INT_MAX ||
+	    bottom < INT_MIN || bottom > INT_MAX) {
+		return false;
+	}
+	*out_rect = (SDL_Rect){
+		.x = x, .y = y, .w = (int)width, .h = text_height
+	};
+	return true;
 }
 
 void cr_draw_code_window_presentation(
@@ -251,9 +297,13 @@ void cr_draw_code_window_presentation(
 
 	cr_draw_code_lines(program, assets, pending_line, visual_state,
 	                   comma_offset, blocked);
-	int number_x = code_line_x + horizontal_padding + content_x_adjustment;
-	cr_draw_line_numbers(program, assets, number_x, first_code_line_y,
-	                     code_line_spacing, code_text_height);
+	int number_x;
+	if (cr_calculate_line_number_x(
+		    code_line_x, horizontal_padding, content_x_adjustment,
+		    &number_x)) {
+		cr_draw_line_numbers(program, assets, number_x, first_code_line_y,
+		                     code_line_spacing, code_text_height);
+	}
 
 	if (challenge_text != NULL && !challenge_highlight) {
 		tx_draw_styled_text(text_box, message_text_height, challenge_text, 0);

@@ -23,6 +23,10 @@ typedef struct cr_visual_state_t {
 
 bool cr_assets_init(cr_assets_t *assets, size_t line_number_count);
 void cr_assets_destroy(cr_assets_t *assets);
+bool cr_calculate_line_number_x(int code_line_x, int horizontal_padding,
+	int content_x_adjustment, int *out_x);
+bool cr_get_line_number_rect(const cr_assets_t *assets, size_t line_number,
+	int x, int y, int text_height, SDL_Rect *out_rect);
 void cr_draw_code_line(
 	code_line_t *line, code_line_t *pending_line,
 	const cr_visual_state_t *visual_state, bool blocked);

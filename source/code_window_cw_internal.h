@@ -10,6 +10,7 @@
 
 bool cw_calculate_challenge_frame_rect(
 	SDL_Rect text_bounds, SDL_Rect container, int allowance, SDL_Rect *frame);
+bool cw_get_append_line_number_rect(SDL_Rect *out_rect);
 
 #ifdef CW_PROGRAM_TESTING
 code_program_t *cw_get_program_for_testing(void);

@@ -913,9 +913,13 @@ static void test_op2_vertical_clearance(void)
 	}
 }
 
-static void assert_drop_arrow_targets_slot(SDL_Rect slot)
+static void assert_drop_arrow_targets_slot(
+	SDL_Rect slot, SDL_Rect line_number)
 {
 	SDL_Rect arrow_size = ar_get_arrow_wh();
+	int rendered_width = ax_get_texture_w_fit_h(arrow_size.h, g_lv_arrow);
+	int clearance = um_padding_horizontal();
+	int start_x = g_arrow_drop.startx;
 	assert(g_arrow_drop.visible);
 	assert(g_arrow_drop.box.w == arrow_size.w);
 	assert(g_arrow_drop.box.h == arrow_size.h);
@@ -923,11 +927,12 @@ static void assert_drop_arrow_targets_slot(SDL_Rect slot)
 	assert(g_arrow_drop.travel == arrow_size.w);
 	assert(g_arrow_drop.box.x == g_arrow_drop.startx);
 	assert(g_arrow_drop.box.y == g_arrow_drop.starty);
-	assert(g_arrow_drop.startx + g_arrow_drop.travel + arrow_size.w ==
-	       slot.x);
 	int arrow_center_twice = 2 * g_arrow_drop.starty + arrow_size.h;
 	int slot_center_twice = 2 * slot.y + slot.h;
 	assert(abs(arrow_center_twice - slot_center_twice) <= 1);
+	position_arrow(&g_arrow_drop, 1.0f);
+	assert(g_arrow_drop.box.x == start_x + g_arrow_drop.travel);
+	assert(g_arrow_drop.box.x + rendered_width + clearance == line_number.x);
 }
 
 static bool rects_equal(SDL_Rect a, SDL_Rect b)
@@ -967,6 +972,8 @@ static void assert_two_row_append_target(SDL_Rect first_row, int row_pitch,
 
 static void test_drop_arrow_tracks_append_slot(void)
 {
+	texture_t *previous_level_arrow = g_lv_arrow;
+	g_lv_arrow = &g_test_register_arrow;
 	cw_destroy_code_window_assets();
 	cw_destroy_renderer_assets();
 	const SDL_Rect sentinel = {.x = 7, .y = 11, .w = 13, .h = 17};
@@ -974,12 +981,16 @@ static void test_drop_arrow_tracks_append_slot(void)
 	assert(!cw_get_append_insertion_slot_rect(NULL));
 	assert(!cw_get_append_insertion_slot_rect(&unavailable));
 	assert(rects_equal(unavailable, sentinel));
+	assert(!cw_get_append_line_number_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
 
 	cw_create_code_list();
 	SDL_Rect code_box = cw_get_stage_code_box();
 	cw_set_code_box(code_box);
 	cw_set_scroll_box(code_box);
 	assert(!cw_get_append_insertion_slot_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
+	assert(!cw_get_append_line_number_rect(&unavailable));
 	assert(rects_equal(unavailable, sentinel));
 	ar_init_arrow(AR_DROP);
 	assert(!g_arrow_drop.visible);
@@ -989,6 +1000,7 @@ static void test_drop_arrow_tracks_append_slot(void)
 	int row_pitch = cly_code_line_spacing(
 		cl_get_code_button_size().h, um_padding_vertical());
 	assert(row_pitch > 1);
+	SDL_Rect line_number_rect = {0};
 	for (int expected_count = 0; expected_count <= 5; expected_count++) {
 		assert(cp_count(cw_get_code_program()) == expected_count);
 		int expected_index = expected_count;
@@ -996,11 +1008,12 @@ static void test_drop_arrow_tracks_append_slot(void)
 			cw_get_code_line_coord_at_pos(CW_INS, expected_index);
 		SDL_Rect actual_slot;
 		assert(cw_get_append_insertion_slot_rect(&actual_slot));
+		assert(cw_get_append_line_number_rect(&line_number_rect));
 		assert(rects_equal(actual_slot, expected_slot));
 		assert(actual_slot.x == first_row.x);
 		assert(actual_slot.y == first_row.y + expected_index * row_pitch);
 		ar_init_arrow(AR_DROP);
-		assert_drop_arrow_targets_slot(actual_slot);
+		assert_drop_arrow_targets_slot(actual_slot, line_number_rect);
 		if (expected_count == 1) {
 			/* Only geometrically observable cp_count() - 1 case. */
 			SDL_Rect occupied_slot =
@@ -1025,8 +1038,11 @@ static void test_drop_arrow_tracks_append_slot(void)
 	SDL_Rect append_after_scroll;
 	assert(cw_get_append_insertion_slot_rect(&append_after_scroll));
 	assert(append_after_scroll.y == append_before_scroll.y - 32);
+	SDL_Rect line_number_after_scroll;
+	assert(cw_get_append_line_number_rect(&line_number_after_scroll));
+	assert(line_number_after_scroll.y == line_number_rect.y - 32);
 	ar_init_arrow(AR_DROP);
-	assert_drop_arrow_targets_slot(append_after_scroll);
+	assert_drop_arrow_targets_slot(append_after_scroll, line_number_after_scroll);
 
 	for (int count = 5; count < MAX_CODE_LINES; count++) {
 		char saved_line[] = "MOV _ _";
@@ -1035,6 +1051,8 @@ static void test_drop_arrow_tracks_append_slot(void)
 	assert(cp_count(cw_get_code_program()) == MAX_CODE_LINES);
 	assert(!cw_get_append_insertion_slot_rect(&unavailable));
 	assert(rects_equal(unavailable, sentinel));
+	assert(!cw_get_append_line_number_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
 	ar_init_arrow(AR_DROP);
 	assert(!g_arrow_drop.visible);
 
@@ -1042,6 +1060,9 @@ static void test_drop_arrow_tracks_append_slot(void)
 	cw_destroy_renderer_assets();
 	assert(!cw_get_append_insertion_slot_rect(&unavailable));
 	assert(rects_equal(unavailable, sentinel));
+	assert(!cw_get_append_line_number_rect(&unavailable));
+	assert(rects_equal(unavailable, sentinel));
+	g_lv_arrow = previous_level_arrow;
 }
 
 static uint64_t tutorial_structure_signature(void)
