@@ -25,6 +25,8 @@ typedef struct arrow_t{
 	bool highlight_progress_inverted;
 	/* Standalone pulse in the same animation-limit range as UI highlights. */
 	dw_pulse_t motion_pulse;
+	/* Execution arrow offset from the first code row, so it scrolls with code. */
+	int code_offset_y;
 	texture_t *texture;
 } arrow_t;
 

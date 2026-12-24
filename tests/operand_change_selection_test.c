@@ -892,6 +892,46 @@ static void test_clear_code_list_releases_claims(void)
 	assert(cp_count(cw_get_program_for_testing()) == 0);
 }
 
+static void assert_rows_at_line_positions(void)
+{
+	const code_program_t *program = cw_get_program_for_testing();
+	for (int index = 0; index < cp_count(program); index++) {
+		code_line_t *line = cp_get(program, index);
+		assert(line->ins->b->r.y == get_code_line_y(index));
+		assert(line->op1->b->r.y == line->ins->b->r.y);
+		assert(line->op2->b->r.y == line->ins->b->r.y);
+	}
+}
+
+static void test_scroll_moves_rows_with_line_numbers(void)
+{
+	reset_fixture();
+	SDL_Rect saved_scroll_box = g_scroll_box;
+	SDL_Rect saved_text_box = g_text_box;
+	SDL_Rect stage = cw_get_stage_code_box();
+	g_scroll_box = (SDL_Rect){stage.x, stage.y - 100, stage.w, stage.h + 400};
+	g_text_box = (SDL_Rect){stage.x, stage.y - 100, stage.w, 20};
+	for (int index = 0; index < 3; index++) {
+		code_line_t *line = add_line(MOV, true, true);
+		line->ins->b->r.y = get_code_line_y(index);
+		line->op1->b->r.y = line->ins->b->r.y;
+		line->op2->b->r.y = line->ins->b->r.y;
+	}
+
+	const int scroll_steps[] = {45, -90, 30};
+	for (size_t i = 0; i < sizeof(scroll_steps) / sizeof(scroll_steps[0]);
+	     i++) {
+		g_code_window.pending_scroll_y = scroll_steps[i];
+		while (g_code_window.pending_scroll_y != 0) {
+			adjust_code_box_position();
+			assert_rows_at_line_positions();
+		}
+	}
+	reset_fixture();
+	g_scroll_box = saved_scroll_box;
+	g_text_box = saved_text_box;
+}
+
 int main(void)
 {
 	cw_create_code_list();
@@ -924,6 +964,7 @@ int main(void)
 	test_incomplete_transfer_click_away();
 	test_incomplete_transfer_replacement();
 	test_clear_code_list_releases_claims();
+	test_scroll_moves_rows_with_line_numbers();
 	cw_destroy_code_window_assets();
 	puts("operand change selection tests passed");
 	return 0;

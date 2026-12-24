@@ -1,6 +1,10 @@
 #include <assert.h>
 #include <stdlib.h>
+#include "draw_dw.h"
 
+static int g_test_drawn_y;
+#define dw_draw_rotated_texture_fits_h(x, y, h, angle, texture) \
+	((void)(x), (void)(h), (void)(angle), (void)(texture), g_test_drawn_y = (y))
 #define cw_get_code_program test_code_program
 #define cw_get_instruction_y_coord test_instruction_y
 #define cw_get_stage_code_box test_stage_code_box
@@ -8,8 +12,10 @@
 #undef cw_get_code_program
 #undef cw_get_instruction_y_coord
 #undef cw_get_stage_code_box
+#undef dw_draw_rotated_texture_fits_h
 
 static code_program_t *g_test_program;
+static int g_test_scroll_y;
 
 const code_program_t *test_code_program(void)
 {
@@ -24,7 +30,7 @@ static void destroy_test_line(code_line_t *line)
 int test_instruction_y(int position)
 {
 	assert(position >= 0 && position < cp_count(test_code_program()));
-	return 100 + position * cl_get_code_button_size().h;
+	return 100 + g_test_scroll_y + position * cl_get_code_button_size().h;
 }
 
 SDL_Rect test_stage_code_box(void)
@@ -79,6 +85,27 @@ static void move_to_instruction(int position, bool downward)
 	assert_centered(position);
 }
 
+static void test_arrow_follows_scroll(void)
+{
+	ax_set_arrow_mdelta(false);
+	g_test_scroll_y = 0;
+	ar_reset_execution_arrow();
+	move_to_instruction(2, true);
+	const int scroll_steps[] = {15, 15, -15, -15, -15, 7};
+	for (size_t i = 0; i < sizeof(scroll_steps) / sizeof(scroll_steps[0]);
+	     i++) {
+		g_test_scroll_y += scroll_steps[i];
+		assert(ar_move_execution_arrow(2));
+		assert_centered(2);
+	}
+	g_test_scroll_y -= 40;
+	ar_display_arrow(AR_EXEC, 1.0f);
+	assert_centered(2);
+	assert(g_test_drawn_y == g_arrow_exec.box.y);
+	move_to_instruction(0, false);
+	g_test_scroll_y = 0;
+}
+
 static void test_canonical_canvas(bool fast)
 {
 	ax_set_arrow_mdelta(fast);
@@ -112,6 +139,7 @@ int main(void)
 	}
 	test_canonical_canvas(false);
 	test_canonical_canvas(true);
+	test_arrow_follows_scroll();
 	cp_destroy(g_test_program);
 	return 0;
 }

@@ -220,6 +220,7 @@ static void set_code_box_member(int value, int member);
 static void set_text_box_member(int value, int member);
 static void code_box_height_adjust(void);
 static void adjust_code_box_position(void);
+static void shift_code_lines_y(int delta);
 static int get_label_operand_value(code_line_t *line);
 static operand_t *create_label_operand(code_line_t *line);
 static operand_t *create_saved_label_operand(int op1_id);
@@ -1676,13 +1677,41 @@ static void adjust_code_box_position(void)
 			set_code_box_member(cur_y, MEMBER_Y);
 			text_box_y -= delta;
 			set_text_box_member(text_box_y, MEMBER_Y);
+			shift_code_lines_y(-delta);
 			g_code_window.pending_scroll_y += delta;
 		} else if (g_code_window.pending_scroll_y > 0){
 			cur_y += delta;
 			set_code_box_member(cur_y, MEMBER_Y);
 			text_box_y += delta;
 			set_text_box_member(text_box_y, MEMBER_Y);
+			shift_code_lines_y(delta);
 			g_code_window.pending_scroll_y -= delta;
+		}
+	}
+}
+
+/* Function: shift_code_lines_y
+ * -----------------------------------------------------------------------------
+ * Moves every code line with the scrolled text box, so rows keep the same
+ * pace as line numbers instead of easing toward their new positions.
+ *
+ * Arguments:
+ * 	delta: vertical scroll displacement applied this frame.
+ *
+ * Return:
+ *	void.
+ */
+static void shift_code_lines_y(int delta)
+{
+	int list_size = cp_count(g_code_window.program);
+	for (int index = 0; index < list_size; index++) {
+		code_line_t *line = cp_get(g_code_window.program, index);
+		line->ins->b->r.y += delta;
+		if (line->op1 != NULL){
+			line->op1->b->r.y = line->ins->b->r.y;
+		}
+		if (line->op2 != NULL){
+			line->op2->b->r.y = line->ins->b->r.y;
 		}
 	}
 }

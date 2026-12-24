@@ -38,6 +38,7 @@ EXECUTION_ARROW_GEOMETRY_TEST_EXEC = $(TEST_BUILD_DIR)/execution_arrow_geometry_
 EXECUTION_ARROW_GEOMETRY_TEST_SOURCE = tests/execution_arrow_geometry_test.c
 IO_RAIL_GEOMETRY_TEST_EXEC = $(TEST_BUILD_DIR)/io_rail_geometry_test
 IO_RAIL_GEOMETRY_TEST_SOURCE = tests/io_rail_geometry_test.c
+CONDITIONAL_JUMP_COMMIT_TEST_EXEC = $(TEST_BUILD_DIR)/conditional_jump_commit_test
 TEXT_BOX_LAYOUT_TEST_EXEC = $(TEST_BUILD_DIR)/text_box_layout_test
 TEXT_BOX_LAYOUT_TEST_SOURCE = tests/text_box_layout_test.c
 TUTORIAL_ARROW_ANIMATION_TEST_EXEC = $(TEST_BUILD_DIR)/tutorial_arrow_animation_test
@@ -118,6 +119,7 @@ TEST_EXECS := \
 	$(BUFFER_LABEL_LAYOUT_TEST_EXEC) \
 	$(EXECUTION_ARROW_GEOMETRY_TEST_EXEC) \
 	$(IO_RAIL_GEOMETRY_TEST_EXEC) \
+	$(CONDITIONAL_JUMP_COMMIT_TEST_EXEC) \
 	$(TEXT_BOX_LAYOUT_TEST_EXEC) \
 	$(TUTORIAL_ARROW_ANIMATION_TEST_EXEC) \
 	$(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC) \
@@ -302,6 +304,7 @@ TEST_EXCLUDE_register_selection_hit = $(S_DIR)/registers_rg.c
 TEST_EXCLUDE_tutorial_arrow_animation = $(S_DIR)/arrow_ar.c $(S_DIR)/tutorial_tr.c
 TEST_EXCLUDE_text_box_layout = $(S_DIR)/text_tx.c $(S_DIR)/ui/run_result_rr.c
 TEST_EXCLUDE_io_rail_geometry = $(S_DIR)/game_mechanics_mc.c
+TEST_EXCLUDE_conditional_jump_commit = $(S_DIR)/game_mechanics_mc.c
 TEST_EXCLUDE_execution_arrow_geometry = $(S_DIR)/arrow_ar.c
 TEST_EXCLUDE_buffer_label_layout = $(S_DIR)/buffers_bf.c
 TEST_EXCLUDE_sector_completion_navigation = $(S_DIR)/stages.c $(S_DIR)/storage/save_sv.c
@@ -364,7 +367,7 @@ TEST_VARIANTS_language_preference_integration = preferences
 
 TEST_SDL_LINK = modal_pointer_capture run_result_render_order registers_highlight_geometry register_selection_hit \
 	highlight_animation_sync tutorial_arrow_animation text_box_layout value_box_transport io_rail_geometry execution_arrow_geometry \
-	buffer_label_layout sector_completion_navigation tutorial_review_stage tutorial_execution tutorial_text \
+	conditional_jump_commit buffer_label_layout sector_completion_navigation tutorial_review_stage tutorial_execution tutorial_text \
 	operand_change_selection operand_highlights level_config_hover level_hover_layout display_resize drawing_outline \
 	code_layout_cly code_edit_ce automatic_jump_label code_renderer_cr code_line_clone operand_feedback instruction_feedback_modal \
 	escape_menu_localization utf8_text sector_selection_layout reset_menu_localization \
@@ -398,6 +401,7 @@ TEST_CODE_EXECS = $(CODE_PROGRAM_CP_TEST_EXEC) $(CODE_EDIT_CE_TEST_EXEC) $(CODE_
 	$(CODE_RENDERER_CR_TEST_EXEC) $(CODE_LINE_CLONE_TEST_EXEC) $(OPERAND_CHANGE_SELECTION_TEST_EXEC)
 TEST_EXECUTION_EXECS = $(CODE_PROGRAM_CP_TEST_EXEC) $(CONTROL_FLOW_CF_TEST_EXEC) $(RUN_RESULT_RENDER_ORDER_TEST_EXEC) \
 	$(VALUE_BOX_TRANSPORT_TEST_EXEC) $(IO_RAIL_GEOMETRY_TEST_EXEC) $(EXECUTION_ARROW_GEOMETRY_TEST_EXEC) \
+	$(CONDITIONAL_JUMP_COMMIT_TEST_EXEC) \
 	$(SECTOR_COMPLETION_NAVIGATION_TEST_EXEC) $(AUTOMATIC_JUMP_LABEL_TEST_EXEC) $(HIGHLIGHT_ANIMATION_SYNC_TEST_EXEC) \
 	$(WIN_CONDITION_TEST_EXEC)
 TEST_TUTORIAL_EXECS = $(TUTORIAL_TEXT_TEST_EXEC) $(TUTORIAL_EXECUTION_TEST_EXEC) $(TUTORIAL_REVIEW_STAGE_TEST_EXEC) \

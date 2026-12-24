@@ -1409,7 +1409,7 @@ static bool handle_oavatar_source_operand(int op_id)
  *	line: the code line that will be executed
  *
  * Return:
- *	Avatar id, the id of the avatar that is under movement
+ *	Avatar id, including the avatar holding ZF while a branch awaits the arrow
  */
 static int handle_source_operand(code_line_t *line)
 {
@@ -1457,9 +1457,10 @@ static int handle_source_operand(code_line_t *line)
 		}
 
 	} else if(op_qty == ONE_OPERAND){
-		if ((line->ins->id == JE || line->ins->id == JNE)
-			&& g_ravatar.op1_retrieved == false){
-			mov_pending = handle_ravatar_source_operand(ZF);	
+		if (line->ins->id == JE || line->ins->id == JNE){
+			if (g_ravatar.op1_retrieved == false){
+				mov_pending = handle_ravatar_source_operand(ZF);
+			}
 			avatar_id = RAVATAR;
 		}
 	}
@@ -1579,14 +1580,16 @@ static void handle_destiny_operand(code_line_t *line, int avatar_id)
 		&& g_ravatar.op1_retrieved == true
 		&& g_ravatar.op_delivered == false){
 			mov_pending = move_avatar_to_operand(&g_ravatar, ZF);
-		if (mov_pending == false && g_ravatar.in_place == false){
+		/* ZF needs the subtraction, which waits for the execution arrow. */
+		if (mov_pending == false && g_ravatar.in_place == false
+			&& g_ravatar.valop == true){
 			rflag_generator(&g_ravatar, ZF);
 			g_ravatar.in_place = true;
 			g_ravatar.mainval.visible_box = true;
 			g_ravatar.secval.visible_box = true;
 			g_ravatar.secval.box = g_ravatar.mainval.box;
 		}
-		if (mov_pending == false){
+		if (mov_pending == false && g_ravatar.in_place == true){
 			int deliver_pending;
 			deliver_pending = deliver_operand(&g_ravatar, ZF);
 			if (deliver_pending == false){

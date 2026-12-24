@@ -204,6 +204,8 @@ bool ar_move_execution_arrow(int instruction_number)
 	
 	bool in_final_position = false;
 
+	int code_y = cw_get_instruction_y_coord(0);
+	g_arrow_exec.box.y = code_y + g_arrow_exec.code_offset_y;
 	int y = get_execution_arrow_target_y(instruction_number);
 	
 	int mdelta = ax_get_arrow_move_delta();
@@ -214,6 +216,7 @@ bool ar_move_execution_arrow(int instruction_number)
 		int delta = ax_get_movement_delta(g_arrow_exec.box.y, y, mdelta);
 		g_arrow_exec.box.y -= delta;
 	}
+	g_arrow_exec.code_offset_y = g_arrow_exec.box.y - code_y;
 	if (g_arrow_exec.box.y == y){
 		in_final_position = true;
 	} 
@@ -237,6 +240,8 @@ void ar_reset_execution_arrow(void)
 	
 	g_arrow_exec.box.x = cb.x - a.w;
 	g_arrow_exec.box.y = get_execution_arrow_target_y(0);
+	g_arrow_exec.code_offset_y =
+		g_arrow_exec.box.y - cw_get_instruction_y_coord(0);
 	g_arrow_exec.box.w = a.w;
 	g_arrow_exec.box.h = a.h;
 	g_arrow_exec.texture = g_exec_arrow;
@@ -938,6 +943,9 @@ void ar_display_arrow(int arrow_id, float animation_limit)
 		} else if (arrow_id == AR_IMM_UP) {
 			SDL_Rect heading = im_get_label_bounds();
 			aptr->box.x = heading.x + heading.w/2 - aptr->box.w/2;
+		} else if (arrow_id == AR_EXEC &&
+		           cp_count(cw_get_code_program()) > 0) {
+			aptr->box.y = cw_get_instruction_y_coord(0) + aptr->code_offset_y;
 		}
 		animate_arrow(aptr, animation_limit);
 	}
