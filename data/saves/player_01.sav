@@ -104,24 +104,24 @@ code_end
 [level 11]
 unlocked = true
 code_begin
-line 01
 MOV rbx, IMMUP0
+line 02
 MOV rax, [ib]
 ADD rax, [ib]
 MOV [ob], rax
 MOV [ob], rbx
-JMP 00
+JMP 01
 code_end
 
 [level 12]
 unlocked = true
 code_begin
-MOV rbx, IMMUP10
+MOV rax, IMMUP10
 line 02
-MOV rax, [ib]
-ADD rax, rbx
-ADD rbx, IMMUP_1
-MOV [ob], rax
+MOV rbx, [ib]
+ADD rbx, rax
+MOV [ob], rbx
+ADD rax, IMMUP_1
 JMP 01
 code_end
 
@@ -143,12 +143,12 @@ code_begin
 line 01
 line 01
 MOV rax, [ib]
+CMP rax, IMMUP7
+JNE 01
 CMP rax, IMMUP0
 JE 09
-CMP rax, IMMUP7
-JNE 00
 MOV [ob], rax
-JMP 01
+JMP 00
 line 08
 code_end
 
@@ -158,16 +158,14 @@ code_begin
 MOV rax, IMMUP0
 line 02
 line 02
-line 02
 MOV rbx, [ib]
 CMP rbx, IMMUP0
-JE 12
+JE 10
 CMP rbx, IMMUP3
-JNE 03
+JNE 02
 ADD rax, IMMUP1
-JE 02
 JMP 01
-line 10
+line 09
 MOV [ob], rax
 code_end
 
