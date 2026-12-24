@@ -244,6 +244,7 @@ static void test_gripper_transfer(void)
 		rectangle_count = 0;
 		draw_avatar_gripper(avatar, body);
 		assert(rectangle_count == 3);
+		assert(SDL_RectEquals(&rectangles[0], &body));
 		const SDL_Rect left_arm = rectangles[1];
 		const SDL_Rect right_arm = rectangles[2];
 		assert(left_arm.x == body.x);
@@ -258,7 +259,23 @@ static void test_gripper_transfer(void)
 		draw_avatar_gripper(avatar, body);
 		assert(rectangles[1].x == body.x + 1);
 		assert(rectangles[2].x + rectangles[2].w == body.x + body.w - 1);
+		assert(rectangles[0].x == rectangles[1].x);
+		assert(rectangles[0].x + rectangles[0].w ==
+			rectangles[2].x + rectangles[2].w);
 		avatar->mainval.visible_box = false;
+
+		avatar->secval.visible_box = true;
+		avatar->secval.box = carried;
+		avatar->secval.box.x += carried.w + carried.h;
+		rectangle_count = 0;
+		draw_avatar_gripper(avatar, body);
+		assert(rectangle_count == 3);
+		const SDL_Rect open_body = rectangles[0];
+		assert(open_body.w > body.w);
+		assert(open_body.x == rectangles[1].x);
+		assert(open_body.x + open_body.w == rectangles[2].x + rectangles[2].w);
+		assert(open_body.y == body.y && open_body.h == body.h);
+		avatar->secval.visible_box = false;
 
 		avatar->secval.box = source;
 		for (int step = 0; step < 1000 && retrieve_operand(avatar); step++) {

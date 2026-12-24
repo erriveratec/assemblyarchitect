@@ -540,7 +540,13 @@ static void draw_avatar_gripper(const avatar_t *avatar, SDL_Rect body)
 		.w = GRIPPER_ARM_WIDTH,
 		.h = GRIPPER_ARM_LENGTH
 	};
-	dw_draw_filled_rectangle(body, avatar->color, avatar->color);
+	const SDL_Rect visual_body = {
+		.x = left_arm.x,
+		.y = body.y,
+		.w = right_arm.x + right_arm.w - left_arm.x,
+		.h = body.h
+	};
+	dw_draw_filled_rectangle(visual_body, avatar->color, avatar->color);
 	dw_draw_filled_rectangle(left_arm, avatar->color, avatar->color);
 	dw_draw_filled_rectangle(right_arm, avatar->color, avatar->color);
 }
