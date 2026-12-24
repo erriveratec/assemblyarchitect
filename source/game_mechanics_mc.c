@@ -522,7 +522,10 @@ static int get_gripper_separation(const avatar_t *avatar, SDL_Rect body)
 static void draw_avatar_gripper(const avatar_t *avatar, SDL_Rect body)
 {
 	const int center_x = body.x + body.w / 2;
-	const int separation = get_gripper_separation(avatar, body);
+	const int separation = !avatar->mainval.visible_box &&
+		!avatar->secval.visible_box ?
+		body.w - 2 * GRIPPER_ARM_WIDTH :
+		get_gripper_separation(avatar, body);
 	const int arm_y = body.y - GRIPPER_ARM_LENGTH;
 
 	const SDL_Rect left_arm = {

@@ -241,6 +241,25 @@ static void test_gripper_transfer(void)
 		assert(carried.y + carried.h == body.y);
 		assert(get_gripper_separation(avatar, body) ==
 			value_width + 2 * GRIPPER_VALUE_CLEARANCE);
+		rectangle_count = 0;
+		draw_avatar_gripper(avatar, body);
+		assert(rectangle_count == 3);
+		const SDL_Rect left_arm = rectangles[1];
+		const SDL_Rect right_arm = rectangles[2];
+		assert(left_arm.x == body.x);
+		assert(right_arm.x + right_arm.w == body.x + body.w);
+		assert(left_arm.w == right_arm.w);
+		assert(left_arm.x + left_arm.w < right_arm.x);
+		assert(left_arm.x + left_arm.w / 2 +
+			right_arm.x + right_arm.w / 2 == 2 * (body.x + body.w / 2));
+
+		avatar->mainval.visible_box = true;
+		rectangle_count = 0;
+		draw_avatar_gripper(avatar, body);
+		assert(rectangles[1].x == body.x + 1);
+		assert(rectangles[2].x + rectangles[2].w == body.x + body.w - 1);
+		avatar->mainval.visible_box = false;
+
 		avatar->secval.box = source;
 		for (int step = 0; step < 1000 && retrieve_operand(avatar); step++) {
 		}
