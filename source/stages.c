@@ -230,6 +230,8 @@ void stage_drawings(int level, int operation_id)
 	 */
 	rr_render(operation_id);
 	trv_draw(g_tutorial_review);
+	/* Modal blockers suppress labels while those interfaces own the frame. */
+	sb_draw_hover_labels();
 }
 
 bool stages_handle_tutorial_review_escape(void)

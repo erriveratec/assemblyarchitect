@@ -746,6 +746,8 @@ static void draw_reset_button(void)
 	memset(&rst_draw, 0, sizeof(rst_draw));
 	tooltip_draws = 0;
 	sb_draw_rst_btn();
+	assert(tooltip_draws == 0);
+	sb_draw_hover_labels();
 }
 
 static void draw_review_button(void)
@@ -753,6 +755,8 @@ static void draw_review_button(void)
 	memset(&review_draw, 0, sizeof(review_draw));
 	tooltip_draws = 0;
 	sb_draw_tutorial_review_btn();
+	assert(tooltip_draws == 0);
+	sb_draw_hover_labels();
 }
 
 static void test_stage_button_hover_labels(void)

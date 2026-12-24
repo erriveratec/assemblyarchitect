@@ -49,6 +49,7 @@ bool sb_are_step_btns_avail(void);
 
 void sb_draw_rst_btn(void);
 void sb_init_rst_btn(void);
+void sb_draw_hover_labels(void);
 void sb_set_tutorial_review_btn_state(bool visible, bool blocked);
 void sb_draw_tutorial_review_btn(void);
 bool sb_chk_rel_tutorial_btn(void);

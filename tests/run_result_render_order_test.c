@@ -46,6 +46,7 @@ enum draw_event {
 	DRAW_LEVEL_UI,
 	DRAW_FLAG_BOXES,
 	DRAW_TUTORIAL,
+	DRAW_HOVER_LABELS,
 	DRAW_RESULT_BOX,
 	DRAW_RESULT_MESSAGE,
 	DRAW_RESULT_BACK,
@@ -116,6 +117,7 @@ static void record_animated_draw(enum draw_event event, float limit)
 #define mc_draw_avatar() record_draw(DRAW_AVATAR)
 #define sb_draw_ret_btn() record_draw(DRAW_RETURN)
 #define sb_draw_rst_btn() record_draw(DRAW_RESET)
+#define sb_draw_hover_labels() record_draw(DRAW_HOVER_LABELS)
 #define lv_level_drawings(level) draw_level(level)
 #define em_get_escape_state() escape_active
 #include "../source/stages.c"
@@ -644,6 +646,7 @@ static void test_render_order(int level, int operation, bool flags_visible)
 			assert(events[cursor++] == DRAW_RESULT_CONTINUE);
 		}
 	}
+	assert(events[cursor++] == DRAW_HOVER_LABELS);
 	assert(cursor == event_count);
 }
 

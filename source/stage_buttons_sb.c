@@ -463,10 +463,6 @@ void sb_draw_rst_btn(void)
 	if (rst_btn == NULL) return;
 	bool blocked = sb_chk_draw_blocked();
 	bt_draw_iface_btn(rst_btn, blocked, g_sfx_iface_hover);
-	if (!blocked && rst_btn->enabled &&
-	    bt_chk_hover_iface_btn(rst_btn)) {
-		sb_draw_cached_label(&rst_btn->r, &reset_label);
-	}
 }
 
 static void sb_refresh_cached_label(sb_cached_label_t *label_cache)
@@ -589,7 +585,19 @@ void sb_draw_tutorial_review_btn(void)
 	bool draw_blocked = blocked || sb_chk_draw_blocked();
 	(void)bt_draw_iface_btn(
 		tutorial_review_btn, draw_blocked, g_sfx_iface_hover);
-	if (!draw_blocked && tutorial_review_btn->enabled &&
+}
+
+void sb_draw_hover_labels(void)
+{
+	if (sb_chk_draw_blocked()) return;
+
+	if (rst_btn != NULL && rst_btn->enabled &&
+	    bt_chk_hover_iface_btn(rst_btn)) {
+		sb_draw_cached_label(&rst_btn->r, &reset_label);
+	}
+
+	if (tutorial_review_visible && !tutorial_review_blocked &&
+	    tutorial_review_btn != NULL && tutorial_review_btn->enabled &&
 	    bt_chk_hover_iface_btn(tutorial_review_btn)) {
 		sb_draw_cached_label(&tutorial_review_btn->r, &tutorial_review_label);
 	}
