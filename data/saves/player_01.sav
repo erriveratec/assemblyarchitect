@@ -51,8 +51,7 @@ code_end
 unlocked = true
 code_begin
 MOV rax, [ib]
-MOV rbx, [ib]
-ADD rax, rbx
+ADD rax, [ib]
 MOV [ob], rax
 code_end
 
