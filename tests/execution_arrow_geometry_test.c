@@ -3,12 +3,20 @@
 #include "draw_dw.h"
 
 static int g_test_drawn_y;
+static bool g_test_reveal_result = true;
+static SDL_Rect g_test_reveal_target;
 #define dw_draw_rotated_texture_fits_h(x, y, h, angle, texture) \
 	((void)(x), (void)(h), (void)(angle), (void)(texture), g_test_drawn_y = (y))
 #define cw_get_code_program test_code_program
 #define cw_get_instruction_y_coord test_instruction_y
 #define cw_get_stage_code_box test_stage_code_box
+static bool test_scroll_to_reveal(SDL_Rect target);
+static SDL_Rect test_visible_code_rect(void);
+#define cw_scroll_to_reveal test_scroll_to_reveal
+#define cw_get_visible_code_rect test_visible_code_rect
 #include "../source/arrow_ar.c"
+#undef cw_get_visible_code_rect
+#undef cw_scroll_to_reveal
 #undef cw_get_code_program
 #undef cw_get_instruction_y_coord
 #undef cw_get_stage_code_box
@@ -36,6 +44,17 @@ int test_instruction_y(int position)
 SDL_Rect test_stage_code_box(void)
 {
 	return (SDL_Rect){.x = 200};
+}
+
+static bool test_scroll_to_reveal(SDL_Rect target)
+{
+	g_test_reveal_target = target;
+	return g_test_reveal_result;
+}
+
+static SDL_Rect test_visible_code_rect(void)
+{
+	return (SDL_Rect){.y = 0, .w = 1000, .h = 1000};
 }
 
 static void assert_centered(int position)
@@ -106,6 +125,35 @@ static void test_arrow_follows_scroll(void)
 	g_test_scroll_y = 0;
 }
 
+static void test_reveal_gates_arrow_arrival(void)
+{
+	const bool saved_reveal_result = g_test_reveal_result;
+	const SDL_Rect saved_reveal_target = g_test_reveal_target;
+	ar_reset_execution_arrow();
+	g_test_reveal_result = false;
+	assert(!ar_move_execution_arrow(0));
+	assert(g_arrow_exec.box.y + g_arrow_exec.box.h / 2 -
+	       cl_get_code_button_size().h / 2 == g_test_reveal_target.y);
+	assert(g_test_reveal_target.h == cl_get_code_button_size().h);
+
+	g_test_reveal_result = true;
+	assert(ar_move_execution_arrow(0));
+	assert(g_arrow_exec.box.y + g_arrow_exec.box.h / 2 -
+	       cl_get_code_button_size().h / 2 == g_test_reveal_target.y);
+
+	ar_reset_execution_arrow();
+	g_test_reveal_target = (SDL_Rect){.y = -1, .h = -1};
+	g_test_reveal_result = true;
+	assert(!ar_move_execution_arrow(3));
+	assert(g_arrow_exec.box.y + g_arrow_exec.box.h / 2 -
+	       cl_get_code_button_size().h / 2 == g_test_reveal_target.y);
+	assert(g_test_reveal_target.h == cl_get_code_button_size().h);
+
+	g_test_reveal_result = saved_reveal_result;
+	g_test_reveal_target = saved_reveal_target;
+	ar_reset_execution_arrow();
+}
+
 static void test_canonical_canvas(bool fast)
 {
 	ax_set_arrow_mdelta(fast);
@@ -140,6 +188,7 @@ int main(void)
 	test_canonical_canvas(false);
 	test_canonical_canvas(true);
 	test_arrow_follows_scroll();
+	test_reveal_gates_arrow_arrival();
 	cp_destroy(g_test_program);
 	return 0;
 }

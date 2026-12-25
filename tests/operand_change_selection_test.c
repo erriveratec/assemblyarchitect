@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include "../source/code_window_cw_internal.h"
 
@@ -932,6 +933,73 @@ static void test_scroll_moves_rows_with_line_numbers(void)
 	g_text_box = saved_text_box;
 }
 
+static void test_execution_scroll_reveals_last_row_without_hover(void)
+{
+	reset_fixture();
+	SDL_Rect saved_scroll_box = g_scroll_box;
+	SDL_Rect saved_text_box = g_text_box;
+	SDL_Rect saved_code_box = g_code_box;
+	int saved_pending_scroll = g_code_window.pending_scroll_y;
+	SDL_Rect stage = cw_get_stage_code_box();
+	int border = um_border_width();
+	int spacing = code_line_spacing();
+	g_scroll_box = (SDL_Rect){
+		.x = stage.x, .y = stage.y - 100, .w = stage.w,
+		.h = stage.h + 600
+	};
+	g_code_box = (SDL_Rect){
+		.x = stage.x, .y = stage.y, .w = stage.w,
+		.h = spacing * 4 + 2 * border
+	};
+	g_text_box = (SDL_Rect){stage.x, stage.y - 100, 0, 20};
+	for (int index = 0; index < 12; index++) {
+		code_line_t *line = add_line(MOV, true, true);
+		line->ins->b->r.y = get_code_line_y(index);
+		line->ins->b->r.h = cl_get_code_button_size().h;
+		line->op1->b->r.y = line->ins->b->r.y;
+		line->op2->b->r.y = line->ins->b->r.y;
+	}
+	assert(!in_code_window());
+
+	code_line_t *last = cp_get(
+		cw_get_program_for_testing(),
+		cp_count(cw_get_program_for_testing()) - 1);
+	SDL_Rect row = last->ins->b->r;
+	SDL_Rect viewport = cw_get_visible_code_rect();
+	assert(row.y > viewport.y + viewport.h);
+	int max_steps = abs(row.y - viewport.y) + 1;
+	bool revealed = false;
+	for (int step = 0; step < max_steps && !revealed; step++) {
+		row = last->ins->b->r;
+		revealed = cw_scroll_to_reveal(row);
+		if (!revealed) {
+			advance_code_scroll();
+			assert_rows_at_line_positions();
+		}
+	}
+	assert(revealed);
+	row = last->ins->b->r;
+	viewport = cw_get_visible_code_rect();
+	assert(row.y >= viewport.y);
+	assert(row.y + row.h <= viewport.y + viewport.h);
+	assert_rows_at_line_positions();
+
+	g_code_window.pending_scroll_y = INT_MAX;
+	assert(cw_scroll_to_reveal(row));
+	assert(g_code_window.pending_scroll_y < INT_MAX);
+	advance_code_scroll();
+	assert_rows_at_line_positions();
+	row = last->ins->b->r;
+	assert(row.y >= viewport.y);
+	assert(row.y + row.h <= viewport.y + viewport.h);
+
+	reset_fixture();
+	g_scroll_box = saved_scroll_box;
+	g_text_box = saved_text_box;
+	g_code_box = saved_code_box;
+	g_code_window.pending_scroll_y = saved_pending_scroll;
+}
+
 int main(void)
 {
 	cw_create_code_list();
@@ -965,6 +1033,7 @@ int main(void)
 	test_incomplete_transfer_replacement();
 	test_clear_code_list_releases_claims();
 	test_scroll_moves_rows_with_line_numbers();
+	test_execution_scroll_reveals_last_row_without_hover();
 	cw_destroy_code_window_assets();
 	puts("operand change selection tests passed");
 	return 0;

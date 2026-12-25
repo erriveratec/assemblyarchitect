@@ -143,13 +143,24 @@ code_begin
 line 01
 line 01
 MOV rax, [ib]
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
+MOV rax, rax
 CMP rax, IMMUP7
 JNE 01
 CMP rax, IMMUP0
-JE 09
+JE 19
 MOV [ob], rax
 JMP 00
-line 08
+line 18
+MOV rax, rax
 code_end
 
 [level 15]

@@ -80,6 +80,18 @@ ce_result_t cw_assign_op_to_line_with_diagnostic(
 	operand_t *op, code_line_t *line, ce_diagnostic_t *diagnostic);
 void cw_highlight_code_pending_operand(void);
 SDL_Rect cw_get_stage_code_box(void);
+/* Returns the visible code viewport in logical-canvas coordinates, inset by
+ * the code frame border. Returns an empty rectangle when the viewport is
+ * unavailable. Does not mutate code-window state or allocate.
+ */
+SDL_Rect cw_get_visible_code_rect(void);
+/* Requests an eased reveal of target.y/target.h in the visible code viewport;
+ * target is in logical-canvas coordinates and x/w are ignored. Positive
+ * pending deltas move content down. Clamps existing pending scroll to keep the
+ * target visible. Returns true when already revealed or layout is unavailable;
+ * false means reveal is still needed. Does not allocate or mutate the program.
+ */
+bool cw_scroll_to_reveal(SDL_Rect target);
 /* Borrowed model view; callers must not mutate program ordering or ownership. */
 const code_program_t *cw_get_code_program(void);
 #endif

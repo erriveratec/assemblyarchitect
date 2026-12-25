@@ -143,3 +143,44 @@ int cly_code_line_position_at_y(
 	}
 	return -1;
 }
+
+bool cly_calculate_reveal_scroll_range(
+	SDL_Rect viewport, int target_y, int target_h, int margin,
+	int min_delta, int max_delta, int *out_lo, int *out_hi)
+{
+	if (out_lo == NULL || out_hi == NULL || viewport.h <= 0 ||
+	    target_h <= 0 || min_delta > max_delta) {
+		return false;
+	}
+
+	if (margin < 0) {
+		margin = 0;
+	}
+	int64_t low = (int64_t)viewport.y + margin - target_y;
+	int64_t high = (int64_t)viewport.y + viewport.h - margin -
+	               target_y - target_h;
+	if (low > high) {
+		margin = (viewport.h - target_h) / 2;
+		if (margin < 0) {
+			margin = 0;
+		}
+		low = (int64_t)viewport.y + margin - target_y;
+		high = (int64_t)viewport.y + viewport.h - margin -
+		       target_y - target_h;
+		if (low > high) {
+			low = (int64_t)viewport.y - target_y;
+			high = low;
+		}
+	}
+
+	int64_t constrained_low = low > min_delta ? low : min_delta;
+	int64_t constrained_high = high < max_delta ? high : max_delta;
+	if (constrained_low > constrained_high) {
+		int nearest = high < min_delta ? min_delta : max_delta;
+		constrained_low = nearest;
+		constrained_high = nearest;
+	}
+	*out_lo = (int)constrained_low;
+	*out_hi = (int)constrained_high;
+	return true;
+}

@@ -42,11 +42,62 @@ static void test_hit_test_boundaries(void)
 	assert(cly_code_line_position_at_y(100, 40, 2, 180) == -1);
 }
 
+static void test_reveal_scroll_ranges(void)
+{
+	const SDL_Rect viewport = {.x = 0, .y = 100, .w = 200, .h = 100};
+	int low = 99;
+	int high = 99;
+	assert(cly_calculate_reveal_scroll_range(
+		viewport, 130, 20, 10, -200, 200, &low, &high));
+	assert(low <= 0 && high >= 0);
+
+	assert(cly_calculate_reveal_scroll_range(
+		viewport, 250, 20, 10, -200, 200, &low, &high));
+	assert(low < 0 && high < 0);
+	assert(250 + low >= viewport.y + 10);
+	assert(250 + 20 + high <= viewport.y + viewport.h - 10);
+
+	assert(cly_calculate_reveal_scroll_range(
+		viewport, 0, 20, 10, -200, 200, &low, &high));
+	assert(low > 0 && high > 0);
+	assert(low >= viewport.y + 10);
+	assert(20 + high <= viewport.y + viewport.h - 10);
+
+	assert(cly_calculate_reveal_scroll_range(
+		viewport, 500, 20, 10, -50, 20, &low, &high));
+	assert(low == -50 && high == -50);
+	assert(low >= -50 && high <= 20);
+
+	SDL_Rect small_viewport = viewport;
+	small_viewport.h = 20;
+	int target_y = 50;
+	assert(cly_calculate_reveal_scroll_range(
+		small_viewport, target_y, 30, 8, -200, 200, &low, &high));
+	assert(low == high);
+	assert(target_y + low == small_viewport.y);
+
+	low = 17;
+	high = 23;
+	assert(!cly_calculate_reveal_scroll_range(
+		viewport, 0, 20, 0, 1, 0, &low, &high));
+	assert(low == 17 && high == 23);
+	assert(!cly_calculate_reveal_scroll_range(
+		(SDL_Rect){.h = 0}, 0, 20, 0, -1, 1, &low, &high));
+	assert(low == 17 && high == 23);
+	assert(!cly_calculate_reveal_scroll_range(
+		viewport, 0, 0, 0, -1, 1, &low, &high));
+	assert(low == 17 && high == 23);
+	assert(!cly_calculate_reveal_scroll_range(
+		viewport, 0, 20, 0, -1, 1, NULL, &high));
+	assert(low == 17 && high == 23);
+}
+
 int main(void)
 {
 	test_challenge_frame_clipping();
 	test_pending_operand_animation_geometry();
 	test_hit_test_boundaries();
+	test_reveal_scroll_ranges();
 	puts("code layout tests passed");
 	return 0;
 }

@@ -20,5 +20,21 @@ SDL_Rect cly_code_line_rect(SDL_Rect base, int x_offset, int spacing,
 bool cly_rect_contains_point(SDL_Rect rect, int x, int y);
 int cly_code_line_position_at_y(
 	int first_y, int spacing, int list_size, int y);
+/* Calculates scroll-delta bounds in logical-canvas coordinates.
+ * viewport: visible viewport rectangle; only y/h are used.
+ * target_y/target_h: target span's current logical-canvas y and height.
+ * margin: requested context space above/below the target; negatives act as 0.
+ * min_delta/max_delta: inclusive content-scroll delta limits.
+ * out_lo/out_hi: caller-owned outputs for the inclusive valid delta interval.
+ * Positive deltas move content down; negative deltas move it up. If the
+ * requested margin leaves no room, it is reduced to fit; a target taller than
+ * the viewport aligns its top with the viewport top. The interval is
+ * intersected with the content limits, or collapsed to the nearest limit
+ * when they do not intersect. Returns false for invalid dimensions/ranges or
+ * NULL outputs, without changing outputs.
+ */
+bool cly_calculate_reveal_scroll_range(
+	SDL_Rect viewport, int target_y, int target_h, int margin,
+	int min_delta, int max_delta, int *out_lo, int *out_hi);
 
 #endif

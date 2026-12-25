@@ -7,10 +7,10 @@ claim that every invariant is proven.
 
 | Existing file | Responsibility |
 | --- | --- |
-| `source/code_window_cw.c` | Orchestration and remaining compatibility implementation: SDL-backed line construction and clone factories, label/jump operand rebuilding, save entry points, hit acquisition, layout coordination, scrolling and animation claims |
+| `source/code_window_cw.c` | Orchestration and remaining compatibility implementation: SDL-backed line construction and clone factories, label/jump operand rebuilding, save entry points, hit acquisition, layout coordination, wheel scrolling, execution-follow reveal, and animation claims |
 | `source/code_program_cp.{c,h}` | Ordered line owner using existing `List`; production and direct-source fixtures use read-only indexed and iterator APIs, with no raw-list compatibility view |
 | `source/control_flow_cf.{c,h}` | Production stable identity assignment, v1 positional target translation, target repair/resolution, validation and jump execution-state intervals; SDL operand presentation remains in `cw_*` |
-| `source/code_layout_cly.{c,h}` | Pure value-based rectangle, spacing, offset, row-position and strict-boundary hit calculations; some geometry remains in `cw_*` |
+| `source/code_layout_cly.{c,h}` | Pure value-based rectangle, spacing, offset, row-position, reveal-scroll range, and strict-boundary hit calculations; some geometry remains in `cw_*` |
 | `source/code_edit_ce.{c,h}` | Explicit edit-session state, result-valued operand/line mutations, reusable result-valued deep cloning, and pending-operand queries used by production callers |
 | `source/gameplay/operand_feedback_of.{c,h}` | Strict locale-CFG repositories for stable operand-feedback diagnostics; validates exact diagnostic and behavior-metadata parity, protected terms, and syntax between locales |
 | `source/ui/instruction_feedback_if.{c,h}` | Instruction Feedback controller; owns localized styled messages and heading textures, refreshes them transactionally by localization revision, captures modal pointer input, and preserves the pending edit session |
@@ -45,7 +45,12 @@ cancellation; held-instruction editing; layout/scroll setters and queries;
 drawing/highlights and sorting. Semantic execution reset, operand-slot state
 transitions, and pure instruction spacing are delegated to `control_flow_cf`,
 `code_edit_ce`, and `code_layout_cly`; the reset coordinator remains in `cw_*`
-to release presentation animation claims.
+to release presentation animation claims. `cw_get_visible_code_rect` provides
+the border-inset viewport in logical-canvas coordinates, and
+`cw_scroll_to_reveal` clamps the controller-owned pending scroll so an execution
+row remains visible while the existing eased frame advancement moves content.
+Scroll advancement no longer depends on pointer hover; wheel input itself is
+still acquired only while the pointer is over the code window.
 `cw_get_append_insertion_slot_rect` returns the full instruction-button bounds
 for `cp_count(program)` in the current committed logical-canvas layout. It
 fails without changing its output when the program, scroll/layout, or renderer

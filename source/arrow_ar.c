@@ -193,7 +193,7 @@ static int get_execution_arrow_target_y(int instruction_number)
  *	instruction_number: The number of the current instruction being executed
  *
  * Return:
- * 	Bool indicating if arrow is in final position
+ * 	True when the arrow is aligned and its row is revealed
  */
 bool ar_move_execution_arrow(int instruction_number)
 {
@@ -217,10 +217,16 @@ bool ar_move_execution_arrow(int instruction_number)
 		g_arrow_exec.box.y -= delta;
 	}
 	g_arrow_exec.code_offset_y = g_arrow_exec.box.y - code_y;
-	if (g_arrow_exec.box.y == y){
+	if (g_arrow_exec.box.y == y) {
 		in_final_position = true;
-	} 
-	return in_final_position;
+	}
+	SDL_Rect button = cl_get_code_button_size();
+	SDL_Rect row = {
+		.y = g_arrow_exec.box.y + g_arrow_exec.box.h / 2 - button.h / 2,
+		.h = button.h
+	};
+	bool revealed = cw_scroll_to_reveal(row);
+	return in_final_position && revealed;
 }
 
 
@@ -945,7 +951,17 @@ void ar_display_arrow(int arrow_id, float animation_limit)
 			aptr->box.x = heading.x + heading.w/2 - aptr->box.w/2;
 		} else if (arrow_id == AR_EXEC &&
 		           cp_count(cw_get_code_program()) > 0) {
-			aptr->box.y = cw_get_instruction_y_coord(0) + aptr->code_offset_y;
+			int arrow_y =
+				cw_get_instruction_y_coord(0) + aptr->code_offset_y;
+			SDL_Rect viewport = cw_get_visible_code_rect();
+			int64_t arrow_center = (int64_t)arrow_y + aptr->box.h / 2;
+			int64_t viewport_bottom =
+				(int64_t)viewport.y + viewport.h;
+			if (viewport.h <= 0 || arrow_center < viewport.y ||
+			    arrow_center >= viewport_bottom) {
+				return;
+			}
+			aptr->box.y = arrow_y;
 		}
 		animate_arrow(aptr, animation_limit);
 	}

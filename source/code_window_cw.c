@@ -220,7 +220,9 @@ static void set_code_box_member(int value, int member);
 static void set_text_box_member(int value, int member);
 static void code_box_height_adjust(void);
 static void adjust_code_box_position(void);
+static void advance_code_scroll(void);
 static void shift_code_lines_y(int delta);
+static bool get_content_scroll_delta_limits(int *min_delta, int *max_delta);
 static int get_label_operand_value(code_line_t *line);
 static operand_t *create_label_operand(code_line_t *line);
 static operand_t *create_saved_label_operand(int op1_id);
@@ -428,6 +430,73 @@ SDL_Rect cw_get_stage_code_box(void)
 	SDL_Rect ib = il_get_initial_instruction_bounds();
 	SDL_Rect sb = sb_get_stage_btns();
 	return cly_calculate_stage_code_box(ib, sb, CODE_BOX_W, CODE_BOX_Y);
+}
+
+static bool get_content_scroll_delta_limits(int *min_delta, int *max_delta)
+{
+	if (min_delta == NULL || max_delta == NULL) {
+		return false;
+	}
+	SDL_Rect stage = cw_get_stage_code_box();
+	SDL_Rect content = get_scroll_box();
+	if (stage.h <= 0 || content.h <= 0) {
+		return false;
+	}
+	int64_t minimum = (int64_t)stage.y + stage.h -
+	                  ((int64_t)content.y + content.h);
+	int64_t maximum = (int64_t)stage.y - content.y;
+	if (minimum > maximum) {
+		return false;
+	}
+	if (minimum < INT_MIN + 1LL) minimum = INT_MIN + 1LL;
+	if (minimum > INT_MAX) minimum = INT_MAX;
+	if (maximum < INT_MIN + 1LL) maximum = INT_MIN + 1LL;
+	if (maximum > INT_MAX) maximum = INT_MAX;
+	*min_delta = (int)minimum;
+	*max_delta = (int)maximum;
+	return true;
+}
+
+SDL_Rect cw_get_visible_code_rect(void)
+{
+	int border = um_border_width();
+	if (border < 0) {
+		return (SDL_Rect){0};
+	}
+	int64_t x = (int64_t)g_code_box.x + border;
+	int64_t y = (int64_t)g_code_box.y + border;
+	int64_t width = (int64_t)g_code_box.w - 2LL * border;
+	int64_t height = (int64_t)g_code_box.h - 2LL * border;
+	if (x < INT_MIN || x > INT_MAX || y < INT_MIN || y > INT_MAX ||
+	    width <= 0 || width > INT_MAX || height <= 0 || height > INT_MAX ||
+	    x + width > INT_MAX || y + height > INT_MAX) {
+		return (SDL_Rect){0};
+	}
+	return (SDL_Rect){
+		.x = (int)x, .y = (int)y,
+		.w = (int)width, .h = (int)height
+	};
+}
+
+bool cw_scroll_to_reveal(SDL_Rect target)
+{
+	SDL_Rect viewport = cw_get_visible_code_rect();
+	int min_delta;
+	int max_delta;
+	int low;
+	int high;
+	if (!get_content_scroll_delta_limits(&min_delta, &max_delta) ||
+	    !cly_calculate_reveal_scroll_range(
+		    viewport, target.y, target.h, code_line_spacing(),
+		    min_delta, max_delta, &low, &high)) {
+		return true;
+	}
+	if (g_code_window.pending_scroll_y < low) {
+		g_code_window.pending_scroll_y = low;
+	} else if (g_code_window.pending_scroll_y > high) {
+		g_code_window.pending_scroll_y = high;
+	}
+	return low <= 0 && high >= 0;
 }
 
 /* Function: cw_init_code_window_texture
@@ -1648,31 +1717,60 @@ static void code_box_height_adjust(void)
  */
 static void adjust_code_box_position(void)
 {
-	g_code_window.pending_scroll_y += 3*ms_get_mouse_scroll_y();
+	if (in_code_window()) {
+		int64_t pending = (int64_t)g_code_window.pending_scroll_y +
+		                  3LL * ms_get_mouse_scroll_y();
+		if (pending > INT_MAX) pending = INT_MAX;
+		if (pending < INT_MIN + 1LL) pending = INT_MIN + 1LL;
+		g_code_window.pending_scroll_y = (int)pending;
+	}
+	advance_code_scroll();
+}
+
+static int code_scroll_step_limit(void)
+{
+	int code_window_delta = ax_get_cw_move_delta();
+	int arrow_delta = ax_get_arrow_move_delta();
+	return code_window_delta > arrow_delta ? code_window_delta : arrow_delta;
+}
+
+static void advance_code_scroll(void)
+{
 	SDL_Rect cb = cw_get_stage_code_box();
 	SDL_Rect codbox = get_scroll_box();
 
 	int cur_y = codbox.y;
 	int max_upper_border_y = cb.y;
-	int min_lower_border_y = cb.y + cb.h;
+	int64_t min_lower_border_y = (int64_t)cb.y + cb.h;
 
 	if (cur_y >= max_upper_border_y && g_code_window.pending_scroll_y > 0){
 		g_code_window.pending_scroll_y = 0;
 	} 
-	if ((cur_y + codbox.h) <= min_lower_border_y &&
+	if (((int64_t)cur_y + codbox.h) <= min_lower_border_y &&
 	    g_code_window.pending_scroll_y < 0){
 		g_code_window.pending_scroll_y = 0;
 	}
 
-	int mdelta = ax_get_cw_move_delta();
+	int mdelta = code_scroll_step_limit();
 	int delta = ax_get_movement_delta(
 		0, g_code_window.pending_scroll_y, mdelta);
 
 	if (g_code_window.pending_scroll_y != 0){
+		int min_delta;
+		int max_delta;
+		if (!get_content_scroll_delta_limits(&min_delta, &max_delta)) {
+			return;
+		}
 		SDL_Rect tb = cw_get_text_box_rect();
 		int text_box_y = tb.y;
 		
 		if (g_code_window.pending_scroll_y < 0){
+			int64_t available = -(int64_t)min_delta;
+			if (available <= 0) {
+				g_code_window.pending_scroll_y = 0;
+				return;
+			}
+			if (delta > available) delta = (int)available;
 			cur_y -= delta;
 			set_code_box_member(cur_y, MEMBER_Y);
 			text_box_y -= delta;
@@ -1680,6 +1778,11 @@ static void adjust_code_box_position(void)
 			shift_code_lines_y(-delta);
 			g_code_window.pending_scroll_y += delta;
 		} else if (g_code_window.pending_scroll_y > 0){
+			if (max_delta <= 0) {
+				g_code_window.pending_scroll_y = 0;
+				return;
+			}
+			if (delta > max_delta) delta = max_delta;
 			cur_y += delta;
 			set_code_box_member(cur_y, MEMBER_Y);
 			text_box_y += delta;
@@ -1730,9 +1833,7 @@ void cw_draw_code_window(void)
 {
 	(void)cw_refresh_challenge_text();
 	code_box_height_adjust();
-	if (in_code_window()) {
-		adjust_code_box_position();
-	}
+	adjust_code_box_position();
 	float animation_limit = cw_get_challenge_highlight_limit();
 	cr_visual_state_t visual_state = get_code_renderer_visual_state();
 	SDL_Rect stage_code_box = cw_get_stage_code_box();
