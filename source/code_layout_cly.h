@@ -18,6 +18,8 @@ int cly_code_line_y(int base_y, int spacing, int position, int list_size);
 SDL_Rect cly_code_line_rect(SDL_Rect base, int x_offset, int spacing,
 	int position, int list_size);
 bool cly_rect_contains_point(SDL_Rect rect, int x, int y);
+/* Uses half-open rectangle bounds; false for empty rectangles. */
+bool cly_rect_contains_rect(SDL_Rect outer, SDL_Rect inner);
 int cly_code_line_position_at_y(
 	int first_y, int spacing, int list_size, int y);
 /* Calculates scroll-delta bounds in logical-canvas coordinates.

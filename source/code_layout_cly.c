@@ -129,6 +129,19 @@ bool cly_rect_contains_point(SDL_Rect rect, int x, int y)
 		y > rect.y && y < rect.y + rect.h;
 }
 
+bool cly_rect_contains_rect(SDL_Rect outer, SDL_Rect inner)
+{
+	if (outer.w <= 0 || outer.h <= 0 || inner.w <= 0 || inner.h <= 0) {
+		return false;
+	}
+	int64_t outer_right = (int64_t)outer.x + outer.w;
+	int64_t outer_bottom = (int64_t)outer.y + outer.h;
+	int64_t inner_right = (int64_t)inner.x + inner.w;
+	int64_t inner_bottom = (int64_t)inner.y + inner.h;
+	return inner.x >= outer.x && inner.y >= outer.y &&
+		inner_right <= outer_right && inner_bottom <= outer_bottom;
+}
+
 int cly_code_line_position_at_y(
 	int first_y, int spacing, int list_size, int y)
 {

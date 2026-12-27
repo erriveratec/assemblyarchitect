@@ -58,6 +58,9 @@ static code_line_t *add_line(int instruction_id, bool has_op1, bool has_op2)
 	*fixture = (line_fixture_t){0};
 	fixture->instruction.id = instruction_id;
 	fixture->instruction.b = &fixture->instruction_button;
+	fixture->instruction_button.r = (SDL_Rect){
+		.x = 10, .y = 100 + index * 40, .w = 90, .h = 40
+	};
 	fixture->line.ins = &fixture->instruction;
 	fixture->line.state = COMPLETE;
 	for (int position = 0; position < 2; position++) {
@@ -84,6 +87,24 @@ static void release_at(int x, int y)
 	event.button.x = x;
 	event.button.y = y;
 	ms_mouse_button_handler(event);
+}
+
+static void press_at(int x, int y, Uint8 button)
+{
+	SDL_Event event = {0};
+	event.type = SDL_MOUSEBUTTONDOWN;
+	event.button.button = button;
+	event.button.state = SDL_PRESSED;
+	event.button.x = x;
+	event.button.y = y;
+	ms_mouse_button_handler(event);
+}
+
+static void set_line_y(code_line_t *line, int y)
+{
+	line->ins->b->r.y = y;
+	if (line->op1 != NULL) line->op1->b->r.y = y;
+	if (line->op2 != NULL) line->op2->b->r.y = y;
 }
 
 static void assert_reset(btn_t *button)
@@ -1000,10 +1021,107 @@ static void test_execution_scroll_reveals_last_row_without_hover(void)
 	g_code_window.pending_scroll_y = saved_pending_scroll;
 }
 
+static void test_visibility_restricts_new_interactions(void)
+{
+	reset_fixture();
+	SDL_Rect saved_code_box = g_code_box;
+	cw_set_code_box((SDL_Rect){.x = 0, .y = 0, .w = 500, .h = 300});
+	SDL_Rect viewport = cw_get_visible_code_rect();
+	assert(viewport.h > 60);
+	code_line_t *visible = add_line(MOV, true, true);
+	code_line_t *partial = add_line(ADD, true, true);
+	code_line_t *hidden = add_line(CMP, true, true);
+	set_line_y(visible, viewport.y + 5);
+	set_line_y(partial, viewport.y + viewport.h - 20);
+	set_line_y(hidden, viewport.y + viewport.h + 10);
+
+	press_at(visible->ins->b->r.x + 5, visible->ins->b->r.y + 5,
+	         SDL_BUTTON_LEFT);
+	assert(cw_chk_click_code());
+	assert(cw_get_clicked_code() == visible);
+	ms_init_mouse();
+
+	SDL_Rect narrow_code_box = g_code_box;
+	narrow_code_box.w = 250;
+	cw_set_code_box(narrow_code_box);
+	press_at(visible->ins->b->r.x + 5, visible->ins->b->r.y + 5,
+	         SDL_BUTTON_LEFT);
+	assert(!cw_chk_click_code());
+	assert(cw_get_clicked_code() == NULL);
+	ms_init_mouse();
+	cw_set_code_box((SDL_Rect){.x = 0, .y = 0, .w = 500, .h = 300});
+
+	press_at(partial->ins->b->r.x + 5,
+	         viewport.y + viewport.h - 5, SDL_BUTTON_LEFT);
+	assert(!cw_chk_click_code());
+	assert(cw_get_clicked_code() == NULL);
+	ms_init_mouse();
+
+	press_at(hidden->ins->b->r.x + 5, hidden->ins->b->r.y + 5,
+	         SDL_BUTTON_LEFT);
+	assert(!cw_chk_click_code());
+	assert(cw_get_clicked_code() == NULL);
+	ms_init_mouse();
+
+	release_at(visible->op1->b->r.x + 5, visible->op1->b->r.y + 5);
+	assert(cw_chk_click_code_op());
+	cw_change_clicked_code_line_state();
+	assert(visible->state == CHANGING_OP1);
+	cw_cancel_pending_operand_change();
+	ms_init_mouse();
+
+	release_at(partial->op2->b->r.x + 5,
+	           viewport.y + viewport.h - 5);
+	assert(!cw_chk_click_code_op());
+	cw_change_clicked_code_line_state();
+	assert(partial->state == COMPLETE);
+	ms_init_mouse();
+
+	release_at(hidden->op2->b->r.x + 5, hidden->op2->b->r.y + 5);
+	assert(!cw_chk_click_code_op());
+	assert(!cw_chk_click_code_op2(cp_count(cw_get_program_for_testing())));
+	cw_change_clicked_code_line_state();
+	assert(hidden->state == COMPLETE);
+	ms_init_mouse();
+
+	set_line_y(hidden, viewport.y + 80);
+	release_at(hidden->op2->b->r.x + 5, hidden->op2->b->r.y + 5);
+	assert(cw_chk_click_code_op());
+	assert(cw_chk_click_code_op2(cp_count(cw_get_program_for_testing())));
+	cw_change_clicked_code_line_state();
+	assert(hidden->state == CHANGING_OP2);
+	cw_cancel_pending_operand_change();
+	ms_init_mouse();
+
+	press_at(visible->ins->b->r.x + 5, visible->ins->b->r.y + 5,
+	         SDL_BUTTON_RIGHT);
+	assert(cw_chk_rclick_code());
+	assert(cw_get_rclicked_code() == visible);
+	ms_init_mouse();
+
+	set_line_y(partial, viewport.y + viewport.h - 20);
+	press_at(partial->ins->b->r.x + 5,
+	         viewport.y + viewport.h - 5, SDL_BUTTON_RIGHT);
+	assert(!cw_chk_rclick_code());
+	assert(cw_get_rclicked_code() == NULL);
+	ms_init_mouse();
+
+	set_line_y(hidden, viewport.y + viewport.h + 10);
+	press_at(hidden->ins->b->r.x + 5, hidden->ins->b->r.y + 5,
+	         SDL_BUTTON_RIGHT);
+	assert(!cw_chk_rclick_code());
+	assert(cw_get_rclicked_code() == NULL);
+	ms_init_mouse();
+
+	reset_fixture();
+	g_code_box = saved_code_box;
+}
+
 int main(void)
 {
 	cw_create_code_list();
 	ms_init_mouse();
+	cw_set_code_box((SDL_Rect){.x = 0, .y = 0, .w = 500, .h = 1000});
 	add_line(MOV, false, true);
 	code_line_t *first_line = cp_get(cw_get_program_for_testing(), 0);
 	assert(first_line->op1 == NULL);
@@ -1032,6 +1150,7 @@ int main(void)
 	test_incomplete_transfer_click_away();
 	test_incomplete_transfer_replacement();
 	test_clear_code_list_releases_claims();
+	test_visibility_restricts_new_interactions();
 	test_scroll_moves_rows_with_line_numbers();
 	test_execution_scroll_reveals_last_row_without_hover();
 	cw_destroy_code_window_assets();

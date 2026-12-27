@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -40,6 +41,24 @@ static void test_hit_test_boundaries(void)
 	assert(cly_code_line_position_at_y(100, 40, 2, 139) == 0);
 	assert(cly_code_line_position_at_y(100, 40, 2, 140) == 1);
 	assert(cly_code_line_position_at_y(100, 40, 2, 180) == -1);
+}
+
+static void test_rectangle_containment(void)
+{
+	const SDL_Rect outer = {.x = 10, .y = 20, .w = 30, .h = 40};
+	assert(cly_rect_contains_rect(
+		outer, (SDL_Rect){.x = 10, .y = 20, .w = 30, .h = 40}));
+	assert(cly_rect_contains_rect(
+		outer, (SDL_Rect){.x = 11, .y = 21, .w = 29, .h = 39}));
+	assert(!cly_rect_contains_rect(
+		outer, (SDL_Rect){.x = 9, .y = 20, .w = 10, .h = 10}));
+	assert(!cly_rect_contains_rect(
+		outer, (SDL_Rect){.x = 10, .y = 20, .w = 31, .h = 10}));
+	assert(!cly_rect_contains_rect(
+		outer, (SDL_Rect){.x = 10, .y = 20, .w = 0, .h = 10}));
+	assert(cly_rect_contains_rect(
+		(SDL_Rect){.x = INT_MAX - 10, .y = 0, .w = 20, .h = 10},
+		(SDL_Rect){.x = INT_MAX - 5, .y = 1, .w = 10, .h = 8}));
 }
 
 static void test_reveal_scroll_ranges(void)
@@ -97,6 +116,7 @@ int main(void)
 	test_challenge_frame_clipping();
 	test_pending_operand_animation_geometry();
 	test_hit_test_boundaries();
+	test_rectangle_containment();
 	test_reveal_scroll_ranges();
 	puts("code layout tests passed");
 	return 0;

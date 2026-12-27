@@ -480,7 +480,7 @@ SDL_Rect cw_get_visible_code_rect(void)
 
 bool cw_scroll_to_reveal(SDL_Rect target)
 {
-	SDL_Rect viewport = cw_get_visible_code_rect();
+	const SDL_Rect viewport = cw_get_visible_code_rect();
 	int min_delta;
 	int max_delta;
 	int low;
@@ -1160,12 +1160,35 @@ void cw_create_code_list(void)
  *	NULL if not button was clicked
  *
  */
+static bool cw_is_code_line_fully_visible(
+	const code_line_t *line, SDL_Rect viewport)
+{
+	if (line == NULL || line->ins == NULL || line->ins->b == NULL) {
+		return false;
+	}
+	if (!cly_rect_contains_rect(viewport, line->ins->b->r)) {
+		return false;
+	}
+	const operand_t *operands[] = {line->op1, line->op2};
+	for (size_t index = 0; index < sizeof(operands) / sizeof(operands[0]);
+	     index++) {
+		if (operands[index] != NULL &&
+		    (operands[index]->b == NULL ||
+		     !cly_rect_contains_rect(viewport, operands[index]->b->r))) {
+			return false;
+		}
+	}
+	return true;
+}
+
 code_line_t *cw_get_clicked_code(void)
 {
 	code_line_t *clicked = NULL;
+	const SDL_Rect viewport = cw_get_visible_code_rect();
 	for (int index = 0; index < cp_count(g_code_window.program); index++) {
 		code_line_t *c = cp_get(g_code_window.program, index);
-		if (true == bt_btn_clicked(c->ins->b)){
+		if (cw_is_code_line_fully_visible(c, viewport) &&
+		    bt_btn_clicked(c->ins->b)) {
 			clicked = c;
 		} 
 	}
@@ -1187,9 +1210,12 @@ code_line_t *cw_get_clicked_code(void)
 code_line_t *cw_get_rclicked_code(void)
 {
 	code_line_t *clicked = NULL;
+	const SDL_Rect viewport = cw_get_visible_code_rect();
 	for (int index = 0; index < cp_count(g_code_window.program); index++) {
 		code_line_t *c = cp_get(g_code_window.program, index);
-		if (bt_btn_rclicked(c->ins->b) == true){
+		if (cw_is_code_line_fully_visible(c, viewport) &&
+		    c->ins->id != LABEL &&
+		    bt_btn_rclicked(c->ins->b)) {
 			clicked = c;
 		} 
 	}
@@ -1212,9 +1238,11 @@ bool cw_chk_rclick_code(void)
 	bool clicked = false;
 
 	if (sb_chk_rst_esc_menu_active() == false){
+		const SDL_Rect viewport = cw_get_visible_code_rect();
 		for (int index = 0; index < cp_count(g_code_window.program); index++) {
 			code_line_t *c = cp_get(g_code_window.program, index);
-			if (bt_btn_rclicked(c->ins->b) == true){
+			if (cw_is_code_line_fully_visible(c, viewport) &&
+			    bt_btn_rclicked(c->ins->b)) {
 				if (c->ins->id == LABEL){
 					clicked = false;
 				} else {
@@ -1245,9 +1273,11 @@ bool cw_chk_click_code(void)
 	
 	if (sb_chk_rst_esc_menu_active() == false){
 		if (ms_click_inside_rect(g_code_box) == true){
+			const SDL_Rect viewport = cw_get_visible_code_rect();
 			for (int index = 0; index < cp_count(g_code_window.program); index++) {
 				code_line_t *c = cp_get(g_code_window.program, index);
-				if (true == bt_btn_clicked(c->ins->b)){
+				if (cw_is_code_line_fully_visible(c, viewport) &&
+				    bt_btn_clicked(c->ins->b)) {
 					clicked = true;
 					break;
 				} 
@@ -2333,10 +2363,12 @@ bool cw_chk_click_code_op(void)
 {
 	bool clicked = false;
 	if (!sb_chk_rst_esc_menu_active()) {
+		const SDL_Rect viewport = cw_get_visible_code_rect();
 		for (int index = 0; index < cp_count(g_code_window.program); index++) {
 			code_line_t *line = cp_get(g_code_window.program, index);
-			if ((line->op1 != NULL && bt_chk_rel_btn(line->op1->b, NULL)) ||
-			    (line->op2 != NULL && bt_chk_rel_btn(line->op2->b, NULL))) {
+			if (cw_is_code_line_fully_visible(line, viewport) &&
+			    ((line->op1 != NULL && bt_chk_rel_btn(line->op1->b, NULL)) ||
+			     (line->op2 != NULL && bt_chk_rel_btn(line->op2->b, NULL)))) {
 				clicked = true;
 				break;
 			}
@@ -2359,9 +2391,13 @@ void cw_change_clicked_code_line_state(void)
 	code_line_t *selected_line = NULL;
 	int selected_operand = NO_OPERAND;
 	int code_size = cp_count(g_code_window.program);
+	SDL_Rect viewport = cw_get_visible_code_rect();
 	for (int index = 0; index < code_size; index++) {
 		code_line_t *c = cp_get(g_code_window.program, index);
 		if (c == NULL || c->ins == NULL || c->ins->id == LABEL){
+			continue;
+		}
+		if (!cw_is_code_line_fully_visible(c, viewport)) {
 			continue;
 		}
 		if (c->op1 != NULL && c->op1->b != NULL &&
@@ -2692,7 +2728,8 @@ bool cw_chk_click_code_op2(int code_line_pos)
 {
 	int line_position = code_line_pos - 1;
 	code_line_t *line = cp_get(g_code_window.program, line_position);
-	return line != NULL && line->op2 != NULL &&
+	return cw_is_code_line_fully_visible(
+		       line, cw_get_visible_code_rect()) && line->op2 != NULL &&
 		bt_chk_rel_btn(line->op2->b, NULL);
 }
 

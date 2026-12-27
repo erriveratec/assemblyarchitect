@@ -320,6 +320,15 @@ static void test_incomplete_clones(void)
 	}
 }
 
+static void move_mouse_to(int x, int y)
+{
+	SDL_Event event = {0};
+	event.type = SDL_MOUSEMOTION;
+	event.motion.x = x;
+	event.motion.y = y;
+	ms_mouse_motion_handler(event);
+}
+
 static int label_count(void)
 {
 	int count = 0;
@@ -372,6 +381,7 @@ static void test_jump_clones(void)
 		assert(!ce_has_pending_operand(
 			g_code_window.program, CE_PENDING_ANY));
 
+		move_mouse_to(500, 500);
 		cw_player_holding_instruction(clone, false, false);
 		assert(cp_contains(g_code_window.program, clone));
 		assert(clone->state == MISSING_OP1 && clone->op1 == NULL);
@@ -631,6 +641,7 @@ int main(void)
 	assert(g_font != NULL);
 	cw_create_code_list();
 	cw_init_code_window_texture();
+	cw_set_code_box((SDL_Rect){.x = 0, .y = 0, .w = 1920, .h = 1080});
 	bf_init_buf_ops();
 	ms_init_mouse();
 
