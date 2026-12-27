@@ -1870,7 +1870,8 @@ void cw_draw_code_window(void)
 	cr_draw_code_window_presentation(
 		g_code_window.program, &g_code_window.renderer_assets, &visual_state,
 		cw_get_code_line_pending_operand(), cw_get_comma_offset(),
-		sb_chk_rst_esc_menu_active(), g_code_box, g_scroll_box, g_text_box,
+		sb_chk_rst_esc_menu_active(), g_code_box, cw_get_visible_code_rect(),
+		g_scroll_box, g_text_box,
 		g_stage_name, g_challenge_text, g_code_box_highlight,
 		g_challenge_highlight, animation_limit,
 		&g_code_box_highlight_value, &g_challenge_highlight_value,
@@ -2307,8 +2308,9 @@ void cw_highlight_code_pending_operand(void)
 	SDL_Rect animated_operand_rect;
 	if (get_animated_pending_operand_rect(ha_get_progress(),
 	                                      &animated_operand_rect)) {
-		dw_draw_thick_rect(animated_operand_rect,
-		                   cw_get_missing_operand_width(), C_WHITE);
+		cr_draw_pending_operand(animated_operand_rect,
+		                        cw_get_missing_operand_width(),
+		                        cw_get_visible_code_rect());
 	}
 }
 

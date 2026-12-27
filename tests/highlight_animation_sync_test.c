@@ -996,6 +996,9 @@ static void test_pending_rect_geometry_helper(void)
 
 static void test_pending_operand_uses_shared_phase(void)
 {
+	cw_set_code_box((SDL_Rect){
+		.w = dm_get_logical_width(), .h = dm_get_logical_height()
+	});
 	cw_create_code_list();
 	memset(&g_pending_fixture, 0, sizeof(g_pending_fixture));
 	g_pending_fixture.instruction.id = MOV;
@@ -1075,9 +1078,6 @@ static void test_pending_operand_uses_shared_phase(void)
 	}
 	btn_t operand_buttons[2] = {0};
 	operand_t operands[2] = {0};
-	g_pending_fixture.line.op1 = &operands[0];
-	g_pending_fixture.line.op2 = &operands[1];
-	ms_init_mouse();
 	for (int position = 0; position < 2; position++) {
 		int offset = position == 0 ? op1_offset : op2_offset;
 		btn_t *button = &operand_buttons[position];
@@ -1085,6 +1085,13 @@ static void test_pending_operand_uses_shared_phase(void)
 		button->r = g_pending_fixture.instruction_button.r;
 		button->r.x += offset;
 		button->enabled = true;
+	}
+	g_pending_fixture.line.op1 = &operands[0];
+	g_pending_fixture.line.op2 = &operands[1];
+	ms_init_mouse();
+	for (int position = 0; position < 2; position++) {
+		int offset = position == 0 ? op1_offset : op2_offset;
+		btn_t *button = &operand_buttons[position];
 		button->animated = true;
 		button->anim_dir = true;
 		button->anim_state = 8;

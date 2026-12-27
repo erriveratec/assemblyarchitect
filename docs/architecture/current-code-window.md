@@ -49,6 +49,12 @@ to release presentation animation claims. `cw_get_visible_code_rect` provides
 the border-inset viewport in logical-canvas coordinates, and
 `cw_scroll_to_reveal` clamps the controller-owned pending scroll so an execution
 row remains visible while the existing eased frame advancement moves content.
+The renderer clips scrolling content and pending operand outlines to this same
+interior, intersecting and restoring any existing SDL clip. The challenge text,
+its plain outline, and the stage title scroll with the code lines, so they share
+that clipping scope. The pulsing challenge frame (clamped to the Code Window
+frame), the code-box highlight, and the held-instruction preview are drawn
+outside it.
 Scroll advancement no longer depends on pointer hover; wheel input itself is
 still acquired only while the pointer is over the code window.
 `cw_get_append_insertion_slot_rect` returns the full instruction-button bounds

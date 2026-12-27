@@ -37,11 +37,13 @@ void cr_draw_code_lines(
 void cr_draw_line_numbers(
 	const code_program_t *program, const cr_assets_t *assets,
 	int x, int first_y, int spacing, int text_height);
+void cr_draw_pending_operand(SDL_Rect rect, int outline_width, SDL_Rect interior);
+/* Clips scrolling content to the caller's border-inset logical interior. */
 void cr_draw_code_window_presentation(
 	const code_program_t *program, const cr_assets_t *assets,
 	const cr_visual_state_t *visual_state, code_line_t *pending_line,
-	int comma_offset, bool blocked, SDL_Rect code_box, SDL_Rect scroll_box,
-	SDL_Rect text_box, texture_t *stage_name,
+	int comma_offset, bool blocked, SDL_Rect code_box, SDL_Rect interior,
+	SDL_Rect scroll_box, SDL_Rect text_box, texture_t *stage_name,
 	tx_styled_text_t *challenge_text, bool code_box_highlight,
 	bool challenge_highlight, float animation_limit, float *code_box_value,
 	float *challenge_value, int code_line_x, int first_code_line_y,

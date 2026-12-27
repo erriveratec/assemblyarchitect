@@ -7,7 +7,7 @@
 #include "ui/ui_metrics_um.h"
 #include "ui/typography_ty.h"
 #include "draw_dw.h"
-#include <math.h>
+#include "sdl_config.h"
 #include <limits.h>
 #include <stdint.h>
 
@@ -255,11 +255,56 @@ bool cr_get_line_number_rect(const cr_assets_t *assets, size_t line_number,
 	return true;
 }
 
+typedef struct cr_clip_state_t {
+	SDL_Rect rect;
+	SDL_bool enabled;
+} cr_clip_state_t;
+
+static void cr_restore_clip(const cr_clip_state_t *previous)
+{
+	if (SDL_RenderSetClipRect(
+	        g_renderer, previous->enabled ? &previous->rect : NULL) != 0) {
+		SDL_Log("Unable to restore Code Window renderer clip: %s", SDL_GetError());
+	}
+}
+
+static bool cr_begin_clip(SDL_Rect interior, cr_clip_state_t *previous)
+{
+	if (g_renderer == NULL || SDL_RectEmpty(&interior)) {
+		return false;
+	}
+	previous->enabled = SDL_RenderIsClipEnabled(g_renderer);
+	if (previous->enabled) {
+		SDL_RenderGetClipRect(g_renderer, &previous->rect);
+		SDL_Rect intersection;
+		if (!SDL_IntersectRect(&interior, &previous->rect, &intersection)) {
+			return false;
+		}
+		interior = intersection;
+	}
+	/* Clip and drawing coordinates are both relative to SDL's current viewport. */
+	if (SDL_RenderSetClipRect(g_renderer, &interior) != 0) {
+		SDL_Log("Unable to set Code Window renderer clip: %s", SDL_GetError());
+		cr_restore_clip(previous);
+		return false;
+	}
+	return true;
+}
+
+void cr_draw_pending_operand(SDL_Rect rect, int outline_width, SDL_Rect interior)
+{
+	cr_clip_state_t previous;
+	if (cr_begin_clip(interior, &previous)) {
+		dw_draw_thick_rect(rect, outline_width, C_WHITE);
+		cr_restore_clip(&previous);
+	}
+}
+
 void cr_draw_code_window_presentation(
 	const code_program_t *program, const cr_assets_t *assets,
 	const cr_visual_state_t *visual_state, code_line_t *pending_line,
-	int comma_offset, bool blocked, SDL_Rect code_box, SDL_Rect scroll_box,
-	SDL_Rect text_box, texture_t *stage_name,
+	int comma_offset, bool blocked, SDL_Rect code_box, SDL_Rect interior,
+	SDL_Rect scroll_box, SDL_Rect text_box, texture_t *stage_name,
 	tx_styled_text_t *challenge_text, bool code_box_highlight,
 	bool challenge_highlight, float animation_limit, float *code_box_value,
 	float *challenge_value, int code_line_x, int first_code_line_y,
@@ -271,81 +316,74 @@ void cr_draw_code_window_presentation(
 	if (code_box_value != NULL) {
 		*code_box_value = value;
 	}
+	float pulse = challenge_highlight && challenge_text != NULL
+		? ha_get_value(animation_limit) : 0.0f;
+	if (challenge_value != NULL &&
+	    (!challenge_highlight || challenge_text != NULL)) {
+		*challenge_value = pulse;
+	}
+	if (g_renderer == NULL) {
+		return;
+	}
 	float growth = value * 12.0f;
-	float code_box_top = code_box.y - growth / 2.0f;
-	float code_box_bottom = code_box.y + code_box.h + growth / 2.0f;
 	if (code_box_highlight) {
 		SDL_FRect outer = {
 			.x = code_box.x, .y = code_box.y,
 			.w = code_box.w, .h = code_box.h
 		};
-		SDL_Rect inner_rect = {
-			.x = code_box.x + border_width,
-			.y = code_box.y + border_width,
-			.w = code_box.w - 2 * border_width,
-			.h = code_box.h - 2 * border_width
-		};
 		SDL_FRect inner = {
-			.x = inner_rect.x, .y = inner_rect.y,
-			.w = inner_rect.w, .h = inner_rect.h
+			.x = interior.x, .y = interior.y,
+			.w = interior.w, .h = interior.h
 		};
 		dw_draw_filled_rectangle_f(dw_grow_rect_height(outer, growth), C_GREY, C_GREY);
-		dw_draw_filled_rectangle_f(dw_grow_rect_height(inner, growth), C_BLACK, C_BLACK);
+		if (!SDL_RectEmpty(&interior)) {
+			dw_draw_filled_rectangle_f(dw_grow_rect_height(inner, growth), C_BLACK, C_BLACK);
+		}
 	} else {
 		dw_draw_thick_rect(code_box, border_width, C_GREY);
 	}
 
-	cr_draw_code_lines(program, assets, pending_line, visual_state,
-	                   comma_offset, blocked);
-	int number_x;
-	if (cr_calculate_line_number_x(
-		    code_line_x, horizontal_padding, content_x_adjustment,
-		    &number_x)) {
-		cr_draw_line_numbers(program, assets, number_x, first_code_line_y,
-		                     code_line_spacing, code_text_height);
-	}
-
-	if (challenge_text != NULL && !challenge_highlight) {
-		tx_draw_styled_text(text_box, message_text_height, challenge_text, 0);
-		dw_draw_rectangle(text_box, C_GREY);
-	} else if (challenge_text != NULL) {
-		float pulse = ha_get_value(animation_limit);
-		if (challenge_value != NULL) {
-			*challenge_value = pulse;
+	cr_clip_state_t previous;
+	if (cr_begin_clip(interior, &previous)) {
+		cr_draw_code_lines(program, assets, pending_line, visual_state,
+		                   comma_offset, blocked);
+		int number_x;
+		if (cr_calculate_line_number_x(
+			    code_line_x, horizontal_padding, content_x_adjustment,
+			    &number_x)) {
+			cr_draw_line_numbers(program, assets, number_x, first_code_line_y,
+			                     code_line_spacing, code_text_height);
 		}
-		SDL_Rect challenge_bounds;
-		if (tx_get_styled_text_pulsed_bounds(
-				text_box, message_text_height, pulse, challenge_text,
-				&challenge_bounds)) {
-			SDL_Rect frame;
+		/* The challenge text and stage title scroll with the code lines. */
+		if (challenge_text != NULL && !challenge_highlight) {
+			tx_draw_styled_text(text_box, message_text_height, challenge_text, 0);
+			dw_draw_rectangle(text_box, C_GREY);
+		} else if (challenge_text != NULL) {
 			tx_draw_styled_text_pulsed(text_box, message_text_height, pulse,
 			                           challenge_text);
-			if (cly_calculate_challenge_frame_rect(
-					challenge_bounds, code_box, border_width, &frame)) {
-				dw_draw_rectangle(frame, C_GREY);
-			}
 		}
-	}
-	if (!challenge_highlight && challenge_value != NULL) {
-		*challenge_value = 0.0f;
+		SDL_Rect stage_title = {
+			.x = scroll_box.x + horizontal_padding,
+			.y = scroll_box.y + horizontal_padding,
+			.h = emphasis_text_height
+		};
+		if (stage_name != NULL) {
+			dw_draw_texture_fit_h(stage_title, stage_name);
+		}
+		cr_restore_clip(&previous);
 	}
 
-	SDL_Rect stage_title = {
-		.x = scroll_box.x + horizontal_padding,
-		.y = scroll_box.y + horizontal_padding,
-		.h = emphasis_text_height
-	};
-	dw_draw_texture_fit_h(stage_title, stage_name);
-	SDL_Rect upper_mask = {
-		.x = code_box.x, .y = 0, .w = code_box.w,
-		.h = code_box_top > 0.0f ? (int)code_box_top : 0
-	};
-	SDL_Rect lower_mask = {
-		.x = code_box.x, .y = (int)ceilf(code_box_bottom),
-		.w = code_box.w, .h = code_box.h
-	};
-	dw_draw_filled_rectangle(upper_mask, C_BLACK, C_BLACK);
-	dw_draw_filled_rectangle(lower_mask, C_BLACK, C_BLACK);
+	/* The pulsing frame is already clamped to the Code Window frame. */
+	SDL_Rect challenge_bounds;
+	SDL_Rect frame;
+	if (challenge_text != NULL && challenge_highlight &&
+	    tx_get_styled_text_pulsed_bounds(
+		    text_box, message_text_height, pulse, challenge_text,
+		    &challenge_bounds) &&
+	    cly_calculate_challenge_frame_rect(
+		    challenge_bounds, code_box, border_width, &frame)) {
+		dw_draw_rectangle(frame, C_GREY);
+	}
 }
 
 bool cr_assets_init(cr_assets_t *assets, size_t line_number_count)
