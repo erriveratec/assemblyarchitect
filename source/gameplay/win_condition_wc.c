@@ -948,6 +948,20 @@ bool wc_reset_condition(void)
 }
 
 /*
+ * Copies the active condition into config. Returns false and leaves
+ * config unchanged when no condition is active.
+ */
+bool wc_get_condition(wc_config_t *config)
+{
+    if (config == NULL || !g_has_active_config) {
+        return false;
+    }
+
+    *config = g_active_config;
+    return true;
+}
+
+/*
  * Checks whether the current output matches the beginning of the
  * expected output.
  *

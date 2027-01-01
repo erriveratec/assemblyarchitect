@@ -1694,21 +1694,14 @@ static bool check_correct_code_size(void)
  */
 static bool check_finishes_at_OB_correct_size(void)
 {
-	bool finished = false;
-	
-	bool win = wc_is_satisfied();
-	int input_buffer_size = get_input_buffer_list_size();
-	bool correct_code_size = check_correct_code_size();
+	sm_completion_t completion = sm_completion_checkpoint(
+		wc_is_satisfied(), get_input_buffer_list_size(),
+		check_correct_code_size());
 
-	if (win == true && input_buffer_size !=0) {
-	//	mc_set_operation_flag(UNPROCESSED_IB_VALUES);
-	} else if (win == true && correct_code_size == false) {
+	if (completion == SM_COMPLETION_EXCEEDS_CODE_LIMIT) {
 		mc_set_operation_flag(EXCEEDS_CODE_LIMIT);
-	} else if (win == true && input_buffer_size == 0){
-		finished = true;
-	} 
-
-	return finished;	
+	}
+	return completion == SM_COMPLETION_SUCCESS;
 }
 
 /* Function: execute_instruction
@@ -1905,9 +1898,10 @@ void mc_run_code(void)
 		}
 	}
 	mc_set_run_ended(true);
-	int output_buffer_size = get_output_buffer_list_size();
-	int win_list_size = wc_get_expected_output_size();
-	if (output_buffer_size < win_list_size){
+	/* A successful end is authorized by stages.c; only failure is set here. */
+	if (sm_program_end(wc_is_satisfied(), get_output_buffer_list_size(),
+	                   wc_get_expected_output_size()) ==
+	    SM_COMPLETION_OUTPUT_INCOMPLETE) {
 		mc_set_operation_flag(OUTPUT_BUFFER_INCOMPLETE);
 	}
 	return;

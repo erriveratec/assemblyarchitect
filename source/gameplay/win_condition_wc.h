@@ -69,5 +69,6 @@ void wc_print_expected_output(void);
 bool wc_matches_expected_prefix(void);
 bool wc_set_condition_from_text(const char *text);
 bool wc_reset_condition(void);
+bool wc_get_condition(wc_config_t *config);
 bool wc_is_satisfied(void);
 #endif

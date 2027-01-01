@@ -64,7 +64,7 @@ static void add_jump(code_program_t *program, int instruction,
 static hx_result_t run(ec_context_t *context)
 {
 	hx_result_t result;
-	while ((result = hx_step(context)) == HX_EXECUTED) {
+	while ((result = hx_step(context, NULL)) == HX_EXECUTED) {
 	}
 	return result;
 }
@@ -110,7 +110,7 @@ static void test_loop_execution_and_program_immutability(void)
 	/* Logical termination leaves the remaining input unread. */
 	assert(context.input_position == 3);
 	assert(context.zero_flag == 1 && context.instruction_position == count);
-	assert(hx_step(&context) == HX_NOT_RUNNABLE);
+	assert(hx_step(&context, NULL) == HX_NOT_RUNNABLE);
 
 	/* Input runs out before the stop value: the step fails in place. */
 	int short_input[] = {3};
@@ -147,7 +147,7 @@ static hx_result_t run_single(int instruction, int op1, int op2)
 	}
 	ec_context_t context;
 	assert(ec_init(&context, program, NULL, 0, 10) == EC_OK);
-	hx_result_t result = hx_step(&context);
+	hx_result_t result = hx_step(&context, NULL);
 	assert(context.status == EC_STATUS_FAILED);
 	assert(context.instruction_position == 0);
 	ec_clear(&context);
@@ -163,12 +163,45 @@ static void test_invalid_execution(void)
 	assert(run_single(JMP, 7, NO_OPERAND) == HX_INVALID_JUMP_TARGET);
 	assert(run_single(ADD, OB, RAX) == HX_INVALID_OPERAND);
 	assert(run_single(MOV, RAX, IMMDO1) == HX_INVALID_OPERAND);
-	assert(hx_step(NULL) == HX_NOT_RUNNABLE);
+	assert(hx_step(NULL, NULL) == HX_NOT_RUNNABLE);
+}
+
+/*
+ * Gameplay checks completion once input is read, before the instruction
+ * reaches its destination, so the read that satisfies a stop-based goal
+ * completes even though this CMP would fault on its unset register.
+ */
+static void test_goal_completes_at_input_read(void)
+{
+	code_program_t *program = cp_create(free_line);
+	assert(program != NULL);
+	add_line(program, CMP, RCX, IB);
+	wc_config_t config = {
+		.condition = WC_CONDITION_UNTIL_STOP,
+		.stop_value = 0
+	};
+	int input[] = {0};
+	hx_goal_t goal;
+	assert(hx_goal_init(&goal, &config, input, 1, 1) == WC_RESULT_OK);
+	assert(goal.expected_count == 0 && goal.required_input_reads == 1);
+
+	ec_context_t context;
+	assert(ec_init(&context, program, input, 1, 10) == EC_OK);
+	assert(hx_step(&context, &goal) == HX_COMPLETED);
+	assert(context.status == EC_STATUS_COMPLETED);
+	assert(context.input_position == 1 && context.instruction_position == 0);
+	assert(hx_step(&context, &goal) == HX_NOT_RUNNABLE);
+
+	assert(ec_init(&context, program, input, 1, 10) == EC_OK);
+	assert(hx_step(&context, NULL) == HX_UNINITIALIZED_REGISTER);
+	ec_clear(&context);
+	cp_destroy(program);
 }
 
 int main(void)
 {
 	test_loop_execution_and_program_immutability();
 	test_invalid_execution();
+	test_goal_completes_at_input_read();
 	return 0;
 }

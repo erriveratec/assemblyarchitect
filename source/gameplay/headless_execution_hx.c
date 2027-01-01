@@ -29,6 +29,53 @@ static bool has_executable_operands(const code_line_t *line)
 	       sm_immediate_value(source, &immediate);
 }
 
+static bool output_satisfied(const ec_context_t *context,
+	const hx_goal_t *goal)
+{
+	return wc_values_satisfied(goal->expected, goal->expected_count,
+		context->output, context->output_count,
+		context->input_position >= goal->required_input_reads);
+}
+
+/* The visible engine evaluates this after every frame; only input reads
+ * and output writes can change its result. */
+static hx_result_t check_completion(const ec_context_t *context,
+	const hx_goal_t *goal)
+{
+	if (goal == NULL) {
+		return HX_EXECUTED;
+	}
+	switch (sm_completion_checkpoint(output_satisfied(context, goal),
+		context->input_count - context->input_position,
+		cp_count(context->program) <= goal->code_limit)) {
+	case SM_COMPLETION_SUCCESS:
+		return HX_COMPLETED;
+	case SM_COMPLETION_EXCEEDS_CODE_LIMIT:
+		return HX_EXCEEDS_CODE_LIMIT;
+	default:
+		return HX_EXECUTED;
+	}
+}
+
+static hx_result_t finish_program(ec_context_t *context,
+	const hx_goal_t *goal)
+{
+	sm_completion_t completion = goal == NULL ? SM_COMPLETION_PENDING :
+		sm_program_end(output_satisfied(context, goal),
+			context->output_count, goal->expected_count);
+	switch (completion) {
+	case SM_COMPLETION_SUCCESS:
+		context->status = EC_STATUS_COMPLETED;
+		return HX_COMPLETED;
+	case SM_COMPLETION_OUTPUT_INCOMPLETE:
+		context->status = EC_STATUS_FAILED;
+		return HX_OUTPUT_INCOMPLETE;
+	default:
+		context->status = EC_STATUS_FINISHED;
+		return HX_PROGRAM_END;
+	}
+}
+
 static hx_result_t read_source(ec_context_t *context, int source_id,
 	int *value)
 {
@@ -53,7 +100,8 @@ static hx_result_t read_source(ec_context_t *context, int source_id,
 	return HX_EXECUTED;
 }
 
-static hx_result_t operate(ec_context_t *context, const code_line_t *line)
+static hx_result_t operate(ec_context_t *context, const code_line_t *line,
+	const hx_goal_t *goal)
 {
 	if (!has_executable_operands(line)) {
 		return HX_INVALID_OPERAND;
@@ -63,6 +111,11 @@ static hx_result_t operate(ec_context_t *context, const code_line_t *line)
 	 * checked, matching the visible engine's operand order. */
 	int source = 0;
 	hx_result_t result = read_source(context, line->op2->id, &source);
+	if (result == HX_EXECUTED && line->op2->id == IB) {
+		/* Gameplay can complete once the input is read, before the
+		 * instruction reaches its destination. */
+		result = check_completion(context, goal);
+	}
 	if (result != HX_EXECUTED) {
 		return result;
 	}
@@ -72,7 +125,12 @@ static hx_result_t operate(ec_context_t *context, const code_line_t *line)
 			return HX_OUTPUT_FULL;
 		}
 		context->output[context->output_count++] = source;
-		return HX_EXECUTED;
+		if (goal != NULL && !wc_values_match_prefix(goal->expected,
+			goal->expected_count, context->output,
+			context->output_count)) {
+			return HX_INVALID_OUTPUT;
+		}
+		return check_completion(context, goal);
 	}
 
 	int *destination = ec_register_slot(context, line->op1->id);
@@ -126,7 +184,8 @@ static hx_result_t jump(ec_context_t *context, const code_line_t *line,
 	return HX_EXECUTED;
 }
 
-static hx_result_t execute_line(ec_context_t *context, int *next_position)
+static hx_result_t execute_line(ec_context_t *context, const hx_goal_t *goal,
+	int *next_position)
 {
 	const code_line_t *line = cp_get(context->program,
 		context->instruction_position);
@@ -138,7 +197,7 @@ static hx_result_t execute_line(ec_context_t *context, int *next_position)
 	case MOV:
 	case ADD:
 	case CMP:
-		return operate(context, line);
+		return operate(context, line, goal);
 	case LABEL:
 		return HX_EXECUTED;
 	case JMP:
@@ -150,7 +209,24 @@ static hx_result_t execute_line(ec_context_t *context, int *next_position)
 	}
 }
 
-hx_result_t hx_step(ec_context_t *context)
+wc_result_t hx_goal_init(hx_goal_t *goal, const wc_config_t *config,
+	const int *input, int input_count, int code_limit)
+{
+	if (goal == NULL) {
+		return WC_RESULT_INVALID_ARGUMENT;
+	}
+	*goal = (hx_goal_t){.code_limit = code_limit};
+	wc_result_t result = wc_build_expected_values(config, input,
+		input_count, goal->expected, EC_VALUE_CAPACITY,
+		&goal->expected_count);
+	if (result == WC_RESULT_OK) {
+		result = wc_required_input_reads(config, input, input_count,
+			&goal->required_input_reads);
+	}
+	return result;
+}
+
+hx_result_t hx_step(ec_context_t *context, const hx_goal_t *goal)
 {
 	if (context == NULL || context->program == NULL ||
 	    (context->status != EC_STATUS_READY &&
@@ -160,8 +236,7 @@ hx_result_t hx_step(ec_context_t *context)
 
 	int count = cp_count(context->program);
 	if (context->instruction_position == count) {
-		context->status = EC_STATUS_FINISHED;
-		return HX_PROGRAM_END;
+		return finish_program(context, goal);
 	}
 	if (context->instruction_position < 0 ||
 	    context->instruction_position > count) {
@@ -175,7 +250,11 @@ hx_result_t hx_step(ec_context_t *context)
 
 	context->steps++;
 	int next_position = context->instruction_position + 1;
-	hx_result_t result = execute_line(context, &next_position);
+	hx_result_t result = execute_line(context, goal, &next_position);
+	if (result == HX_COMPLETED) {
+		context->status = EC_STATUS_COMPLETED;
+		return result;
+	}
 	if (result != HX_EXECUTED) {
 		context->status = EC_STATUS_FAILED;
 		return result;

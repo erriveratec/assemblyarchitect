@@ -60,3 +60,24 @@ bool sm_immediate_value(int operand_id, int *value)
 	}
 	return false;
 }
+
+sm_completion_t sm_completion_checkpoint(bool output_satisfied,
+	int remaining_input, bool within_code_limit)
+{
+	if (!output_satisfied || remaining_input != 0) {
+		return SM_COMPLETION_PENDING;
+	}
+	if (!within_code_limit) {
+		return SM_COMPLETION_EXCEEDS_CODE_LIMIT;
+	}
+	return SM_COMPLETION_SUCCESS;
+}
+
+sm_completion_t sm_program_end(bool output_satisfied, int output_count,
+	int expected_count)
+{
+	if (output_count < expected_count) {
+		return SM_COMPLETION_OUTPUT_INCOMPLETE;
+	}
+	return output_satisfied ? SM_COMPLETION_SUCCESS : SM_COMPLETION_PENDING;
+}

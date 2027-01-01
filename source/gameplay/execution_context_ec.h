@@ -27,7 +27,8 @@ typedef enum ec_result_t {
 typedef enum ec_status_t {
 	EC_STATUS_READY,
 	EC_STATUS_RUNNING,
-	EC_STATUS_FINISHED,
+	EC_STATUS_FINISHED,	/* No instruction remains; not necessarily success. */
+	EC_STATUS_COMPLETED,	/* The shared completion rules reported success. */
 	EC_STATUS_FAILED,
 	EC_STATUS_BUDGET_EXHAUSTED
 } ec_status_t;

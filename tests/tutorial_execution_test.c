@@ -14,6 +14,7 @@
 #include "electron_fx.h"
 #include "file_fl.h"
 #include "game_mechanics_mc.h"
+#include "gameplay/headless_execution_hx.h"
 #include "gameplay/code_state_cs.h"
 #include "gameplay/level_presentation_lp.h"
 #include "gameplay/win_condition_wc.h"
@@ -620,6 +621,114 @@ static void test_empty_expected_output_requires_stop_read(void)
 	destroy_level_fixture(LV_LEVEL_13);
 }
 
+/*
+ * Runs lines in the visible engine and, on the same level input and
+ * condition, in the headless driver, then compares semantic outcomes.
+ */
+static void assert_headless_matches_visible(int level,
+	const char *const *lines, size_t line_count, int flag,
+	hx_result_t expected_result)
+{
+	initialize_level(level);
+	tr_set_tutorials_enabled(false);
+	for (size_t index = 0; index < line_count; index++) {
+		add_line(lines[index]);
+	}
+	cw_update_saved_jump_instructions();
+
+	int input[EC_VALUE_CAPACITY];
+	int input_count = 0;
+	LIST_FOREACH(get_input_list(), first, next, node) {
+		assert(input_count < EC_VALUE_CAPACITY);
+		input[input_count++] = ((vb_value_box_t *)node->value)->value;
+	}
+	wc_config_t config;
+	hx_goal_t goal;
+	ec_context_t context;
+	assert(wc_get_condition(&config));
+	assert(hx_goal_init(&goal, &config, input, input_count,
+	                    lv_get_level_instructions_limit()) == WC_RESULT_OK);
+	assert(ec_init(&context, cw_get_code_program(), input, input_count,
+	               EXECUTION_FRAME_LIMIT) == EC_OK);
+	hx_result_t result;
+	while ((result = hx_step(&context, &goal)) == HX_EXECUTED) {
+	}
+
+	frame(level);
+	press(level, FAST);
+	advance_until_result(level);
+	assert(mc_get_operation_flag() == flag && result == expected_result);
+	int output_index = 0;
+	{
+		LIST_FOREACH(bf_get_output_list(), first, next, node) {
+			assert(output_index < context.output_count);
+			assert(((vb_value_box_t *)node->value)->value ==
+			       context.output[output_index++]);
+		}
+	}
+	assert(output_index == context.output_count);
+	assert(input_count - get_input_buffer_list_size() ==
+	       context.input_position);
+	{
+		LIST_FOREACH(rg_get_register_list(), first, next, node) {
+			reg_t *reg = node->value;
+			assert(reg->value.value == *ec_register_slot(&context, reg->id));
+		}
+	}
+	assert(rg_get_flag_value_box_by_id(ZF).value == context.zero_flag);
+	ec_clear(&context);
+	destroy_level_fixture(level);
+}
+
+static void test_headless_matches_visible_execution(void)
+{
+	static const char *const loop_copy[] = {
+		"line 0", "MOV rax [ib]", "MOV [ob] rax", "JMP 0"
+	};
+	static const char *const group_sums[] = {
+		"MOV rbx IMMUP0", "line 1", "MOV rax [ib]", "ADD rax [ib]",
+		"MOV [ob] rax", "MOV [ob] rbx", "JMP 1"
+	};
+	static const char *const decreasing_offset[] = {
+		"MOV rax IMMUP10", "line 1", "MOV rbx [ib]", "ADD rbx rax",
+		"MOV [ob] rbx", "ADD rax IMMUP_1", "JMP 1"
+	};
+	static const char *const stop_at_zero[] = {
+		"line 0", "MOV rax [ib]", "CMP rax IMMUP0", "JE 6",
+		"MOV [ob] rax", "JMP 0", "line 6"
+	};
+	static const char *const filter_until_zero[] = {
+		"line 0", "MOV rax [ib]", "CMP rax IMMUP0", "JE 8",
+		"CMP rax IMMUP7", "JNE 0", "MOV [ob] rax", "JMP 0", "line 8"
+	};
+	static const char *const wrong_output[] = {
+		"line 0", "MOV rax [ib]", "ADD rax IMMUP1", "MOV [ob] rax"
+	};
+	static const char *const too_long[] = {
+		"line 0", "MOV rax [ib]", "MOV [ob] rax", "MOV rbx rax", "JMP 0"
+	};
+	static const char *const single_read[] = {"MOV rax [ib]"};
+#define LINES(lines) lines, sizeof(lines) / sizeof(lines[0])
+	assert_headless_matches_visible(LV_LEVEL_8, LINES(loop_copy), MC_WIN,
+	                                HX_COMPLETED);
+	assert_headless_matches_visible(LV_LEVEL_11, LINES(group_sums), MC_WIN,
+	                                HX_COMPLETED);
+	assert_headless_matches_visible(LV_LEVEL_12, LINES(decreasing_offset),
+	                                MC_WIN, HX_COMPLETED);
+	assert_headless_matches_visible(LV_LEVEL_13, LINES(stop_at_zero), MC_WIN,
+	                                HX_COMPLETED);
+	assert_headless_matches_visible(LV_LEVEL_14, LINES(filter_until_zero),
+	                                MC_WIN, HX_COMPLETED);
+	assert_headless_matches_visible(LV_LEVEL_8, LINES(wrong_output),
+	                                INVALID_OUTPUT_VALUE, HX_INVALID_OUTPUT);
+	assert_headless_matches_visible(LV_LEVEL_8, LINES(too_long),
+	                                EXCEEDS_CODE_LIMIT, HX_EXCEEDS_CODE_LIMIT);
+	assert_headless_matches_visible(LV_LEVEL_11, LINES(single_read),
+	                                OUTPUT_BUFFER_INCOMPLETE,
+	                                HX_OUTPUT_INCOMPLETE);
+#undef LINES
+}
+
 int main(void)
 {
 	assert(SDL_Init(0) == 0);
@@ -633,6 +742,7 @@ int main(void)
 	g_font = test_open_production_font();
 	assert(g_font != NULL);
 	assert(l10n_init("data/locales/en.cfg", "data/locales/es.cfg") == L10N_OK);
+	assert(im_init_imm_assets());
 	texture_t *icon = dw_create_text_tex(">", C_WHITE);
 	assert(icon != NULL);
 	stop_button = fast_button = play_button = step_forward_button = icon;
@@ -659,6 +769,7 @@ int main(void)
 	test_restart_clears_program();
 	test_backward_jump_is_not_completed();
 	test_empty_expected_output_requires_stop_read();
+	test_headless_matches_visible_execution();
 
 	cw_destroy_renderer_assets();
 	cl_destroy_operand(input_buffer);
@@ -674,6 +785,7 @@ int main(void)
 	g_lv_arrow = g_ib_arrow = g_ob_arrow = g_exec_arrow = NULL;
 	g_reg_arrow = g_imm_up_arrow = NULL;
 	dw_free_texture(icon);
+	im_destroy_imm_assets();
 	l10n_shutdown();
 	TTF_CloseFont(g_font);
 	SDL_DestroyRenderer(g_renderer);

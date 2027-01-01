@@ -335,8 +335,6 @@ TEST_EXPLICIT_control_flow_cf = yes
 TEST_ONLY_control_flow_cf = $(S_DIR)/control_flow_cf.c $(S_DIR)/code_program_cp.c $(S_DIR)/list.c
 TEST_EXPLICIT_execution_context_ec = yes
 TEST_ONLY_execution_context_ec = $(S_DIR)/gameplay/execution_context_ec.c $(S_DIR)/code_program_cp.c $(S_DIR)/list.c
-TEST_EXPLICIT_headless_execution_hx = yes
-TEST_ONLY_headless_execution_hx = $(S_DIR)/gameplay/headless_execution_hx.c $(S_DIR)/gameplay/execution_context_ec.c $(S_DIR)/gameplay/instruction_semantics_sm.c $(S_DIR)/control_flow_cf.c $(S_DIR)/code_program_cp.c $(S_DIR)/list.c
 TEST_EXPLICIT_value_box_transport = yes
 TEST_ONLY_value_box_transport = $(S_DIR)/ui/value_box_vb.c $(S_DIR)/dimensions_dm.c
 TEST_EXPLICIT_value_box_layout = yes
@@ -381,7 +379,7 @@ TEST_SDL_LINK = modal_pointer_capture run_result_render_order registers_highligh
 	operand_change_selection operand_highlights level_config_hover level_hover_layout display_resize drawing_outline \
 	code_layout_cly code_edit_ce automatic_jump_label code_renderer_cr code_line_clone operand_feedback instruction_feedback_modal \
 	escape_menu_localization utf8_text sector_selection_layout reset_menu_localization \
-	architecture_heading_localization language_preference_integration win_condition
+	architecture_heading_localization language_preference_integration win_condition headless_execution_hx
 TEST_SDL_LINK_FLAGS = $(SDL_LINK) -Wl,-rpath,/Library/Frameworks
 test_sdl_link_flags = $(if $(filter $(1),$(TEST_SDL_LINK)),$(TEST_SDL_LINK_FLAGS))
 TEST_RUNNER_TARGET_localization = test-localization-parser
