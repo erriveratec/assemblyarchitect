@@ -5,32 +5,11 @@
 #include <stdbool.h>
 
 #include "code_line_cl.h"
+#include "gameplay/input_generation_ig.h"
 #include "gameplay/ui_highlight_source.h"
 #include "list.h"
 #include "ui/value_box_vb.h"
 
-enum input_list_type {
-	NOT_ASSIGNED,
-	NATURAL,
-	WHOLE,
-	CHAR,
-	MIXED
-};
-
-enum InputMods {
-	NONE,
-	FORCE,
-	INCREASE
-};
-
-typedef struct input_properties_t {
-	int type;
-	int size;
-	int mod;
-	int mod_num1;
-	int mod_num2;
-	int mod_num3;
-} input_properties_t;
 
 extern int g_input_list_type;
 extern int g_input_buffer_size;
@@ -83,6 +62,7 @@ void bf_set_win_condition(void);
 void bf_reset_win_condition(void);
 void bf_init_buffer_assets(void);
 void bf_set_input_properties(input_properties_t ip);
+input_properties_t bf_get_input_properties(void);
 void bf_generate_input_list(void);
 
 #endif

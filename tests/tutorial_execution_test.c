@@ -15,6 +15,7 @@
 #include "file_fl.h"
 #include "game_mechanics_mc.h"
 #include "gameplay/headless_execution_hx.h"
+#include "gameplay/validation_vd.h"
 #include "gameplay/code_state_cs.h"
 #include "gameplay/level_presentation_lp.h"
 #include "gameplay/win_condition_wc.h"
@@ -653,6 +654,23 @@ static void assert_headless_matches_visible(int level,
 	hx_result_t result;
 	while ((result = hx_step(&context, &goal)) == HX_EXECUTED) {
 	}
+
+	/* Runs before the visible engine, which must be unaffected by it. */
+	vd_request_t request = {
+		.program = cw_get_code_program(),
+		.input = bf_get_input_properties(),
+		.condition = config,
+		.code_limit = lv_get_level_instructions_limit(),
+		.case_count = VD_DEFAULT_CASE_COUNT,
+		.seed = (uint32_t)level
+	};
+	vd_session_t session;
+	vd_status_t validation = vd_begin(&session, &request);
+	while (validation == VD_RUNNING) {
+		validation = vd_advance(&session, 1000);
+	}
+	assert(validation == (expected_result == HX_COMPLETED ?
+	                      VD_PASSED : VD_COUNTEREXAMPLE));
 
 	frame(level);
 	press(level, FAST);

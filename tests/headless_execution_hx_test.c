@@ -1,9 +1,11 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "code_line_cl.h"
 #include "gameplay/headless_execution_hx.h"
+#include "gameplay/validation_vd.h"
 
 #define MAX_LINES 16
 
@@ -198,10 +200,148 @@ static void test_goal_completes_at_input_read(void)
 	cp_destroy(program);
 }
 
+/* Stop-based input like level 13: ten values with one forced zero. */
+static vd_request_t stop_request(const code_program_t *program)
+{
+	return (vd_request_t){
+		.program = program,
+		.input = {.type = NATURAL, .size = 10, .mod = FORCE},
+		.condition = {.condition = WC_CONDITION_UNTIL_STOP},
+		.code_limit = 99,
+		.case_count = VD_DEFAULT_CASE_COUNT,
+		.seed = 7
+	};
+}
+
+static vd_status_t validate(vd_session_t *session,
+	const vd_request_t *request, int step_quota)
+{
+	vd_status_t status = vd_begin(session, request);
+	while (status == VD_RUNNING) {
+		status = vd_advance(session, step_quota);
+	}
+	return status;
+}
+
+/* Copies input until the stop value. */
+static code_program_t *create_copy_program(void)
+{
+	code_program_t *program = cp_create(free_line);
+	assert(program != NULL);
+	add_label(program, 1);
+	add_line(program, MOV, RAX, IB);
+	add_line(program, CMP, RAX, IMMUP0);
+	add_jump(program, JE, 2);
+	add_line(program, MOV, OB, RAX);
+	add_jump(program, JMP, 1);
+	add_label(program, 2);
+	return program;
+}
+
+static void test_validation_passes_correct_program(void)
+{
+	code_program_t *program = create_copy_program();
+	int count = cp_count(program);
+	code_line_t *lines[MAX_LINES];
+	int states[MAX_LINES];
+	for (int i = 0; i < count; i++) {
+		lines[i] = cp_get(program, i);
+		states[i] = lines[i]->state;
+	}
+	srand(42);
+	int expected_rand = rand();
+	srand(42);
+
+	vd_request_t request = stop_request(program);
+	vd_session_t session;
+	assert(validate(&session, &request, 1000000) == VD_PASSED);
+	assert(session.cases_passed == VD_DEFAULT_CASE_COUNT);
+	/* Incremental advancing reaches the same result. */
+	assert(validate(&session, &request, 1) == VD_PASSED);
+	assert(session.cases_passed == VD_DEFAULT_CASE_COUNT);
+
+	/* Gameplay's random sequence and the program are untouched. */
+	assert(rand() == expected_rand);
+	for (int i = 0; i < count; i++) {
+		assert(cp_get(program, i) == lines[i]);
+		assert((int)lines[i]->state == states[i]);
+	}
+	cp_destroy(program);
+}
+
+/*
+ * Copies exactly three values, which is only correct when the stop value
+ * is fourth; validation must find a valid input where it is not.
+ */
+static void test_validation_reports_first_counterexample(void)
+{
+	code_program_t *program = cp_create(free_line);
+	assert(program != NULL);
+	for (int i = 0; i < 3; i++) {
+		add_line(program, MOV, RAX, IB);
+		add_line(program, MOV, OB, RAX);
+	}
+	add_line(program, MOV, RAX, IB);
+
+	vd_request_t request = stop_request(program);
+	vd_session_t session;
+	assert(validate(&session, &request, 1000000) == VD_COUNTEREXAMPLE);
+	vd_counterexample_t found = session.counterexample;
+	assert(session.cases_passed == found.case_index);
+	assert(found.case_index > 0);
+	assert(found.reason == HX_OUTPUT_INCOMPLETE);
+	assert(found.input_count == 10 && found.input[3] != 0);
+	int zeros = 0;
+	for (int i = 0; i < found.input_count; i++) {
+		zeros += found.input[i] == 0;
+		assert(found.input[i] >= 0 && found.input[i] <= 9);
+	}
+	assert(zeros == 1);
+
+	/* The same request reproduces the counterexample... */
+	assert(validate(&session, &request, 7) == VD_COUNTEREXAMPLE);
+	assert(memcmp(&session.counterexample, &found, sizeof(found)) == 0);
+
+	/* ...and replaying its input alone fails the same way. */
+	hx_goal_t goal;
+	assert(hx_goal_init(&goal, &request.condition, found.input,
+		found.input_count, request.code_limit) == WC_RESULT_OK);
+	ec_context_t context;
+	assert(ec_init(&context, program, found.input, found.input_count,
+		100) == EC_OK);
+	hx_result_t result;
+	while ((result = hx_step(&context, &goal)) == HX_EXECUTED) {
+	}
+	assert(result == found.reason);
+	ec_clear(&context);
+	cp_destroy(program);
+}
+
+static void test_validation_bounds_infinite_loop(void)
+{
+	code_program_t *program = cp_create(free_line);
+	assert(program != NULL);
+	add_label(program, 1);
+	add_jump(program, JMP, 1);
+
+	vd_request_t request = stop_request(program);
+	vd_session_t session;
+	assert(validate(&session, &request, 1000000) == VD_COUNTEREXAMPLE);
+	assert(session.counterexample.case_index == 0);
+	assert(session.counterexample.reason == HX_BUDGET_EXHAUSTED);
+
+	request.case_count = 0;
+	assert(vd_begin(&session, &request) == VD_UNAVAILABLE);
+	cp_destroy(program);
+}
+
 int main(void)
 {
 	test_loop_execution_and_program_immutability();
 	test_invalid_execution();
 	test_goal_completes_at_input_read();
+	test_validation_passes_correct_program();
+	test_validation_reports_first_counterexample();
+	test_validation_bounds_infinite_loop();
 	return 0;
 }

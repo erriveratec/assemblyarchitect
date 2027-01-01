@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <math.h>
 #include "draw_dw.h"
+#include "gameplay/execution_context_ec.h"
 #include "gameplay/highlight_animation_ha.h"
 #include "list.h"
 #include "dbg.h"
@@ -32,8 +33,6 @@
 #define BF_BUFFER_LABEL_HIGHLIGHT_GROWTH_FACTOR 2.5f // 1.0 base 4.0 change operand
 #endif
 
-#define NATURAL_NMAX 9
-#define NATURAL_NMIN 1
 
 #define INPUT_BUFFER_TEXT "Input Buffer [ib]"
 #define OUTPUT_BUFFER_TEXT "Output Buffer [ob]"
@@ -97,9 +96,6 @@ static void draw_input_buffer(void);
 static bool check_win_condition(void);
 static void destroy_input_list(void);
 static void destroy_output_list(void);
-static void bf_create_natural_input_list(int size);
-static void bf_create_natural_force_input_list(void);
-static void bf_create_natural_increase_input_list(void);
 static bool get_buffer_highlight_progress(bool highlighted, float *progress,
 										  float animation_limit);
 static SDL_Rect get_visible_horizontal_rect(SDL_Rect rect);
@@ -267,6 +263,12 @@ static bool check_win_condition(void)
 void bf_set_input_properties(input_properties_t ip)
 {
 	g_ip = ip;
+}
+
+/* Returns a copy of the active level's input properties. */
+input_properties_t bf_get_input_properties(void)
+{
+	return g_ip;
 }
 
 /* Function: get_input_buffer_list_size
@@ -585,108 +587,32 @@ error:
 	return;
 }
 
-/* Function: bf_create_input_list
+static int bf_rand(void *state)
+{
+	(void)state;
+	return rand();
+}
+
+/* Function: bf_generate_input_list
  * -----------------------------------------------------------------------------
  * Arguments:
  *	Creates the input list according to what is found in the input properties
- *	object. 
+ *	object, drawing from rand().
  *	
  * Return:
  *	void
  */
 void bf_generate_input_list(void)
 {
-	if (g_ip.type == NATURAL && g_ip.mod == NONE){
-		bf_create_natural_input_list(g_ip.size);
-	} else if (g_ip.type == NATURAL && g_ip.mod == FORCE){
-		bf_create_natural_force_input_list();
-	} else if (g_ip.type == NATURAL && g_ip.mod == INCREASE){
-		bf_create_natural_increase_input_list();
+	int values[EC_VALUE_CAPACITY];
+	int count = 0;
+
+	if (ig_generate_values(&g_ip, -1, bf_rand, NULL, values,
+			       EC_VALUE_CAPACITY, &count) != IG_OK) {
+		return;
 	}
-
-
-}
-
-/* Function: bf_create_natural_force_increase_input_list
- * -----------------------------------------------------------------------------
- * Arguments:
- *	Size: the size of the input list.
- *	
- * Return:
- *	void
- */
-static void bf_create_natural_increase_input_list(void)
-{
-	int list_half = g_ip.size/2;
-	int rng = (rand() % list_half) + NATURAL_NMIN;//Always 2 el at IB
-	int node = list_half + rng;
-	int x = 1;	
-
-	for (int i = 0; i < g_ip.size; i++){
-		if (x == node){
-			add_input_to_list(g_ip.mod_num1, NATURAL);
-		} else {
-			int value = (rand() % NATURAL_NMAX) + NATURAL_NMIN;
-			if (value == g_ip.mod_num1){
-				value++;
-			} 
-			for (int j = 0; j < g_ip.mod_num3; j++){
-				if (value != g_ip.mod_num2){
-					value = (rand() % NATURAL_NMAX) + NATURAL_NMIN;
-				} else {
-					break;
-				}
-			}
-			add_input_to_list(value, NATURAL);
-		}
-		x++;
-	}
-}
-
-
-/* Function: bf_create_natural_force_input_list
- * -----------------------------------------------------------------------------
- * Arguments:
- *	Size: the size of the input list.
- *	
- * Return:
- *	void
- */
-static void bf_create_natural_force_input_list(void)
-{
-
-	int list_half = g_ip.size/2;
-	int rng = (rand() % list_half) + NATURAL_NMIN - 2;//Always 2 el at IB
-	int node = list_half + rng;
-	int x = 1;	
-
-	for (int i = 0; i < g_ip.size; i++){
-		if (x == node){
-			add_input_to_list(g_ip.mod_num1, NATURAL);
-		} else {
-			int value = (rand() % NATURAL_NMAX) + NATURAL_NMIN;
-			if (value == g_ip.mod_num1){
-				value++;
-			}
-			add_input_to_list(value, NATURAL);
-		}
-		x++;
-	}
-}
-
-/* Function: bf_create_natural_input_list
- * -----------------------------------------------------------------------------
- * Arguments:
- *	Size: the size of the input list.
- *	
- * Return:
- *	void
- */
-static void bf_create_natural_input_list(int size)
-{
-	for (int i = 0; i < size; i++){
-		int value = (rand() % NATURAL_NMAX) + NATURAL_NMIN;
-		add_input_to_list(value, NATURAL);
+	for (int i = 0; i < count; i++) {
+		add_input_to_list(values[i], NATURAL);
 	}
 }
 
