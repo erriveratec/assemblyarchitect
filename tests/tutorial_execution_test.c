@@ -585,6 +585,41 @@ static void test_backward_jump_is_not_completed(void)
 	destroy_level_fixture(LV_LEVEL_8);
 }
 
+static void force_stop_first_inputs(void)
+{
+	bool is_first = true;
+	LIST_FOREACH(get_input_list(), first, next, node) {
+		vb_value_box_t *value = node->value;
+		value->value = is_first ? 0 : 5;
+		is_first = false;
+	}
+	assert(wc_reset_condition());
+	assert(wc_get_expected_output_size() == 0);
+}
+
+static void test_empty_expected_output_requires_stop_read(void)
+{
+	initialize_level(LV_LEVEL_13);
+	tr_set_tutorials_enabled(false);
+	force_stop_first_inputs();
+	frame(LV_LEVEL_13);
+	press(LV_LEVEL_13, PLAY);
+	for (int frame_index = 0; frame_index < 8; frame_index++) {
+		frame(LV_LEVEL_13);
+	}
+	assert(mc_get_operation_flag() == NO_OPERATION && unlock_count == 0);
+
+	press(LV_LEVEL_13, STOP);
+	force_stop_first_inputs();
+	add_line("MOV rax [ib]");
+	frame(LV_LEVEL_13);
+	press(LV_LEVEL_13, PLAY);
+	advance_until_result(LV_LEVEL_13);
+	assert(mc_get_operation_flag() == MC_WIN);
+	assert(bf_get_output_list()->count == 0);
+	destroy_level_fixture(LV_LEVEL_13);
+}
+
 int main(void)
 {
 	assert(SDL_Init(0) == 0);
@@ -623,6 +658,7 @@ int main(void)
 	test_step_operation_error_and_retry();
 	test_restart_clears_program();
 	test_backward_jump_is_not_completed();
+	test_empty_expected_output_requires_stop_read();
 
 	cw_destroy_renderer_assets();
 	cl_destroy_operand(input_buffer);

@@ -19,6 +19,7 @@
 #include "immediates_im.h"
 #include "media/audio_au.h"
 #include "gameplay/win_condition_wc.h"
+#include "gameplay/instruction_semantics_sm.h"
 
 static const int AVATAR_WIDTH = 50;
 static const int AVATAR_HEIGHT = 50;
@@ -1066,10 +1067,9 @@ bool cmp_substract(int op_id, vb_value_box_t val)
 
 	if (op_id > REG_MIN && op_id < REG_MAX){
 		vb_value_box_t cur_val = rg_get_register_value_box_by_id(op_id);
-		if (cur_val.value == NO_VALUE){
+		if (!sm_compare(cur_val.value, val.value, &cur_val.value)){
 			operation_valid = false;	
 		} else {
-			cur_val.value -= val.value;
 			vb_copy(&g_ravatar.mainval, cur_val, false);
 			g_ravatar.mainval.visible_box = true;
 		}
@@ -1098,10 +1098,9 @@ bool add_operand_value_box(int op_id, vb_value_box_t val)
 
 	if (op_id > REG_MIN && op_id < REG_MAX){
 		vb_value_box_t cur_val = rg_get_register_value_box_by_id(op_id);
-		if (cur_val.value == NO_VALUE){
+		if (!sm_add(cur_val.value, val.value, &cur_val.value)){
 			operation_valid = false;	
 		} else {
-			cur_val.value += val.value;
 			rg_set_register_value_box(op_id, cur_val);	
 		}
 	} else if (op_id == OB){
@@ -1547,15 +1546,9 @@ static void rflag_generator(avatar_t *avatar, int id)
 	vb_value_box_t flag;
 	switch(id){
 		case ZF:
-			if (avatar->mainval.value == 0){
-				flag = avatar->mainval;
-				flag.value = 1;
-				vb_copy(&g_ravatar.secval, flag, true);
-			} else if (avatar->mainval.value != 0){
-				flag = avatar->mainval;
-				flag.value = 0;
-				vb_copy(&g_ravatar.secval, flag, true);
-			}
+			flag = avatar->mainval;
+			flag.value = sm_zero_flag(avatar->mainval.value);
+			vb_copy(&g_ravatar.secval, flag, true);
 			break;
 	}	
 }
@@ -1767,17 +1760,12 @@ static void execute_instruction(code_line_t *line, int line_pos)
 					mc_set_step_ended(true);
 					rst = true;
 				}
-			} else if (line->ins->id == JE){
-				if (g_ravatar.mainval.value == 1){
-				cf_apply_jump_execution(cw_get_code_program(), line);
-				} else if (g_ravatar.mainval.value == 0){
-					line->state = EXECUTED;
-				}
-				reset_avatar_no_pos();
-			} else if (line->ins->id == JNE){
-				if (g_ravatar.mainval.value == 0){
-				cf_apply_jump_execution(cw_get_code_program(), line);
-				} else if (g_ravatar.mainval.value == 1){
+			} else if (line->ins->id == JE || line->ins->id == JNE){
+				sm_branch_t branch = sm_conditional_jump(line->ins->id,
+					g_ravatar.mainval.value);
+				if (branch == SM_BRANCH_TAKEN){
+					cf_apply_jump_execution(cw_get_code_program(), line);
+				} else if (branch == SM_BRANCH_NOT_TAKEN){
 					line->state = EXECUTED;
 				}
 				reset_avatar_no_pos();

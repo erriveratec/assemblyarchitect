@@ -195,10 +195,10 @@ responsibility under the [UI language guidance](../../.github/instructions/ui-la
 and is verified by review. Operand feedback has a separate, stricter syntax
 contract described below.
 
-A separate Level 14 gameplay edge case remains outside localization validation:
-`WIN3` can create an empty expected output that the completion predicate does
-not accept, potentially making a level unwinnable. It requires a separately
-approved gameplay fix.
+A Level 14 gameplay edge case outside localization validation has been
+resolved: `WIN3` can create an empty expected output. The completion predicate
+accepts it only when the output is empty and the program has read the input
+through the stop value, so empty or non-reading programs do not win.
 
 Level 16 remains classified as a future placeholder, not a completed production
 level. It has level and tutorial configuration, an enum entry, a special level

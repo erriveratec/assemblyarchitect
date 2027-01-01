@@ -190,8 +190,19 @@ static void check_cmp_flag(int reg, int src, bool delayed)
 	mc_set_operation_flag(NO_OPERATION);
 }
 
+static void check_pure_semantics(void)
+{
+	int result = 5;
+	assert(sm_add(3, -4, &result) && result == -1);
+	assert(!sm_add(NO_VALUE, 2, &result) && result == -1);
+	assert(!sm_compare(NO_VALUE, 2, &result) && result == -1);
+	assert(sm_conditional_jump(JE, NO_VALUE) == SM_BRANCH_UNDECIDED);
+	assert(sm_conditional_jump(JNE, NO_VALUE) == SM_BRANCH_UNDECIDED);
+}
+
 int main(void)
 {
+	check_pure_semantics();
 	bf_create_input_list();
 	bf_create_output_list();
 	assert(wc_create_expected_output());

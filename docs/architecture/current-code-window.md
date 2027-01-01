@@ -25,6 +25,7 @@ claim that every invariant is proven.
 | `source/storage/save_sv.c`, `source/file_fl.c` | Text saves, level configuration, code serialization and storage delegation |
 | `source/storage/preferences_pf.c` | Global language and tutorial preference parsing and atomic persistence, independent of player progress |
 | `source/game_mechanics_mc.c` | Execution, register/buffer transfers, jump dispatch |
+| `source/gameplay/instruction_semantics_sm.{c,h}` | Pure ADD/CMP arithmetic, zero-flag derivation and JE/JNE decisions; no gameplay, graphical or audio state. `game_mechanics_mc.c` calls it at its existing commit points |
 | `source/gameplay/code_state_cs.c` | Held-line and code-state queries for tutorial/interaction decisions |
 | `source/level_text_lt.{c,h}` | Strict English/Spanish repository loaded from each implemented level's `text.cfg`; canonical mechanics remain in `level.cfg` |
 | `source/tutorial_tr.{c,h}` | Tutorial metadata, staged loading, and transactional localized presentation; multilingual steps own their body, header, and applicable dismissal hint, while legacy bodies remain English |

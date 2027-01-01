@@ -62,6 +62,14 @@ static wc_config_t g_active_config = {
 
 static bool g_has_active_config = false;
 
+/*
+ * Input size when the expected output was built, and the number of
+ * input values that must be read before an empty expected output
+ * can be satisfied.
+ */
+static int g_built_input_count = 0;
+static int g_required_input_reads = 0;
+
 static bool wc_add_expected_value(
     int value,
     int type,
@@ -372,6 +380,65 @@ static bool wc_build_from_config(const wc_config_t *config)
             return false;
     }
 }
+
+/*
+ * Records the input reads required before an empty expected output
+ * can be satisfied. Stop-based conditions require reading through
+ * the stop value; when it is absent, the requirement cannot be met.
+ * Other conditions require at least one read.
+ */
+static void wc_record_input_requirement(const wc_config_t *config)
+{
+    List *input = get_input_list();
+
+    assert(config != NULL &&
+           "Win-condition configuration is NULL");
+
+    assert(input != NULL &&
+           "Input list is NULL");
+
+    g_built_input_count = List_count(input);
+    g_required_input_reads = 1;
+
+    if (config->condition != WC_CONDITION_UNTIL_STOP &&
+        config->condition != WC_CONDITION_COUNT_UNTIL_STOP) {
+        return;
+    }
+
+    g_required_input_reads = 0;
+
+    LIST_FOREACH(input, first, next, node) {
+        const vb_value_box_t *input_value = node->value;
+
+        assert(input_value != NULL &&
+               "Input value is NULL");
+
+        ++g_required_input_reads;
+
+        if (input_value->value == config->stop_value) {
+            return;
+        }
+    }
+
+    /* Exceeds the input size so exhausting input cannot substitute. */
+    g_required_input_reads = g_built_input_count + 1;
+}
+
+/*
+ * Returns true when the active condition's required input values
+ * have been read from the input buffer.
+ */
+static bool wc_has_read_required_input(void)
+{
+    if (!g_has_active_config) {
+        return false;
+    }
+
+    int reads =
+        g_built_input_count - List_count(get_input_list());
+
+    return reads >= g_required_input_reads;
+}
 /*
  * Parses and activates a win condition from its text definition.
  *
@@ -410,6 +477,7 @@ bool wc_set_condition_from_text(const char *text)
 
     g_active_config = parsed_config;
     g_has_active_config = true;
+    wc_record_input_requirement(&g_active_config);
 
     return true;
 }
@@ -441,13 +509,16 @@ bool wc_reset_condition(void)
         return false;
     }
 
+    wc_record_input_requirement(&g_active_config);
+
     return true;
 }
 /*
  * Checks whether the current output matches the beginning of the
  * expected output.
  *
- * An empty output is considered valid. The function returns false
+ * An empty output is considered valid. An empty expected output is
+ * valid only for an active win condition. The function returns false
  * if the output is longer than the expected output or if any value
  * differs from the corresponding expected value.
  */
@@ -464,7 +535,7 @@ bool wc_matches_expected_prefix(void)
     int output_count = List_count(output);
     int expected_count = List_count(g_expected_output);
 
-    if (expected_count == 0) {
+    if (expected_count == 0 && !g_has_active_config) {
         return false;
     }
 
@@ -924,6 +995,9 @@ List *wc_get_expected_output(void)
 /*
  * Returns true when the actual output exactly matches the
  * complete expected output.
+ *
+ * An empty expected output is satisfied only by an empty output after
+ * the active condition's required input values have been read.
  */
 bool wc_is_satisfied(void)
 {
@@ -938,8 +1012,12 @@ bool wc_is_satisfied(void)
     int output_count = List_count(output);
     int expected_count = List_count(g_expected_output);
 
-    if (output_count == 0 ||
-        output_count != expected_count) {
+    if (expected_count == 0) {
+        return output_count == 0 &&
+               wc_has_read_required_input();
+    }
+
+    if (output_count != expected_count) {
         return false;
     }
 

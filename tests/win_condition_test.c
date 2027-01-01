@@ -16,6 +16,13 @@ static void append_test_values(List *list, const int *values, int count)
 	}
 }
 
+static void read_input_value(void)
+{
+	vb_value_box_t *value = List_shift(get_input_list());
+	assert(value != NULL);
+	free(value);
+}
+
 static void assert_complete_output(const int *values, int count)
 {
 	append_test_values(bf_get_output_list(), values, count);
@@ -71,6 +78,30 @@ static void test_level_win_condition_semantics(void)
 	append_test_values(get_input_list(), no_matches_before_stop, 4);
 	assert(wc_set_condition_from_text("WIN3 1 7 0"));
 	assert(wc_get_expected_output_size() == 0);
+	assert(wc_matches_expected_prefix());
+	/* Empty output cannot complete before the stop value is read. */
+	assert(!wc_is_satisfied());
+	read_input_value();
+	read_input_value();
+	assert(wc_matches_expected_prefix() && !wc_is_satisfied());
+	read_input_value();
+	assert(wc_matches_expected_prefix() && wc_is_satisfied());
+	const int unexpected_output[] = {2};
+	append_test_values(bf_get_output_list(), unexpected_output, 1);
+	assert(!wc_matches_expected_prefix() && !wc_is_satisfied());
+
+	bf_destroy_buffer_lists();
+	wc_destroy_expected_output();
+	bf_create_input_list();
+	bf_create_output_list();
+	const int no_stop_value[] = {2, 4};
+	append_test_values(get_input_list(), no_stop_value, 2);
+	assert(wc_set_condition_from_text("WIN3 1 7 0"));
+	assert(wc_get_expected_output_size() == 0);
+	/* Exhausting input does not substitute for reading the stop value. */
+	read_input_value();
+	read_input_value();
+	assert(wc_matches_expected_prefix() && !wc_is_satisfied());
 
 	bf_destroy_buffer_lists();
 	wc_destroy_expected_output();
