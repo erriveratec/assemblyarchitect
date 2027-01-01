@@ -1,7 +1,7 @@
 #include "gameplay/instruction_semantics_sm.h"
-#include "aux.h"
-#include "code_line_cl.h"
+#include "semantic_ids.h"
 #include <assert.h>
+#include <stddef.h>
 
 bool sm_add(int destination, int source, int *result)
 {

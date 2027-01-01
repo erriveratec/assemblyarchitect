@@ -3,9 +3,7 @@
 
 #include <stdbool.h>
 #include "draw_dw.h"
-
-// For values not assigned
-#define NO_VALUE (-2147483647)
+#include "semantic_ids.h"
 
 // For the return of functions
 #define SUCCESS 0
