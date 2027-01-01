@@ -9,6 +9,7 @@
 #include "dimensions_dm.h"
 #include "draw_dw.h"
 #include "gameplay/highlight_animation_ha.h"
+#include "gameplay/instruction_semantics_sm.h"
 #include "aux.h"
 #include "ui/button_bt.h"
 #include "registers_rg.h"
@@ -365,8 +366,13 @@ bool im_init_imm_assets(void)
 		return false;
 	}
 	for (int i = 0; i < TOTAL_IMM; i++){
-		int value = i < IMM_FIRST_ROW_COUNT ? i :
-		            -(i - IMM_FIRST_ROW_COUNT + 1);
+		int value = 0;
+		if (!sm_immediate_value(IMMUP0 + i, &value)) {
+			dw_free_texture(heading);
+			im_destroy_imm_assets();
+			fprintf(stderr, "Immediate value is undefined\n");
+			return false;
+		}
 		char *num = ax_number_to_string(value);
 		if (num == NULL) {
 			dw_free_texture(heading);

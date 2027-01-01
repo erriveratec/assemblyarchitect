@@ -45,3 +45,18 @@ sm_branch_t sm_conditional_jump(int instruction_id, int zero_flag)
 		return SM_BRANCH_UNDECIDED;
 	}
 }
+
+bool sm_immediate_value(int operand_id, int *value)
+{
+	assert(value != NULL && "The value cannot be NULL");
+
+	if (operand_id >= IMMUP0 && operand_id <= IMMUP10) {
+		*value = operand_id - IMMUP0;
+		return true;
+	}
+	if (operand_id >= IMMUP_1 && operand_id <= IMMUP_9) {
+		*value = -(operand_id - IMMUP10);
+		return true;
+	}
+	return false;
+}

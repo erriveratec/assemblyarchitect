@@ -30,6 +30,106 @@ static void assert_complete_output(const int *values, int count)
 	assert(wc_is_satisfied());
 }
 
+/*
+ * Activates a condition through the gameplay API and builds the same
+ * condition from plain values, then checks both accept the built
+ * output and reject it once its last value changes.
+ */
+static void assert_gameplay_parity(const char *text, const int *input,
+								   int input_count, int *expected,
+								   int *expected_count)
+{
+	wc_config_t config;
+	bf_create_input_list();
+	bf_create_output_list();
+	append_test_values(get_input_list(), input, input_count);
+	assert(wc_set_condition_from_text(text));
+	assert(wc_parse_config(text, &config));
+	assert(wc_build_expected_values(&config, input, input_count, expected,
+									16, expected_count) == WC_RESULT_OK);
+	assert(*expected_count > 0);
+	assert(wc_get_expected_output_size() == *expected_count);
+
+	append_test_values(bf_get_output_list(), expected, *expected_count);
+	assert(wc_matches_expected_prefix() && wc_is_satisfied());
+	assert(wc_values_match_prefix(expected, *expected_count, expected,
+								  *expected_count));
+	assert(wc_values_satisfied(expected, *expected_count, expected,
+							   *expected_count, false));
+
+	int changed[16];
+	for (int index = 0; index < *expected_count; index++) {
+		changed[index] = expected[index];
+	}
+	changed[*expected_count - 1]++;
+	vb_value_box_t *last = List_last(bf_get_output_list());
+	last->value++;
+	assert(!wc_matches_expected_prefix() && !wc_is_satisfied());
+	assert(!wc_values_match_prefix(expected, *expected_count, changed,
+								   *expected_count));
+	assert(!wc_values_satisfied(expected, *expected_count, changed,
+								*expected_count, true));
+
+	bf_destroy_buffer_lists();
+	wc_destroy_expected_output();
+}
+
+static void test_data_driven_parity(void)
+{
+	int expected[16];
+	int count = 0;
+
+	const int transform_input[] = {1, 2, 4};
+	assert_gameplay_parity("WIN1 2 3 1 true", transform_input, 3, expected,
+						   &count);
+	const int reversed_copies[] = {13, 13, 7, 7, 4, 4};
+	assert(count == 6);
+	for (int index = 0; index < count; index++) {
+		assert(expected[index] == reversed_copies[index]);
+	}
+
+	const int group_input[] = {1, 2, 3, 4};
+	assert_gameplay_parity("WIN2 2 true 0", group_input, 4, expected, &count);
+	const int filter_input[] = {7, 2, 7, 0, 7};
+	assert_gameplay_parity("WIN3 1 7 0", filter_input, 5, expected, &count);
+	const int count_input[] = {3, 2, 3, 0, 3};
+	assert_gameplay_parity("WIN4 3 0", count_input, 5, expected, &count);
+	const int offset_input[] = {1, 2, 3};
+	assert_gameplay_parity("WIN5 10", offset_input, 3, expected, &count);
+
+	/* Empty expected output requires reading through the stop value. */
+	wc_config_t config;
+	int required_reads = 0;
+	const int empty_before_stop[] = {2, 4, 0, 7};
+	assert(wc_parse_config("WIN3 1 7 0", &config));
+	assert(wc_build_expected_values(&config, empty_before_stop, 4, expected,
+									16, &count) == WC_RESULT_OK &&
+		   count == 0);
+	assert(wc_required_input_reads(&config, empty_before_stop, 4,
+								   &required_reads) == WC_RESULT_OK &&
+		   required_reads == 3);
+	assert(wc_values_match_prefix(expected, 0, NULL, 0));
+	assert(!wc_values_satisfied(expected, 0, NULL, 0, 2 >= required_reads));
+	assert(wc_values_satisfied(expected, 0, NULL, 0, 3 >= required_reads));
+	assert(!wc_values_match_prefix(expected, 0, empty_before_stop, 1));
+
+	/* Gameplay and data-driven builders both reject a missing stop. */
+	const int missing_stop[] = {3, 2};
+	bf_create_input_list();
+	bf_create_output_list();
+	append_test_values(get_input_list(), missing_stop, 2);
+	assert(!wc_set_condition_from_text("WIN4 3 0"));
+	assert(wc_parse_config("WIN4 3 0", &config));
+	assert(wc_build_expected_values(&config, missing_stop, 2, expected, 16,
+									&count) == WC_RESULT_STOP_NOT_FOUND &&
+		   count == 0);
+	bf_destroy_buffer_lists();
+
+	assert(wc_parse_config("WIN5 10", &config));
+	assert(wc_build_expected_values(&config, offset_input, 3, expected, 2,
+									&count) == WC_RESULT_CAPACITY_EXCEEDED);
+}
+
 static void test_level_win_condition_semantics(void)
 {
 	assert(get_input_list() == NULL && bf_get_output_list() == NULL);
@@ -130,5 +230,6 @@ static void test_level_win_condition_semantics(void)
 int main(void)
 {
 	test_level_win_condition_semantics();
+	test_data_driven_parity();
 	return 0;
 }

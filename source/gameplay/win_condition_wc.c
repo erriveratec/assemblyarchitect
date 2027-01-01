@@ -21,40 +21,7 @@
 
 #define WIN_CONDITION_LENGTH 128
 
-typedef enum wc_insert_position_t {
-    WC_INSERT_BACK = 0,
-    WC_INSERT_FRONT
-} wc_insert_position_t;
-
 static List *g_expected_output = NULL;
-
-typedef enum wc_condition_t {
-    WC_CONDITION_INVALID = 0,
-    WC_CONDITION_TRANSFORMED_COPY,
-    WC_CONDITION_GROUP_SUMS,
-    WC_CONDITION_UNTIL_STOP,
-    WC_CONDITION_COUNT_UNTIL_STOP,
-    WC_CONDITION_DECREASING_OFFSET
-} wc_condition_t;
-
-typedef struct wc_config_t {
-    wc_condition_t condition;
-
-    int repetitions;
-    int multiplier;
-    int offset;
-    bool reverse;
-
-    int group_size;
-    bool insert_between;
-    int separator_value;
-
-    bool filter_enabled;
-    int target_value;
-    int stop_value;
-
-    int initial_offset;
-} wc_config_t;
 
 static wc_config_t g_active_config = {
     .condition = WC_CONDITION_INVALID
@@ -70,34 +37,17 @@ static bool g_has_active_config = false;
 static int g_built_input_count = 0;
 static int g_required_input_reads = 0;
 
-static bool wc_add_expected_value(
-    int value,
-    int type,
-    wc_insert_position_t position
-);
-static bool wc_build_transformed_copy(
-    int repetitions,
-    int multiplier,
-    int offset,
-    bool reverse
-);
-static bool wc_build_group_sums(
-    int group_size,
-    bool insert_between,
-    int separator_value
-);
-static bool wc_build_until_stop(
-    bool filter_enabled,
-    int target_value,
-    int stop_value
-);
-static bool wc_build_count_until_stop(
-    int target_value,
-    int stop_value
-);
-
-static bool wc_build_decreasing_offset(int initial_offset);
-static void wc_invalidate_active_condition(void);
+/*
+ * Destination for generated expected values. `sources` is optional;
+ * when present it receives the input index whose type each expected
+ * value inherits in gameplay.
+ */
+typedef struct wc_value_writer_t {
+    int *values;
+    int *sources;
+    int capacity;
+    int count;
+} wc_value_writer_t;
 
 
 
@@ -301,12 +251,514 @@ static bool wc_parse_condition(
 }
 
 
-/* Adds one value to the expected output. */
-static bool wc_add_expected_value(
-    int value,
-    int type,
-    wc_insert_position_t position
+/*
+ * Parses a win-condition definition without activating it.
+ *
+ * Returns false when text or config is NULL or the text is invalid.
+ */
+bool wc_parse_config(const char *text, wc_config_t *config)
+{
+    if (text == NULL || config == NULL) {
+        return false;
+    }
+
+    return wc_parse_condition(text, config);
+}
+
+static wc_result_t wc_write_value(
+    wc_value_writer_t *writer,
+    long long value,
+    int source
 )
+{
+    if (value < INT_MIN || value > INT_MAX) {
+        return WC_RESULT_OVERFLOW;
+    }
+
+    if (writer->count >= writer->capacity) {
+        return WC_RESULT_CAPACITY_EXCEEDED;
+    }
+
+    writer->values[writer->count] = (int)value;
+
+    if (writer->sources != NULL) {
+        writer->sources[writer->count] = source;
+    }
+
+    ++writer->count;
+    return WC_RESULT_OK;
+}
+
+/*
+ * Copies every input value transformed as
+ *
+ *     multiplier * input_value + offset
+ *
+ * `repetitions` times. When `reverse` is true, the resulting
+ * sequence is reversed.
+ */
+static wc_result_t wc_build_transformed_copy(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    wc_value_writer_t *writer
+)
+{
+    if (config->repetitions <= 0 || config->multiplier <= 0) {
+        return WC_RESULT_INVALID_ARGUMENT;
+    }
+
+    for (int index = 0; index < input_count; ++index) {
+        long long transformed_value =
+            (long long)config->multiplier * input[index] +
+            config->offset;
+
+        for (int i = 0; i < config->repetitions; ++i) {
+            wc_result_t result = wc_write_value(
+                writer,
+                transformed_value,
+                index
+            );
+
+            if (result != WC_RESULT_OK) {
+                return result;
+            }
+        }
+    }
+
+    if (!config->reverse) {
+        return WC_RESULT_OK;
+    }
+
+    for (int low = 0, high = writer->count - 1; low < high;
+         ++low, --high) {
+        int value = writer->values[low];
+        writer->values[low] = writer->values[high];
+        writer->values[high] = value;
+
+        if (writer->sources != NULL) {
+            int source = writer->sources[low];
+            writer->sources[low] = writer->sources[high];
+            writer->sources[high] = source;
+        }
+    }
+
+    return WC_RESULT_OK;
+}
+
+/*
+ * Sums input values in fixed-size groups. When insert_between is
+ * true, separator_value is inserted between consecutive group sums.
+ * Both inherit the type of the group's last input value.
+ */
+static wc_result_t wc_build_group_sums(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    wc_value_writer_t *writer
+)
+{
+    if (config->group_size <= 0 ||
+        input_count % config->group_size != 0) {
+        return WC_RESULT_INVALID_ARGUMENT;
+    }
+
+    long long group_sum = 0;
+
+    for (int index = 0; index < input_count; ++index) {
+        group_sum += input[index];
+
+        int value_count = index + 1;
+
+        if (value_count % config->group_size != 0) {
+            continue;
+        }
+
+        wc_result_t result = wc_write_value(
+            writer,
+            group_sum,
+            index
+        );
+
+        if (result == WC_RESULT_OK &&
+            config->insert_between &&
+            value_count < input_count) {
+            result = wc_write_value(
+                writer,
+                config->separator_value,
+                index
+            );
+        }
+
+        if (result != WC_RESULT_OK) {
+            return result;
+        }
+
+        group_sum = 0;
+    }
+
+    return WC_RESULT_OK;
+}
+
+/*
+ * Copies input values encountered before the stop value. When
+ * filter_enabled is true, only values matching target_value are
+ * copied. The stop value itself is not copied, and input without a
+ * stop value is copied completely.
+ */
+static wc_result_t wc_build_until_stop(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    wc_value_writer_t *writer
+)
+{
+    for (int index = 0; index < input_count; ++index) {
+        if (input[index] == config->stop_value) {
+            break;
+        }
+
+        if (config->filter_enabled &&
+            input[index] != config->target_value) {
+            continue;
+        }
+
+        wc_result_t result = wc_write_value(
+            writer,
+            input[index],
+            index
+        );
+
+        if (result != WC_RESULT_OK) {
+            return result;
+        }
+    }
+
+    return WC_RESULT_OK;
+}
+
+/*
+ * Counts occurrences of target_value before stop_value. The count
+ * inherits the type of the stop element.
+ */
+static wc_result_t wc_build_count_until_stop(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    wc_value_writer_t *writer
+)
+{
+    int count = 0;
+
+    for (int index = 0; index < input_count; ++index) {
+        /*
+         * Stop takes precedence if target_value and stop_value
+         * happen to contain the same value.
+         */
+        if (input[index] == config->stop_value) {
+            return wc_write_value(writer, count, index);
+        }
+
+        if (input[index] == config->target_value) {
+            ++count;
+        }
+    }
+
+    return WC_RESULT_STOP_NOT_FOUND;
+}
+
+/*
+ * Adds a decreasing offset to each input value. The first value
+ * receives initial_offset, and the offset decreases by one for every
+ * following value.
+ */
+static wc_result_t wc_build_decreasing_offset(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    wc_value_writer_t *writer
+)
+{
+    for (int index = 0; index < input_count; ++index) {
+        long long offset =
+            (long long)config->initial_offset - index;
+
+        wc_result_t result = wc_write_value(
+            writer,
+            input[index] + offset,
+            index
+        );
+
+        if (result != WC_RESULT_OK) {
+            return result;
+        }
+    }
+
+    return WC_RESULT_OK;
+}
+
+static wc_result_t wc_build_values(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    wc_value_writer_t *writer
+)
+{
+    if (config == NULL || input == NULL || input_count <= 0 ||
+        writer->capacity < 0 ||
+        (writer->values == NULL && writer->capacity > 0)) {
+        return WC_RESULT_INVALID_ARGUMENT;
+    }
+
+    switch (config->condition) {
+        case WC_CONDITION_TRANSFORMED_COPY:
+            return wc_build_transformed_copy(
+                config, input, input_count, writer);
+
+        case WC_CONDITION_GROUP_SUMS:
+            return wc_build_group_sums(
+                config, input, input_count, writer);
+
+        case WC_CONDITION_UNTIL_STOP:
+            return wc_build_until_stop(
+                config, input, input_count, writer);
+
+        case WC_CONDITION_COUNT_UNTIL_STOP:
+            return wc_build_count_until_stop(
+                config, input, input_count, writer);
+
+        case WC_CONDITION_DECREASING_OFFSET:
+            return wc_build_decreasing_offset(
+                config, input, input_count, writer);
+
+        case WC_CONDITION_INVALID:
+        default:
+            return WC_RESULT_UNKNOWN_CONDITION;
+    }
+}
+
+/*
+ * Builds the expected output for `input` into caller-owned storage.
+ *
+ * On success, *expected_count receives the number of values written.
+ * On failure, *expected_count is zero and the contents of `expected`
+ * are unspecified.
+ */
+wc_result_t wc_build_expected_values(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    int *expected,
+    int capacity,
+    int *expected_count
+)
+{
+    if (expected_count == NULL) {
+        return WC_RESULT_INVALID_ARGUMENT;
+    }
+
+    wc_value_writer_t writer = {
+        .values = expected,
+        .sources = NULL,
+        .capacity = capacity,
+        .count = 0
+    };
+
+    wc_result_t result =
+        wc_build_values(config, input, input_count, &writer);
+
+    *expected_count = result == WC_RESULT_OK ? writer.count : 0;
+    return result;
+}
+
+/*
+ * Computes the input reads required before an empty expected output
+ * can be satisfied. Stop-based conditions require reading through
+ * the stop value; when it is absent, the requirement exceeds the
+ * input size so exhausting input cannot substitute. Other conditions
+ * require at least one read.
+ */
+wc_result_t wc_required_input_reads(
+    const wc_config_t *config,
+    const int *input,
+    int input_count,
+    int *required_reads
+)
+{
+    if (config == NULL || required_reads == NULL ||
+        input_count < 0 || input_count == INT_MAX ||
+        (input == NULL && input_count > 0)) {
+        return WC_RESULT_INVALID_ARGUMENT;
+    }
+
+    *required_reads = 1;
+
+    if (config->condition != WC_CONDITION_UNTIL_STOP &&
+        config->condition != WC_CONDITION_COUNT_UNTIL_STOP) {
+        return WC_RESULT_OK;
+    }
+
+    *required_reads = input_count + 1;
+
+    for (int index = 0; index < input_count; ++index) {
+        if (input[index] == config->stop_value) {
+            *required_reads = index + 1;
+            break;
+        }
+    }
+
+    return WC_RESULT_OK;
+}
+
+static bool wc_values_equal(
+    const int *expected,
+    const int *output,
+    int count
+)
+{
+    for (int index = 0; index < count; ++index) {
+        if (output[index] != expected[index]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool wc_valid_values(const int *values, int count)
+{
+    return count >= 0 && (values != NULL || count == 0);
+}
+
+/*
+ * Returns true when output matches the beginning of expected.
+ *
+ * Empty output is a valid prefix, including of an empty expected
+ * output. Returns false for invalid arguments.
+ */
+bool wc_values_match_prefix(
+    const int *expected,
+    int expected_count,
+    const int *output,
+    int output_count
+)
+{
+    if (!wc_valid_values(expected, expected_count) ||
+        !wc_valid_values(output, output_count) ||
+        output_count > expected_count) {
+        return false;
+    }
+
+    return wc_values_equal(expected, output, output_count);
+}
+
+/*
+ * Returns true when output exactly matches the complete expected
+ * output.
+ *
+ * An empty expected output is satisfied only by an empty output
+ * after the condition's required input values have been read, as
+ * reported by `required_input_read`. The flag is ignored otherwise.
+ */
+bool wc_values_satisfied(
+    const int *expected,
+    int expected_count,
+    const int *output,
+    int output_count,
+    bool required_input_read
+)
+{
+    if (!wc_valid_values(expected, expected_count) ||
+        !wc_valid_values(output, output_count)) {
+        return false;
+    }
+
+    if (expected_count == 0) {
+        return output_count == 0 && required_input_read;
+    }
+
+    return output_count == expected_count &&
+           wc_values_equal(expected, output, output_count);
+}
+
+/*
+ * Copies list values, and optionally their types, into newly
+ * allocated arrays owned by the caller. Empty lists still receive
+ * a valid allocation.
+ */
+static bool wc_copy_list_values(List *list, int **values, int **types)
+{
+    assert(list != NULL && values != NULL);
+
+    size_t count = (size_t)List_count(list);
+    size_t allocation = count > 0 ? count : 1;
+
+    *values = malloc(allocation * sizeof(**values));
+
+    if (types != NULL) {
+        *types = malloc(allocation * sizeof(**types));
+    }
+
+    if (*values == NULL || (types != NULL && *types == NULL)) {
+        free(*values);
+        *values = NULL;
+
+        if (types != NULL) {
+            free(*types);
+            *types = NULL;
+        }
+
+        return false;
+    }
+
+    int index = 0;
+
+    LIST_FOREACH(list, first, next, node) {
+        const vb_value_box_t *value = node->value;
+
+        assert(value != NULL &&
+               "List value is NULL");
+
+        (*values)[index] = value->value;
+
+        if (types != NULL) {
+            (*types)[index] = value->type;
+        }
+
+        ++index;
+    }
+
+    return true;
+}
+
+/*
+ * Upper bound on the expected-output size for a configuration:
+ * repetitions per input for transformed copies, and at most a sum
+ * plus a separator per input otherwise.
+ */
+static bool wc_expected_value_bound(
+    const wc_config_t *config,
+    int input_count,
+    int *bound
+)
+{
+    int per_input = 2;
+
+    if (config->condition == WC_CONDITION_TRANSFORMED_COPY &&
+        config->repetitions > per_input) {
+        per_input = config->repetitions;
+    }
+
+    if (input_count > INT_MAX / per_input) {
+        return false;
+    }
+
+    *bound = input_count * per_input;
+    return true;
+}
+
+/* Appends one value to the expected output. */
+static bool wc_add_expected_value(int value, int type)
 {
     assert(g_expected_output != NULL &&
            "Expected-output list is NULL");
@@ -320,74 +772,19 @@ static bool wc_add_expected_value(
     expected->value = value;
     expected->type = type;
 
-    if (position == WC_INSERT_FRONT) {
-        List_unshift(g_expected_output, expected);
-    } else {
-        List_push(g_expected_output, expected);
-    }
-
+    List_push(g_expected_output, expected);
     return true;
 }
 
 /*
- * Builds the expected output from a validated win-condition
- * configuration.
+ * Builds the expected-output list from the input list and records
+ * the input reads required by an empty expected output.
  *
- * Returns true when the expected output is built successfully.
- * Returns false for an invalid condition or builder failure.
+ * Returns true on success. Returns false for an unknown condition,
+ * a missing count_until stop value, arithmetic overflow, or
+ * allocation failure. Invalid level data fails fast.
  */
 static bool wc_build_from_config(const wc_config_t *config)
-{
-    assert(config != NULL &&
-           "Win-condition configuration is NULL");
-
-    switch (config->condition) {
-        case WC_CONDITION_TRANSFORMED_COPY:
-            return wc_build_transformed_copy(
-                config->repetitions,
-                config->multiplier,
-                config->offset,
-                config->reverse
-            );
-
-        case WC_CONDITION_GROUP_SUMS:
-            return wc_build_group_sums(
-                config->group_size,
-                config->insert_between,
-                config->separator_value
-            );
-
-        case WC_CONDITION_UNTIL_STOP:
-            return wc_build_until_stop(
-                config->filter_enabled,
-                config->target_value,
-                config->stop_value
-            );
-
-        case WC_CONDITION_COUNT_UNTIL_STOP:
-            return wc_build_count_until_stop(
-                config->target_value,
-                config->stop_value
-            );
-
-        case WC_CONDITION_DECREASING_OFFSET:
-            return wc_build_decreasing_offset(
-                config->initial_offset
-            );
-
-        case WC_CONDITION_INVALID:
-        default:
-            return false;
-    }
-}
-
-/*
- * Records the input reads required before an empty expected output
- * can be satisfied. Stop-based conditions require reading through
- * the stop value; when it is absent, the requirement cannot be met.
- * Other conditions require at least one read.
- */
-static void wc_record_input_requirement(const wc_config_t *config)
 {
     List *input = get_input_list();
 
@@ -397,31 +794,75 @@ static void wc_record_input_requirement(const wc_config_t *config)
     assert(input != NULL &&
            "Input list is NULL");
 
-    g_built_input_count = List_count(input);
-    g_required_input_reads = 1;
+    assert(g_expected_output != NULL &&
+           "Expected-output list is NULL");
 
-    if (config->condition != WC_CONDITION_UNTIL_STOP &&
-        config->condition != WC_CONDITION_COUNT_UNTIL_STOP) {
-        return;
+    assert(List_count(input) > 0 &&
+           "Input list is empty");
+
+    assert(List_count(g_expected_output) == 0 &&
+           "Expected-output list is not empty");
+
+    int input_count = List_count(input);
+    int bound = 0;
+
+    if (!wc_expected_value_bound(config, input_count, &bound)) {
+        return false;
     }
 
-    g_required_input_reads = 0;
+    int *input_values = NULL;
+    int *input_types = NULL;
+    int *expected = malloc((size_t)bound * sizeof(*expected));
+    int *sources = malloc((size_t)bound * sizeof(*sources));
+    bool built = false;
 
-    LIST_FOREACH(input, first, next, node) {
-        const vb_value_box_t *input_value = node->value;
+    if (expected == NULL || sources == NULL ||
+        !wc_copy_list_values(input, &input_values, &input_types)) {
+        goto cleanup;
+    }
 
-        assert(input_value != NULL &&
-               "Input value is NULL");
+    wc_value_writer_t writer = {
+        .values = expected,
+        .sources = sources,
+        .capacity = bound,
+        .count = 0
+    };
 
-        ++g_required_input_reads;
+    wc_result_t result =
+        wc_build_values(config, input_values, input_count, &writer);
 
-        if (input_value->value == config->stop_value) {
-            return;
+    assert(result != WC_RESULT_INVALID_ARGUMENT &&
+           "Win-condition parameters are invalid for the input list");
+
+    assert(result != WC_RESULT_CAPACITY_EXCEEDED &&
+           "Expected-output bound is too small");
+
+    int required_reads = 0;
+
+    if (result != WC_RESULT_OK ||
+        wc_required_input_reads(config, input_values, input_count,
+                                &required_reads) != WC_RESULT_OK) {
+        goto cleanup;
+    }
+
+    for (int index = 0; index < writer.count; ++index) {
+        if (!wc_add_expected_value(
+                expected[index],
+                input_types[sources[index]])) {
+            goto cleanup;
         }
     }
 
-    /* Exceeds the input size so exhausting input cannot substitute. */
-    g_required_input_reads = g_built_input_count + 1;
+    g_built_input_count = input_count;
+    g_required_input_reads = required_reads;
+    built = true;
+
+cleanup:
+    free(input_values);
+    free(input_types);
+    free(expected);
+    free(sources);
+    return built;
 }
 
 /*
@@ -430,15 +871,17 @@ static void wc_record_input_requirement(const wc_config_t *config)
  */
 static bool wc_has_read_required_input(void)
 {
-    if (!g_has_active_config) {
+    List *input = get_input_list();
+
+    if (!g_has_active_config || input == NULL) {
         return false;
     }
 
-    int reads =
-        g_built_input_count - List_count(get_input_list());
+    int reads = g_built_input_count - List_count(input);
 
     return reads >= g_required_input_reads;
 }
+
 /*
  * Parses and activates a win condition from its text definition.
  *
@@ -449,18 +892,13 @@ static bool wc_has_read_required_input(void)
  * Returns true on success and false when parsing, allocation,
  * or expected-output construction fails.
  */
-
 bool wc_set_condition_from_text(const char *text)
 {
-    if (text == NULL) {
-        return false;
-    }
-
     wc_config_t parsed_config = {
         .condition = WC_CONDITION_INVALID
     };
 
-    if (!wc_parse_condition(text, &parsed_config)) {
+    if (!wc_parse_config(text, &parsed_config)) {
         return false;
     }
 
@@ -477,12 +915,9 @@ bool wc_set_condition_from_text(const char *text)
 
     g_active_config = parsed_config;
     g_has_active_config = true;
-    wc_record_input_requirement(&g_active_config);
 
     return true;
 }
-
-
 
 /*
  * Rebuilds the expected output using the active win-condition
@@ -509,18 +944,15 @@ bool wc_reset_condition(void)
         return false;
     }
 
-    wc_record_input_requirement(&g_active_config);
-
     return true;
 }
+
 /*
  * Checks whether the current output matches the beginning of the
  * expected output.
  *
- * An empty output is considered valid. An empty expected output is
- * valid only for an active win condition. The function returns false
- * if the output is longer than the expected output or if any value
- * differs from the corresponding expected value.
+ * An empty expected output is valid only for an active win
+ * condition. Returns false if the comparison cannot allocate.
  */
 bool wc_matches_expected_prefix(void)
 {
@@ -532,362 +964,63 @@ bool wc_matches_expected_prefix(void)
     assert(g_expected_output != NULL &&
            "Expected-output list is NULL");
 
-    int output_count = List_count(output);
-    int expected_count = List_count(g_expected_output);
-
-    if (expected_count == 0 && !g_has_active_config) {
+    if (List_count(g_expected_output) == 0 && !g_has_active_config) {
         return false;
     }
 
-    if (output_count > expected_count) {
-        return false;
+    int *expected = NULL;
+    int *actual = NULL;
+    bool matches = false;
+
+    if (wc_copy_list_values(g_expected_output, &expected, NULL) &&
+        wc_copy_list_values(output, &actual, NULL)) {
+        matches = wc_values_match_prefix(
+            expected,
+            List_count(g_expected_output),
+            actual,
+            List_count(output)
+        );
     }
 
-    /*
-     * Producing no output has not violated the expected result yet.
-     */
-    if (output_count == 0) {
-        return true;
-    }
-
-    ListNode *expected_node = g_expected_output->first;
-
-    LIST_FOREACH(output, first, next, output_node) {
-        assert(expected_node != NULL &&
-               "Expected-output node is NULL");
-
-        const vb_value_box_t *actual =
-            output_node->value;
-
-        const vb_value_box_t *expected =
-            expected_node->value;
-
-        assert(actual != NULL &&
-               "Actual output value is NULL");
-
-        assert(expected != NULL &&
-               "Expected output value is NULL");
-
-        if (actual->value != expected->value) {
-            return false;
-        }
-
-        expected_node = expected_node->next;
-    }
-
-    return true;
+    free(expected);
+    free(actual);
+    return matches;
 }
 
-
-
 /*
- * Builds an expected output by transforming and copying every
- * value from the input buffer.
- *
- * Each input value is transformed as:
- *
- *     multiplier * input_value + offset
- *
- * The transformed value is inserted `repetitions` times.
- * When `reverse` is true, the resulting sequence is reversed.
- *
- * Returns true on success and false on allocation failure.
+ * Returns true when the actual output exactly matches the complete
+ * expected output, using the active condition's input-read
+ * requirement for an empty expected output. Returns false if the
+ * comparison cannot allocate.
  */
-static bool wc_build_transformed_copy(
-    int repetitions,
-    int multiplier,
-    int offset,
-    bool reverse
-)
+bool wc_is_satisfied(void)
 {
-    List *input = get_input_list();
+    List *output = bf_get_output_list();
 
-    assert(repetitions > 0 &&
-           "Repetition count must be greater than zero");
-
-    assert(multiplier > 0 &&
-           "Multiplier must be greater than zero");
-
-    assert(input != NULL &&
-           "Input list is NULL");
+    assert(output != NULL &&
+           "Output list is NULL");
 
     assert(g_expected_output != NULL &&
            "Expected-output list is NULL");
 
-    assert(List_count(input) > 0 &&
-           "Input list is empty");
+    int *expected = NULL;
+    int *actual = NULL;
+    bool satisfied = false;
 
-    assert(List_count(g_expected_output) == 0 &&
-           "Expected-output list is not empty");
-
-    wc_insert_position_t position = reverse
-        ? WC_INSERT_FRONT
-        : WC_INSERT_BACK;
-
-    LIST_FOREACH(input, first, next, node) {
-        const vb_value_box_t *input_value = node->value;
-
-        assert(input_value != NULL &&
-               "Input value is NULL");
-
-        int transformed_value =
-            multiplier * input_value->value + offset;
-
-        for (int i = 0; i < repetitions; ++i) {
-            bool added = wc_add_expected_value(
-                transformed_value,
-                input_value->type,
-                position
-            );
-
-            if (!added) {
-                return false;
-            }
-        }
+    if (wc_copy_list_values(g_expected_output, &expected, NULL) &&
+        wc_copy_list_values(output, &actual, NULL)) {
+        satisfied = wc_values_satisfied(
+            expected,
+            List_count(g_expected_output),
+            actual,
+            List_count(output),
+            wc_has_read_required_input()
+        );
     }
 
-    return true;
-}
-/*
- * Builds the expected output from input values encountered before
- * the stop value.
- *
- * When filter_enabled is true, only values matching target_value
- * are copied. The stop value itself is not copied.
- *
- * Returns true on success and false on allocation failure.
- */
-static bool wc_build_until_stop(
-    bool filter_enabled,
-    int target_value,
-    int stop_value
-)
-{
-    List *input = get_input_list();
-
-    assert(input != NULL &&
-           "Input list is NULL");
-
-    assert(g_expected_output != NULL &&
-           "Expected-output list is NULL");
-
-    assert(List_count(input) > 0 &&
-           "Input list is empty");
-
-    assert(List_count(g_expected_output) == 0 &&
-           "Expected-output list is not empty");
-
-    LIST_FOREACH(input, first, next, node) {
-        const vb_value_box_t *input_value = node->value;
-
-        assert(input_value != NULL &&
-               "Input value is NULL");
-
-        if (input_value->value == stop_value) {
-            break;
-        }
-
-        if (filter_enabled &&
-            input_value->value != target_value) {
-            continue;
-        }
-
-        if (!wc_add_expected_value(
-                input_value->value,
-                input_value->type,
-                WC_INSERT_BACK)) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-/*
- * Counts occurrences of target_value before stop_value is reached,
- * then adds the count to the expected output.
- *
- * The expected value inherits the type of the stop element.
- *
- * Returns false if allocation fails or stop_value is not found.
- */
-static bool wc_build_count_until_stop(
-    int target_value,
-    int stop_value
-)
-{
-    List *input = get_input_list();
-
-    assert(input != NULL &&
-           "Input list is NULL");
-
-    assert(g_expected_output != NULL &&
-           "Expected-output list is NULL");
-
-    assert(List_count(input) > 0 &&
-           "Input list is empty");
-
-    assert(List_count(g_expected_output) == 0 &&
-           "Expected-output list is not empty");
-
-    int count = 0;
-
-    LIST_FOREACH(input, first, next, node) {
-        const vb_value_box_t *input_value = node->value;
-
-        assert(input_value != NULL &&
-               "Input value is NULL");
-
-        /*
-         * Stop takes precedence if target_value and stop_value
-         * happen to contain the same value.
-         */
-        if (input_value->value == stop_value) {
-            return wc_add_expected_value(
-                count,
-                input_value->type,
-                WC_INSERT_BACK
-            );
-        }
-
-        if (input_value->value == target_value) {
-            ++count;
-        }
-    }
-
-    /*
-     * The input ended without the required stop value.
-     */
-    return false;
-}
-
-/*
- * Builds the expected output by adding a decreasing offset
- * to each input value.
- *
- * The first value receives initial_offset, and the offset
- * decreases by one for every following value.
- *
- * Returns true on success and false on allocation failure.
- */
-static bool wc_build_decreasing_offset(int initial_offset)
-{
-    List *input = get_input_list();
-
-    assert(input != NULL &&
-           "Input list is NULL");
-
-    assert(g_expected_output != NULL &&
-           "Expected-output list is NULL");
-
-    assert(List_count(input) > 0 &&
-           "Input list is empty");
-
-    assert(List_count(g_expected_output) == 0 &&
-           "Expected-output list is not empty");
-
-    int offset = initial_offset;
-
-    LIST_FOREACH(input, first, next, node) {
-        const vb_value_box_t *input_value = node->value;
-
-        assert(input_value != NULL &&
-               "Input value is NULL");
-
-        int expected_value =
-            input_value->value + offset;
-
-        if (!wc_add_expected_value(
-                expected_value,
-                input_value->type,
-                WC_INSERT_BACK)) {
-            return false;
-        }
-
-        --offset;
-    }
-
-    return true;
-}
-
-/*
- * Builds the expected output by adding input values in fixed-size groups.
- *
- * When insert_between is true, separator_value is inserted between
- * consecutive group sums.
- *
- * Returns true on success and false on allocation failure.
- */
-static bool wc_build_group_sums(
-    int group_size,
-    bool insert_between,
-    int separator_value
-)
-{
-    List *input = get_input_list();
-
-    assert(group_size > 0 &&
-           "Group size must be greater than zero");
-
-    assert(input != NULL &&
-           "Input list is NULL");
-
-    assert(g_expected_output != NULL &&
-           "Expected-output list is NULL");
-
-    int input_count = List_count(input);
-
-    assert(input_count > 0 &&
-           "Input list is empty");
-
-    assert(input_count % group_size == 0 &&
-           "Input size must be a multiple of group size");
-
-    assert(List_count(g_expected_output) == 0 &&
-           "Expected-output list is not empty");
-
-    int group_sum = 0;
-    int value_index = 0;
-
-    LIST_FOREACH(input, first, next, node) {
-        const vb_value_box_t *input_value = node->value;
-
-        assert(input_value != NULL &&
-               "Input value is NULL");
-
-        group_sum += input_value->value;
-        ++value_index;
-
-        bool group_complete =
-            value_index % group_size == 0;
-
-        if (!group_complete) {
-            continue;
-        }
-
-        if (!wc_add_expected_value(
-                group_sum,
-                input_value->type,
-                WC_INSERT_BACK)) {
-            return false;
-        }
-
-        bool more_groups_remain =
-            value_index < input_count;
-
-        if (insert_between && more_groups_remain) {
-            if (!wc_add_expected_value(
-                    separator_value,
-                    input_value->type,
-                    WC_INSERT_BACK)) {
-                return false;
-            }
-        }
-
-        group_sum = 0;
-    }
-
-    return true;
+    free(expected);
+    free(actual);
+    return satisfied;
 }
 
 /* Prints the expected output for debugging. */
@@ -988,64 +1121,4 @@ int wc_get_expected_output_size(void)
 List *wc_get_expected_output(void)
 {
 	return g_expected_output;
-}
-
-
-
-/*
- * Returns true when the actual output exactly matches the
- * complete expected output.
- *
- * An empty expected output is satisfied only by an empty output after
- * the active condition's required input values have been read.
- */
-bool wc_is_satisfied(void)
-{
-    List *output = bf_get_output_list();
-
-    assert(output != NULL &&
-           "Output list is NULL");
-
-    assert(g_expected_output != NULL &&
-           "Expected-output list is NULL");
-
-    int output_count = List_count(output);
-    int expected_count = List_count(g_expected_output);
-
-    if (expected_count == 0) {
-        return output_count == 0 &&
-               wc_has_read_required_input();
-    }
-
-    if (output_count != expected_count) {
-        return false;
-    }
-
-    ListNode *expected_node =
-        g_expected_output->first;
-
-    LIST_FOREACH(output, first, next, output_node) {
-        assert(expected_node != NULL &&
-               "Expected-output node is NULL");
-
-        const vb_value_box_t *actual =
-            output_node->value;
-
-        const vb_value_box_t *expected =
-            expected_node->value;
-
-        assert(actual != NULL &&
-               "Actual output value is NULL");
-
-        assert(expected != NULL &&
-               "Expected output value is NULL");
-
-        if (actual->value != expected->value) {
-            return false;
-        }
-
-        expected_node = expected_node->next;
-    }
-
-    return true;
 }

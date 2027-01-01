@@ -38,4 +38,11 @@ int sm_zero_flag(int difference);
  */
 sm_branch_t sm_conditional_jump(int instruction_id, int zero_flag);
 
+/*
+ * Stores the value of an immediate operand in *value: IMMUP0..IMMUP10
+ * are 0..10 and IMMUP_1..IMMUP_9 are -1..-9. Returns false and leaves
+ * *value unchanged for any other operand id.
+ */
+bool sm_immediate_value(int operand_id, int *value);
+
 #endif
