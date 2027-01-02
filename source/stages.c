@@ -57,6 +57,8 @@ typedef struct level_flags_t {
 	/* Borrows the code program; reset whenever the flags are reset. */
 	stage_validation_t validation;
 	vd_session_t validation_session;
+	/* The input buffer holds a replayed counterexample; no edit since. */
+	bool inspecting;
 } level_flags_t;
 
 int g_player = FL_NO_PLAYER;
@@ -65,11 +67,12 @@ static trv_controller_t *g_tutorial_review;
 void                stage_drawings(int level, int operation_id);
 static code_line_t *pending_operand_handler(void);
 static void         flag_handler(level_flags_t *flags, int clicked_button);
-static code_line_t *edit_code(int level_id);
+static code_line_t *edit_code(int level_id, level_flags_t *flags);
 static void         reset_level(level_flags_t *flags);
 static void         destroy_level(level_flags_t *flags);
 static void         init_stage_assets(void);
-static void         code_updated_actions(int level_id);
+static void         code_updated_actions(int level_id,
+                                         level_flags_t *flags);
 static void         rst_btn_hdl(int level_id, level_flags_t *f);
 static int          get_sector_id(int level_id);
 
@@ -91,6 +94,7 @@ void reset_level_flags(level_flags_t *flags)
 	flags->step_fst     = false;
 	flags->non_stop     = false;
 	flags->validation   = STAGE_VALIDATION_INACTIVE;
+	flags->inspecting   = false;
 }
 
 /* Function: init_stage_assets
@@ -384,8 +388,10 @@ static void flag_handler(level_flags_t *flags, int clicked_button)
  * Return:
  *	Void.
  */
-static void code_updated_actions(int level_id)
+static void code_updated_actions(int level_id, level_flags_t *flags)
 {
+	/* An edited program is no longer the one that produced the replay. */
+	flags->inspecting = false;
 	fl_save_level(g_player, level_id);
 	lv_upd_level_assets(level_id);
 }
@@ -459,7 +465,7 @@ static code_line_t *pending_operand_handler(void)
  * Return:
  *	true if the player is holding a line, false if otherwise
  */
-static code_line_t *edit_code(int level_id)
+static code_line_t *edit_code(int level_id, level_flags_t *flags)
 {
 	assert(level_id >= 0 && level_id <= LV_LEVEL_QUANTITY &&
 	       "Incorrect level_id value");
@@ -474,7 +480,7 @@ static code_line_t *edit_code(int level_id)
 	    cw_chk_click_code_op() == false) {
 		line = pending_operand_handler();
 		if (!ce_has_pending_operand(cw_get_code_program(), CE_PENDING_ANY)) {
-			code_updated_actions(level_id);
+			code_updated_actions(level_id, flags);
 		}
 		if (line != NULL) {
 			hold_line = true;
@@ -522,7 +528,7 @@ static code_line_t *edit_code(int level_id)
 				cl_destroy_code_line(line);
 			}
 			if (!ce_has_pending_operand(cw_get_code_program(), CE_PENDING_ANY)) {
-				code_updated_actions(level_id);
+				code_updated_actions(level_id, flags);
 			}
 			line = NULL;
 			break;
@@ -564,7 +570,7 @@ static void rst_btn_hdl(int level_id, level_flags_t *flags)
 
 		cw_clear_code_list();
 		lv_init_stage_code(level_id);
-		code_updated_actions(level_id);
+		code_updated_actions(level_id, flags);
 		lv_init_level_assets(level_id);
 		tr_load_level(level_id);
 	}
@@ -583,14 +589,18 @@ static void rst_btn_hdl(int level_id, level_flags_t *flags)
  * Return:
  *	void.
  */
-static void reset_level(level_flags_t *flags)
+static void reset_level_to_input(level_flags_t *flags,
+                                 const vd_counterexample_t *replay)
 {
 	trv_clear(g_tutorial_review);
 	oh_clear();
 	mc_reset_avatar();
 	reset_level_flags(flags);
 	rg_reset_register_values();
-	bf_reset_input_list();
+	if (replay == NULL ||
+	    !bf_replace_input_list(replay->input, replay->input_count)) {
+		bf_reset_input_list();
+	}
 	bf_reset_output_list();
 	bf_reset_win_condition();
 	wc_reset_expected_output();
@@ -604,6 +614,33 @@ static void reset_level(level_flags_t *flags)
 	rg_reset_obox();
 	rg_reset_rflags();
 	rr_reset_state();
+}
+
+static void reset_level(level_flags_t *flags)
+{
+	reset_level_to_input(flags, NULL);
+}
+
+/* Function: inspect_counterexample
+ * ----------------------------------------------------------------------------
+ * Resets execution with the input sequence that failed validation so the
+ * unchanged program can be executed on it by the normal animated engine. The
+ * counterexample is copied first because the reset ends its session.
+ *
+ * Return:
+ *	false, after a normal reset, when no counterexample is held.
+ */
+static bool inspect_counterexample(level_flags_t *flags)
+{
+	if (flags->validation != STAGE_VALIDATION_FAILED ||
+	    flags->validation_session.status != VD_COUNTEREXAMPLE) {
+		reset_level(flags);
+		return false;
+	}
+	vd_counterexample_t replay = flags->validation_session.counterexample;
+	reset_level_to_input(flags, &replay);
+	flags->inspecting = true;
+	return true;
 }
 
 /* Function: get_sector_id
@@ -783,6 +820,9 @@ int stage_level(int level_id)
 	if (!review_frame_owned && result_action == RUN_RESULT_ACTION_BACK) {
 		reset_level(&flags);
 		flags.play = false;
+	} else if (!review_frame_owned &&
+	           result_action == RUN_RESULT_ACTION_INSPECT) {
+		(void)inspect_counterexample(&flags);
 	} else if (!review_frame_owned && continued_after_win) {
 		rr_reset_state();
 		back_to_level_selection = true;
@@ -815,7 +855,7 @@ int stage_level(int level_id)
 		reset_level(&flags);
 	} else if (flags.non_stop == false ||
 	           ce_has_pending_operand(cw_get_code_program(), CE_PENDING_ANY)) {
-		hold_line = edit_code(level_id);
+		hold_line = edit_code(level_id, &flags);
 		lv_set_hold_line(hold_line);
 	} else if (flags.play == true &&
 	           !ce_has_pending_operand(cw_get_code_program(), CE_PENDING_ANY)) {
@@ -834,7 +874,19 @@ int stage_level(int level_id)
 	           mc_get_run_ended() == true &&
 	           flags.step_fst == true &&
 	           wc_is_satisfied() == true) {
-		begin_validation(level_id, &flags, cur_time);
+		if (flags.inspecting) {
+			/*
+			 * The unchanged program already failed on this input, so the
+			 * visible and headless results disagree: withhold completion
+			 * instead of validating again.
+			 */
+			flags.play       = false;
+			flags.step       = false;
+			flags.validation = STAGE_VALIDATION_UNAVAILABLE;
+			mc_set_operation_flag(VALIDATION_UNAVAILABLE);
+		} else {
+			begin_validation(level_id, &flags, cur_time);
+		}
 	}
 	if (!review_frame_owned &&
 	    flags.validation == STAGE_VALIDATION_VALIDATING) {

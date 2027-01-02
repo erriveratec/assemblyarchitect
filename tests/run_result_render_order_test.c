@@ -50,7 +50,8 @@ enum draw_event {
 	DRAW_RESULT_BOX,
 	DRAW_RESULT_MESSAGE,
 	DRAW_RESULT_BACK,
-	DRAW_RESULT_CONTINUE
+	DRAW_RESULT_CONTINUE,
+	DRAW_RESULT_INSPECT
 };
 
 static enum draw_event events[32];
@@ -165,9 +166,11 @@ static void draw_level(int level)
 static int draw_result_button(iface_btn_t *button)
 {
 	assert(button == g_result_assets.back_button ||
-	       button == g_result_assets.continue_button);
-	record_draw(button == g_result_assets.back_button ?
-	            DRAW_RESULT_BACK : DRAW_RESULT_CONTINUE);
+	       button == g_result_assets.continue_button ||
+	       button == g_result_assets.inspect_button);
+	record_draw(button == g_result_assets.back_button ? DRAW_RESULT_BACK :
+	            button == g_result_assets.inspect_button ?
+	            DRAW_RESULT_INSPECT : DRAW_RESULT_CONTINUE);
 	return BTN_NONE;
 }
 
@@ -324,8 +327,8 @@ static const expected_operation_t expected_operations[] = {
 	 "Execution produced the expected output",
 	 "La ejecución produjo la salida esperada"},
 	{VALIDATION_FAILED, L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED, false,
-	 "Execution failed for an additional input sequence",
-	 "La ejecución falló con una secuencia de entrada adicional"},
+	 "Output is correct for this input, but execution fails with another input sequence",
+	 "La salida es correcta para esta entrada, pero la ejecución falla con otra secuencia de entrada"},
 	{VALIDATION_UNAVAILABLE,
 	 L10N_KEY_RESULT_MESSAGE_VALIDATION_UNAVAILABLE, false,
 	 "Additional input validation unavailable; level not completed",
@@ -387,8 +390,9 @@ static int count_live_buttons(void)
 
 /* One styled message per result operation. */
 enum { RESULT_MESSAGE_COUNT = OPERATION_MAX - INPUT_BUFFER_EMPTY };
-/* Three headings plus the Back and Continue button labels. */
-enum { RESULT_TEXTURE_COUNT = 5 };
+/* Three headings plus the Back, Continue and Inspect button labels. */
+enum { RESULT_TEXTURE_COUNT = 6 };
+enum { RESULT_BUTTON_COUNT = 3 };
 
 static void assert_live_asset_counts(int styled, int textures, int buttons)
 {
@@ -419,6 +423,8 @@ static void assert_localized_assets(l10n_language_t language)
 	const char *back = language == L10N_ENGLISH ? "BACK" : "ATRÁS";
 	const char *continue_text =
 		language == L10N_ENGLISH ? "CONTINUE" : "CONTINUAR";
+	const char *inspect =
+		language == L10N_ENGLISH ? "INSPECT" : "INSPECCIONAR";
 	assert(strcmp(fake_texture_contents(g_result_assets.completed_heading),
 	              completed) == 0);
 	assert(strcmp(fake_texture_contents(g_result_assets.failed_heading),
@@ -429,6 +435,8 @@ static void assert_localized_assets(l10n_language_t language)
 	              back) == 0);
 	assert(strcmp(fake_texture_contents(g_result_assets.continue_button->t),
 	              continue_text) == 0);
+	assert(strcmp(fake_texture_contents(g_result_assets.inspect_button->t),
+	              inspect) == 0);
 
 	for (size_t index = 0;
 	     index < sizeof(expected_operations) / sizeof(expected_operations[0]);
@@ -454,7 +462,9 @@ static void assert_localized_assets(l10n_language_t language)
 		              localized.text) == 0);
 
 		run_result_layout_t layout;
-		assert(rr_get_layout(expected->success, &layout));
+		assert(rr_get_layout(expected->success ||
+		                     expected->operation_id == VALIDATION_FAILED,
+		                     &layout));
 		int asset_index = -1;
 		tx_styled_text_t *message =
 			g_result_assets.messages[expected->operation_id];
@@ -523,6 +533,7 @@ static void assert_same_assets(const rr_assets_t *first,
 	assert(first->inconclusive_heading == second->inconclusive_heading);
 	assert(first->back_button == second->back_button);
 	assert(first->continue_button == second->continue_button);
+	assert(first->inspect_button == second->inspect_button);
 }
 
 static void test_transactional_refresh_failure(failure_stage_t stage,
@@ -571,7 +582,7 @@ static void test_transactional_refresh_failure(failure_stage_t stage,
 	assert(g_result_assets.continue_button->enabled);
 	assert(g_result_assets.continue_button->hovered);
 	assert_localized_assets(L10N_ENGLISH);
-	assert_live_asset_counts(RESULT_MESSAGE_COUNT, RESULT_TEXTURE_COUNT, 2);
+	assert_live_asset_counts(RESULT_MESSAGE_COUNT, RESULT_TEXTURE_COUNT, RESULT_BUTTON_COUNT);
 
 	int styled_after_failure = styled_text_allocation_attempts;
 	int textures_after_failure = texture_allocation_attempts;
@@ -595,7 +606,7 @@ static void test_transactional_refresh_failure(failure_stage_t stage,
 	assert(g_result_assets.continue_button->enabled);
 	assert(g_result_assets.continue_button->hovered);
 	assert_localized_assets(L10N_ENGLISH);
-	assert_live_asset_counts(RESULT_MESSAGE_COUNT, RESULT_TEXTURE_COUNT, 2);
+	assert_live_asset_counts(RESULT_MESSAGE_COUNT, RESULT_TEXTURE_COUNT, RESULT_BUTTON_COUNT);
 }
 
 static void test_transactional_refresh(void)
@@ -618,7 +629,7 @@ static void test_transactional_refresh(void)
 	for (int failure = 0; failure < RESULT_TEXTURE_COUNT; failure++) {
 		test_transactional_refresh_failure(FAIL_TEXTURE, failure);
 	}
-	for (int failure = 0; failure < 2; failure++) {
+	for (int failure = 0; failure < RESULT_BUTTON_COUNT; failure++) {
 		test_transactional_refresh_failure(FAIL_BUTTON, failure);
 	}
 
@@ -711,6 +722,21 @@ static void test_result_buttons(void)
 		assert(event_count == 0);
 		escape_active = false;
 	}
+
+	run_result_layout_t layout;
+	assert(rr_get_layout(true, &layout));
+	release_at(layout.continue_button);
+	assert(rr_update(VALIDATION_FAILED) == RUN_RESULT_ACTION_INSPECT);
+	release_at(layout.continue_button);
+	assert(rr_update(OUTPUT_BUFFER_INCOMPLETE) == RUN_RESULT_ACTION_NONE);
+	release_at(layout.back_button);
+	assert(rr_update(VALIDATION_FAILED) == RUN_RESULT_ACTION_BACK);
+	event_count = 0;
+	rr_render(VALIDATION_FAILED);
+	assert(event_count == 4);
+	assert(events[2] == DRAW_RESULT_BACK);
+	assert(events[3] == DRAW_RESULT_INSPECT);
+
 	assert(!rr_is_valid_operation(NO_OPERATION));
 	assert(!rr_is_valid_operation(-1));
 	assert(!rr_is_valid_operation(OPERATION_MAX));

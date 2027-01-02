@@ -64,6 +64,7 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_TUTORIAL_REVIEW_CLOSE] = "tutorial_review.close",
 	[L10N_KEY_COMMON_NO] = "common.no",
 	[L10N_KEY_COMMON_YES] = "common.yes",
+	[L10N_KEY_RESULT_ACTION_INSPECT] = "result.action.inspect",
 	[L10N_KEY_RESULT_HEADING_COMPLETED] = "result.heading.completed",
 	[L10N_KEY_RESULT_HEADING_FAILED] = "result.heading.failed",
 	[L10N_KEY_RESULT_HEADING_INCONCLUSIVE] = "result.heading.inconclusive",

@@ -1222,6 +1222,32 @@ void bf_reset_input_list(void)
 	bf_reset_input_list_x_pos();
 }
 
+/* Function: bf_replace_input_list
+ *------------------------------------------------------------------------------
+ * Replaces the input list with the supplied values instead of generating new
+ * ones, so a known input sequence can be executed again.
+ *
+ * Arguments:
+ *	values: the input values in read order; copied, not retained.
+ *	count: number of values, 1..EC_VALUE_CAPACITY.
+ *
+ * Return:
+ *	false, leaving the input list unchanged, when the arguments are invalid.
+ */
+bool bf_replace_input_list(const int *values, int count)
+{
+	if (values == NULL || count <= 0 || count > EC_VALUE_CAPACITY) {
+		return false;
+	}
+	destroy_input_list();
+	bf_create_input_list();
+	for (int i = 0; i < count; i++) {
+		add_input_to_list(values[i], NATURAL);
+	}
+	bf_reset_input_list_x_pos();
+	return true;
+}
+
 /* Function: bf_reset_output_list
  *------------------------------------------------------------------------------
  * Arguments:

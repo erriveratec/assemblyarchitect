@@ -43,6 +43,7 @@ int bf_get_buffer_value_box_y_coord_by_id(int op_id);
 vb_value_box_t bf_get_input_buffer_value_box(void);
 vb_value_box_t bf_get_output_buffer_value_box(void);
 void bf_reset_input_list(void);
+bool bf_replace_input_list(const int *values, int count);
 void bf_reset_output_list(void);
 void bf_add_output_to_list(void);
 void bf_set_output_buffer_value_box(vb_value_box_t val);

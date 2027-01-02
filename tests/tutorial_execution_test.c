@@ -76,6 +76,20 @@ static bool test_reset_menu_buttons(bool active)
 	return confirmed;
 }
 
+static int validation_advance_count;
+static vd_counterexample_t last_counterexample;
+
+static vd_status_t test_validation_advance(vd_session_t *session,
+                                           int step_quota)
+{
+	validation_advance_count++;
+	vd_status_t status = vd_advance(session, step_quota);
+	if (status == VD_COUNTEREXAMPLE) {
+		last_counterexample = session->counterexample;
+	}
+	return status;
+}
+
 static void test_run_code(void)
 {
 	execution_call_count++;
@@ -154,10 +168,12 @@ static void test_tutorial_render(int level)
 #define lv_level_drawings test_tutorial_render
 #define mc_run_code test_run_code
 #define fl_enable_next_level test_unlock_level
+#define vd_advance test_validation_advance
 #define fl_save_level(player, level) ((void)(player), (void)(level))
 /* One step per frame keeps validation observable across frames. */
 #define STAGE_VALIDATION_STEPS_PER_FRAME 1
 #include "../source/stages.c"
+#undef vd_advance
 
 enum { EXECUTION_FRAME_LIMIT = 4096 };
 
@@ -706,6 +722,90 @@ static void assert_headless_matches_visible(int level,
 	destroy_level_fixture(level);
 }
 
+/* Reaches VALIDATION_FAILED on level 13 with a program ignoring later reads. */
+static void fail_validation_on_level_13(void)
+{
+	force_stop_first_inputs();
+	frame(LV_LEVEL_13);
+	press(LV_LEVEL_13, PLAY);
+	advance_until_result(LV_LEVEL_13);
+	assert(mc_get_operation_flag() == VALIDATION_FAILED);
+	assert(unlock_count == 0);
+}
+
+static void inspect_and_assert_replay_state(code_line_t *line)
+{
+	next_result = RUN_RESULT_ACTION_INSPECT;
+	frame(LV_LEVEL_13);
+	assert(mc_get_operation_flag() == NO_OPERATION && !mc_get_run_ended());
+	assert(cp_count(cw_get_code_program()) == 1 &&
+	       cp_get(cw_get_code_program(), 0) == line);
+	assert(line->state != EXECUTED);
+	assert(bf_get_output_list()->count == 0);
+	int index = 0;
+	{
+		LIST_FOREACH(get_input_list(), first, next, node) {
+			assert(index < last_counterexample.input_count);
+			assert(((vb_value_box_t *)node->value)->value ==
+			       last_counterexample.input[index++]);
+		}
+	}
+	assert(index == last_counterexample.input_count);
+	{
+		LIST_FOREACH(rg_get_register_list(), first, next, node) {
+			assert(((reg_t *)node->value)->value.value == NO_VALUE);
+		}
+	}
+	int expected[EC_VALUE_CAPACITY];
+	int expected_count = 0;
+	wc_config_t config;
+	assert(wc_get_condition(&config));
+	assert(wc_build_expected_values(&config, last_counterexample.input,
+	                                last_counterexample.input_count,
+	                                expected, EC_VALUE_CAPACITY,
+	                                &expected_count) == WC_RESULT_OK);
+	assert(wc_get_expected_output_size() == expected_count);
+}
+
+static void test_inspect_replays_counterexample(void)
+{
+	initialize_level(LV_LEVEL_13);
+	tr_set_tutorials_enabled(false);
+	add_line("MOV rax [ib]");
+	code_line_t *line = cp_get(cw_get_code_program(), 0);
+	fail_validation_on_level_13();
+	assert(last_counterexample.input_count > 0);
+
+	/* The replay uses the visible engine and neither validates nor unlocks. */
+	inspect_and_assert_replay_state(line);
+	int executions = execution_call_count;
+	int advances = validation_advance_count;
+	press(LV_LEVEL_13, PLAY);
+	advance_until_result(LV_LEVEL_13);
+	int flag = mc_get_operation_flag();
+	assert(flag != MC_WIN && flag != VALIDATION_FAILED &&
+	       flag != VALIDATION_UNAVAILABLE);
+	assert(execution_call_count > executions);
+	assert(validation_advance_count == advances);
+	assert(unlock_count == 0);
+
+	/* Back restores generated input and the usual validation workflow. */
+	return_from_result(LV_LEVEL_13);
+	fail_validation_on_level_13();
+	assert(validation_advance_count > advances);
+
+	/* A visible success on a replay is withheld rather than validated. */
+	inspect_and_assert_replay_state(line);
+	force_stop_first_inputs();
+	advances = validation_advance_count;
+	press(LV_LEVEL_13, PLAY);
+	advance_until_result(LV_LEVEL_13);
+	assert(mc_get_operation_flag() == VALIDATION_UNAVAILABLE);
+	assert(validation_advance_count == advances);
+	assert(unlock_count == 0);
+	destroy_level_fixture(LV_LEVEL_13);
+}
+
 static void test_headless_matches_visible_execution(void)
 {
 	static const char *const loop_copy[] = {
@@ -885,6 +985,7 @@ int main(void)
 	test_validation_gates_level_completion();
 	test_reset_cancels_validation();
 	test_unavailable_validation_withholds_completion();
+	test_inspect_replays_counterexample();
 
 	cw_destroy_renderer_assets();
 	cl_destroy_operand(input_buffer);

@@ -507,6 +507,7 @@ static void test_typed_lookup(void)
 		"dialog.reset.question", "tutorial_review.show",
 		"tutorial_review.previous", "tutorial_review.next",
 		"tutorial_review.close", "common.no", "common.yes",
+		"result.action.inspect",
 		"result.heading.completed", "result.heading.failed",
 		"result.heading.inconclusive",
 		"result.message.success", "result.message.input_buffer_empty",

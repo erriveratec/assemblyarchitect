@@ -6,7 +6,8 @@
 typedef enum run_result_action_t {
 	RUN_RESULT_ACTION_NONE = 0,
 	RUN_RESULT_ACTION_BACK,
-	RUN_RESULT_ACTION_CONTINUE
+	RUN_RESULT_ACTION_CONTINUE,
+	RUN_RESULT_ACTION_INSPECT
 } run_result_action_t;
 
 bool rr_initialize(void);

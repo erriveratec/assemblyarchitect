@@ -19,6 +19,8 @@ typedef struct rr_operation_mapping_t {
 	bool success;
 	/* Neither success nor a program fault: neutral heading, no status. */
 	bool inconclusive;
+	/* Offers Inspect in the second button slot instead of Continue. */
+	bool inspectable;
 } rr_operation_mapping_t;
 
 typedef struct rr_assets_t {
@@ -28,6 +30,7 @@ typedef struct rr_assets_t {
 	texture_t *inconclusive_heading;
 	iface_btn_t *back_button;
 	iface_btn_t *continue_button;
+	iface_btn_t *inspect_button;
 } rr_assets_t;
 
 static const rr_operation_mapping_t g_operation_mapping[OPERATION_MAX] = {
@@ -58,7 +61,8 @@ static const rr_operation_mapping_t g_operation_mapping[OPERATION_MAX] = {
 		.success = true
 	},
 	[VALIDATION_FAILED] = {
-		.message_key = L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED
+		.message_key = L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED,
+		.inspectable = true
 	},
 	[VALIDATION_UNAVAILABLE] = {
 		.message_key = L10N_KEY_RESULT_MESSAGE_VALIDATION_UNAVAILABLE,
@@ -473,6 +477,19 @@ static bool rr_is_inconclusive(int operation_id)
 	return mapping != NULL && mapping->inconclusive;
 }
 
+static bool rr_is_inspectable(int operation_id)
+{
+	const rr_operation_mapping_t *mapping =
+		rr_get_operation_mapping(operation_id);
+	return mapping != NULL && mapping->inspectable;
+}
+
+/* Success and inspectable results use the two-button layout. */
+static bool rr_has_second_button(int operation_id)
+{
+	return rr_is_success(operation_id) || rr_is_inspectable(operation_id);
+}
+
 static bool rr_is_failure(int operation_id)
 {
 	const rr_operation_mapping_t *mapping =
@@ -496,11 +513,13 @@ static tx_styled_text_t *rr_get_message(int operation_id)
 static bool rr_assign_button_rectangles(const run_result_layout_t *layout)
 {
 	if (layout == NULL || g_result_assets.back_button == NULL ||
-	    g_result_assets.continue_button == NULL) {
+	    g_result_assets.continue_button == NULL ||
+	    g_result_assets.inspect_button == NULL) {
 		return false;
 	}
 	g_result_assets.back_button->r = layout->back_button;
 	g_result_assets.continue_button->r = layout->continue_button;
+	g_result_assets.inspect_button->r = layout->continue_button;
 	return true;
 }
 
@@ -611,7 +630,8 @@ static bool rr_build_assets(l10n_language_t language,
 			return false;
 		}
 		run_result_layout_t layout;
-		if (!rr_get_layout(mapping->success, &layout)) {
+		if (!rr_get_layout(mapping->success || mapping->inspectable,
+		                   &layout)) {
 			fprintf(stderr, "Run Result layout unavailable for operation %d\n",
 			        operation_id);
 			return false;
@@ -631,6 +651,7 @@ static bool rr_build_assets(l10n_language_t language,
 	const char *inconclusive_text = NULL;
 	const char *back_text = NULL;
 	const char *continue_text = NULL;
+	const char *inspect_text = NULL;
 	if (!rr_lookup_text(language, L10N_KEY_RESULT_HEADING_COMPLETED,
 	                    &completed_text) ||
 	    !rr_lookup_text(language, L10N_KEY_RESULT_HEADING_FAILED,
@@ -639,7 +660,9 @@ static bool rr_build_assets(l10n_language_t language,
 	                    &inconclusive_text) ||
 	    !rr_lookup_text(language, L10N_KEY_NAVIGATION_BACK, &back_text) ||
 	    !rr_lookup_text(language, L10N_KEY_NAVIGATION_CONTINUE,
-	                    &continue_text)) {
+	                    &continue_text) ||
+	    !rr_lookup_text(language, L10N_KEY_RESULT_ACTION_INSPECT,
+	                    &inspect_text)) {
 		return false;
 	}
 
@@ -666,13 +689,19 @@ static bool rr_build_assets(l10n_language_t language,
 		previous != NULL ? previous->back_button : NULL;
 	const iface_btn_t *previous_continue =
 		previous != NULL ? previous->continue_button : NULL;
+	const iface_btn_t *previous_inspect =
+		previous != NULL ? previous->inspect_button : NULL;
 	if (!rr_create_button(&assets->back_button, g_failure_layout.back_button,
 	                      L10N_KEY_NAVIGATION_BACK, back_text,
 	                      previous_back) ||
 	    !rr_create_button(&assets->continue_button,
 	                      g_success_layout.continue_button,
 	                      L10N_KEY_NAVIGATION_CONTINUE, continue_text,
-	                      previous_continue)) {
+	                      previous_continue) ||
+	    !rr_create_button(&assets->inspect_button,
+	                      g_success_layout.continue_button,
+	                      L10N_KEY_RESULT_ACTION_INSPECT, inspect_text,
+	                      previous_inspect)) {
 		return false;
 	}
 	return true;
@@ -682,6 +711,9 @@ static void rr_destroy_assets(rr_assets_t *assets)
 {
 	if (assets == NULL) {
 		return;
+	}
+	if (assets->inspect_button != NULL) {
+		bt_destroy_iface_btn(assets->inspect_button);
 	}
 	if (assets->continue_button != NULL) {
 		bt_destroy_iface_btn(assets->continue_button);
@@ -798,7 +830,7 @@ run_result_action_t rr_update(int operation_id)
 	(void)rr_refresh_if_stale();
 
 	run_result_layout_t layout;
-	if (!rr_get_layout(rr_is_success(operation_id), &layout) ||
+	if (!rr_get_layout(rr_has_second_button(operation_id), &layout) ||
 	    !rr_assign_button_rectangles(&layout)) {
 		return RUN_RESULT_ACTION_NONE;
 	}
@@ -821,6 +853,11 @@ run_result_action_t rr_update(int operation_id)
 		ms_consume_left_release();
 		return RUN_RESULT_ACTION_CONTINUE;
 	}
+	if (rr_is_inspectable(operation_id) &&
+	    bt_chk_rel_iface_btn(g_result_assets.inspect_button, g_sfx_select)) {
+		ms_consume_left_release();
+		return RUN_RESULT_ACTION_INSPECT;
+	}
 	return RUN_RESULT_ACTION_NONE;
 }
 
@@ -840,7 +877,7 @@ void rr_render(int operation_id)
 	}
 
 	run_result_layout_t layout;
-	if (!rr_get_layout(rr_is_success(operation_id), &layout) ||
+	if (!rr_get_layout(rr_has_second_button(operation_id), &layout) ||
 	    !rr_assign_button_rectangles(&layout)) {
 		return;
 	}
@@ -867,6 +904,9 @@ void rr_render(int operation_id)
 	bt_draw_iface_btn(g_result_assets.back_button, false, g_sfx_iface_hover);
 	if (rr_is_success(operation_id)) {
 		bt_draw_iface_btn(g_result_assets.continue_button, false,
+		                  g_sfx_iface_hover);
+	} else if (rr_is_inspectable(operation_id)) {
+		bt_draw_iface_btn(g_result_assets.inspect_button, false,
 		                  g_sfx_iface_hover);
 	}
 }
