@@ -14,6 +14,9 @@ enum operations{
 	EXCEEDS_CODE_LIMIT,
 	OUTPUT_BUFFER_INCOMPLETE,
 	MC_WIN, 
+	/* Visible run succeeded but background validation did not pass. */
+	VALIDATION_FAILED,
+	VALIDATION_UNAVAILABLE,
 	OPERATION_MAX 
 };
 

@@ -143,10 +143,10 @@ code_begin
 line 01
 line 01
 MOV rax, [ib]
-CMP rax, IMMUP7
-JNE 01
 CMP rax, IMMUP0
 JE 09
+CMP rax, IMMUP7
+JNE 01
 MOV [ob], rax
 JMP 00
 line 08

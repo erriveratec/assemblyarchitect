@@ -130,7 +130,14 @@ static void record_animated_draw(enum draw_event event, float limit)
 #include "../source/levels_lv.c"
 #undef set_code_editable
 
-#define dw_draw_iface_box_with_status(box, header, success) record_draw(DRAW_RESULT_BOX)
+static texture_t *drawn_result_header;
+static bool drew_result_status;
+#define dw_draw_iface_box_with_status(box, header, success) \
+	(drawn_result_header = (header), drew_result_status = true, \
+	 record_draw(DRAW_RESULT_BOX))
+#define dw_draw_iface_box(box, header) \
+	(drawn_result_header = (header), drew_result_status = false, \
+	 record_draw(DRAW_RESULT_BOX))
 #define tx_draw_styled_text(rect, height, message, offset) record_draw(DRAW_RESULT_MESSAGE)
 #define tx_create_styled_text test_create_styled_text
 #define tx_free_styled_text test_free_styled_text
@@ -315,7 +322,14 @@ static const expected_operation_t expected_operations[] = {
 	 "El Output Buffer [ob] contiene menos elementos de los esperados después de la ejecución"},
 	{MC_WIN, L10N_KEY_RESULT_MESSAGE_SUCCESS, true,
 	 "Execution produced the expected output",
-	 "La ejecución produjo la salida esperada"}
+	 "La ejecución produjo la salida esperada"},
+	{VALIDATION_FAILED, L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED, false,
+	 "Execution failed for an additional input sequence",
+	 "La ejecución falló con una secuencia de entrada adicional"},
+	{VALIDATION_UNAVAILABLE,
+	 L10N_KEY_RESULT_MESSAGE_VALIDATION_UNAVAILABLE, false,
+	 "Additional input validation unavailable; level not completed",
+	 "Validación con entradas adicionales no disponible; nivel no completado"}
 };
 
 _Static_assert(sizeof(expected_operations) / sizeof(expected_operations[0]) ==
@@ -371,6 +385,11 @@ static int count_live_buttons(void)
 	return count;
 }
 
+/* One styled message per result operation. */
+enum { RESULT_MESSAGE_COUNT = OPERATION_MAX - INPUT_BUFFER_EMPTY };
+/* Three headings plus the Back and Continue button labels. */
+enum { RESULT_TEXTURE_COUNT = 5 };
+
 static void assert_live_asset_counts(int styled, int textures, int buttons)
 {
 	assert(count_live_styled_text() == styled);
@@ -395,6 +414,8 @@ static void assert_localized_assets(l10n_language_t language)
 		"RUN COMPLETED" : "EJECUCIÓN COMPLETADA";
 	const char *failed = language == L10N_ENGLISH ?
 		"RUN FAILED" : "EJECUCIÓN FALLIDA";
+	const char *inconclusive = language == L10N_ENGLISH ?
+		"VALIDATION INCOMPLETE" : "VALIDACIÓN INCOMPLETA";
 	const char *back = language == L10N_ENGLISH ? "BACK" : "ATRÁS";
 	const char *continue_text =
 		language == L10N_ENGLISH ? "CONTINUE" : "CONTINUAR";
@@ -402,6 +423,8 @@ static void assert_localized_assets(l10n_language_t language)
 	              completed) == 0);
 	assert(strcmp(fake_texture_contents(g_result_assets.failed_heading),
 	              failed) == 0);
+	assert(strcmp(fake_texture_contents(g_result_assets.inconclusive_heading),
+	              inconclusive) == 0);
 	assert(strcmp(fake_texture_contents(g_result_assets.back_button->t),
 	              back) == 0);
 	assert(strcmp(fake_texture_contents(g_result_assets.continue_button->t),
@@ -497,6 +520,7 @@ static void assert_same_assets(const rr_assets_t *first,
 	}
 	assert(first->completed_heading == second->completed_heading);
 	assert(first->failed_heading == second->failed_heading);
+	assert(first->inconclusive_heading == second->inconclusive_heading);
 	assert(first->back_button == second->back_button);
 	assert(first->continue_button == second->continue_button);
 }
@@ -547,7 +571,7 @@ static void test_transactional_refresh_failure(failure_stage_t stage,
 	assert(g_result_assets.continue_button->enabled);
 	assert(g_result_assets.continue_button->hovered);
 	assert_localized_assets(L10N_ENGLISH);
-	assert_live_asset_counts(8, 4, 2);
+	assert_live_asset_counts(RESULT_MESSAGE_COUNT, RESULT_TEXTURE_COUNT, 2);
 
 	int styled_after_failure = styled_text_allocation_attempts;
 	int textures_after_failure = texture_allocation_attempts;
@@ -571,7 +595,7 @@ static void test_transactional_refresh_failure(failure_stage_t stage,
 	assert(g_result_assets.continue_button->enabled);
 	assert(g_result_assets.continue_button->hovered);
 	assert_localized_assets(L10N_ENGLISH);
-	assert_live_asset_counts(8, 4, 2);
+	assert_live_asset_counts(RESULT_MESSAGE_COUNT, RESULT_TEXTURE_COUNT, 2);
 }
 
 static void test_transactional_refresh(void)
@@ -588,10 +612,10 @@ static void test_transactional_refresh(void)
 	assert(texture_allocation_attempts == textures_before);
 	assert(button_allocation_attempts == buttons_before);
 
-	for (int failure = 0; failure < 8; failure++) {
+	for (int failure = 0; failure < RESULT_MESSAGE_COUNT; failure++) {
 		test_transactional_refresh_failure(FAIL_STYLED_TEXT, failure);
 	}
-	for (int failure = 0; failure < 4; failure++) {
+	for (int failure = 0; failure < RESULT_TEXTURE_COUNT; failure++) {
 		test_transactional_refresh_failure(FAIL_TEXTURE, failure);
 	}
 	for (int failure = 0; failure < 2; failure++) {
@@ -689,7 +713,7 @@ static void test_result_buttons(void)
 	}
 	assert(!rr_is_valid_operation(NO_OPERATION));
 	assert(!rr_is_valid_operation(-1));
-	assert(!rr_is_valid_operation(MC_WIN + 1));
+	assert(!rr_is_valid_operation(OPERATION_MAX));
 }
 
 static void test_partial_initialization_cleanup(void)
@@ -724,6 +748,20 @@ static void test_partial_initialization_cleanup(void)
 	assert(g_result_assets.messages[MC_WIN] != NULL);
 	assert(g_result_assets.messages[OUTPUT_BUFFER_INCOMPLETE] != NULL);
 	assert(g_result_assets.messages[INPUT_BUFFER_EMPTY] != NULL);
+}
+
+static void test_validation_result_headings(void)
+{
+	rr_render(VALIDATION_FAILED);
+	assert(drawn_result_header == g_result_assets.failed_heading);
+	assert(drew_result_status);
+
+	drawn_result_header = NULL;
+	rr_render(VALIDATION_UNAVAILABLE);
+	assert(drawn_result_header == g_result_assets.inconclusive_heading);
+	assert(drawn_result_header != g_result_assets.failed_heading);
+	assert(!drew_result_status);
+	assert(!rr_is_success(VALIDATION_UNAVAILABLE));
 }
 
 static void test_open_and_closed_modal_refresh(void)
@@ -798,6 +836,7 @@ int main(void)
 	assert_localized_assets(L10N_ENGLISH);
 	test_transactional_refresh();
 	test_open_and_closed_modal_refresh();
+	test_validation_result_headings();
 	rr_destroy();
 	assert_live_asset_counts(0, 0, 0);
 	rr_destroy();

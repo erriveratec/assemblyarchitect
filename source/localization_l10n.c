@@ -66,6 +66,7 @@ static const char *const l10n_keys[] = {
 	[L10N_KEY_COMMON_YES] = "common.yes",
 	[L10N_KEY_RESULT_HEADING_COMPLETED] = "result.heading.completed",
 	[L10N_KEY_RESULT_HEADING_FAILED] = "result.heading.failed",
+	[L10N_KEY_RESULT_HEADING_INCONCLUSIVE] = "result.heading.inconclusive",
 	[L10N_KEY_RESULT_MESSAGE_SUCCESS] = "result.message.success",
 	[L10N_KEY_RESULT_MESSAGE_INPUT_BUFFER_EMPTY] =
 		"result.message.input_buffer_empty",
@@ -81,6 +82,10 @@ static const char *const l10n_keys[] = {
 		"result.message.code_limit_exceeded",
 	[L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE] =
 		"result.message.output_buffer_incomplete",
+	[L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED] =
+		"result.message.validation_failed",
+	[L10N_KEY_RESULT_MESSAGE_VALIDATION_UNAVAILABLE] =
+		"result.message.validation_unavailable",
 	[L10N_KEY_PANEL_REGISTERS_HEADING] = "panel.registers.heading",
 	[L10N_KEY_PANEL_IMMEDIATES_HEADING] = "panel.immediates.heading",
 	[L10N_KEY_PANEL_INSTRUCTIONS_HEADING] = "panel.instructions.heading"

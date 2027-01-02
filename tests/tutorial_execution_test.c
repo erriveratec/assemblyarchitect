@@ -155,6 +155,8 @@ static void test_tutorial_render(int level)
 #define mc_run_code test_run_code
 #define fl_enable_next_level test_unlock_level
 #define fl_save_level(player, level) ((void)(player), (void)(level))
+/* One step per frame keeps validation observable across frames. */
+#define STAGE_VALIDATION_STEPS_PER_FRAME 1
 #include "../source/stages.c"
 
 enum { EXECUTION_FRAME_LIMIT = 4096 };
@@ -617,7 +619,13 @@ static void test_empty_expected_output_requires_stop_read(void)
 	frame(LV_LEVEL_13);
 	press(LV_LEVEL_13, PLAY);
 	advance_until_result(LV_LEVEL_13);
-	assert(mc_get_operation_flag() == MC_WIN);
+	/*
+	 * Validation starts only after the visible run completes, so this flag
+	 * shows the stop read completed it; generated inputs then reject a
+	 * program that ignores values after the first read.
+	 */
+	assert(mc_get_operation_flag() == VALIDATION_FAILED);
+	assert(unlock_count == 0);
 	assert(bf_get_output_list()->count == 0);
 	destroy_level_fixture(LV_LEVEL_13);
 }
@@ -747,6 +755,92 @@ static void test_headless_matches_visible_execution(void)
 #undef LINES
 }
 
+static const char *const validated_loop_copy[] = {
+	"line 0", "MOV rax [ib]", "MOV [ob] rax", "JMP 0"
+};
+
+static void start_validated_loop_copy(void)
+{
+	initialize_level(LV_LEVEL_8);
+	tr_set_tutorials_enabled(false);
+	for (size_t index = 0; index < sizeof(validated_loop_copy) /
+	     sizeof(validated_loop_copy[0]); index++) {
+		add_line(validated_loop_copy[index]);
+	}
+	cw_update_saved_jump_instructions();
+	frame(LV_LEVEL_8);
+	press(LV_LEVEL_8, FAST);
+}
+
+static void advance_until_validating(void)
+{
+	for (int frame_index = 0;
+	     frame_index < EXECUTION_FRAME_LIMIT && !mc_get_run_ended() &&
+	         mc_get_operation_flag() == NO_OPERATION;
+	     frame_index++) {
+		frame(LV_LEVEL_8);
+	}
+	assert(mc_get_run_ended() &&
+	       mc_get_operation_flag() == NO_OPERATION && unlock_count == 0);
+}
+
+static void test_validation_gates_level_completion(void)
+{
+	start_validated_loop_copy();
+	advance_until_validating();
+	int output_count = bf_get_output_list()->count;
+	int executions = execution_call_count;
+	press(LV_LEVEL_8, PLAY);
+	frame(LV_LEVEL_8);
+	assert(execution_call_count == executions);
+	assert(mc_get_operation_flag() == NO_OPERATION && unlock_count == 0);
+
+	advance_until_result(LV_LEVEL_8);
+	assert(mc_get_operation_flag() == MC_WIN && unlock_count == 1);
+	assert(execution_call_count == executions);
+	assert(bf_get_output_list()->count == output_count);
+	for (int frame_index = 0; frame_index < 8; frame_index++) {
+		frame(LV_LEVEL_8);
+	}
+	assert(mc_get_operation_flag() == MC_WIN && unlock_count == 1);
+	destroy_level_fixture(LV_LEVEL_8);
+}
+
+static void test_reset_cancels_validation(void)
+{
+	start_validated_loop_copy();
+	advance_until_validating();
+	press(LV_LEVEL_8, STOP);
+	assert(!mc_get_run_ended());
+	/* Far more frames than the cancelled validation would have needed. */
+	for (int frame_index = 0; frame_index < 512; frame_index++) {
+		frame(LV_LEVEL_8);
+	}
+	assert(mc_get_operation_flag() == NO_OPERATION && unlock_count == 0);
+
+	press(LV_LEVEL_8, FAST);
+	advance_until_result(LV_LEVEL_8);
+	assert(mc_get_operation_flag() == MC_WIN && unlock_count == 1);
+	destroy_level_fixture(LV_LEVEL_8);
+}
+
+static void test_unavailable_validation_withholds_completion(void)
+{
+	start_validated_loop_copy();
+	input_properties_t properties = bf_get_input_properties();
+	input_properties_t unsupported = properties;
+	unsupported.type = CHAR;
+	/* Visible input is already generated; only validation sees this. */
+	bf_set_input_properties(unsupported);
+	advance_until_result(LV_LEVEL_8);
+	assert(mc_get_operation_flag() == VALIDATION_UNAVAILABLE);
+	assert(unlock_count == 0);
+	assert(cp_count(cw_get_code_program()) ==
+	       (int)(sizeof(validated_loop_copy) / sizeof(validated_loop_copy[0])));
+	bf_set_input_properties(properties);
+	destroy_level_fixture(LV_LEVEL_8);
+}
+
 int main(void)
 {
 	assert(SDL_Init(0) == 0);
@@ -788,6 +882,9 @@ int main(void)
 	test_backward_jump_is_not_completed();
 	test_empty_expected_output_requires_stop_read();
 	test_headless_matches_visible_execution();
+	test_validation_gates_level_completion();
+	test_reset_cancels_validation();
+	test_unavailable_validation_withholds_completion();
 
 	cw_destroy_renderer_assets();
 	cl_destroy_operand(input_buffer);

@@ -29,8 +29,22 @@
 #include "electron_fx.h"
 #include "text_tx.h"
 #include "gameplay/win_condition_wc.h"
+#include "gameplay/validation_vd.h"
 #include "gameplay/operand_highlights_oh.h"
 #include "gameplay/highlight_animation_ha.h"
+
+/* Headless instructions executed per frame while validation runs. */
+#ifndef STAGE_VALIDATION_STEPS_PER_FRAME
+#define STAGE_VALIDATION_STEPS_PER_FRAME 2048
+#endif
+
+typedef enum stage_validation_t {
+	STAGE_VALIDATION_INACTIVE,
+	STAGE_VALIDATION_VALIDATING,
+	STAGE_VALIDATION_PASSED,
+	STAGE_VALIDATION_FAILED,
+	STAGE_VALIDATION_UNAVAILABLE
+} stage_validation_t;
 
 typedef struct level_flags_t {
 	bool play;
@@ -40,6 +54,9 @@ typedef struct level_flags_t {
 	bool step;
 	bool step_fst;
 	bool non_stop;
+	/* Borrows the code program; reset whenever the flags are reset. */
+	stage_validation_t validation;
+	vd_session_t validation_session;
 } level_flags_t;
 
 int g_player = FL_NO_PLAYER;
@@ -73,6 +90,7 @@ void reset_level_flags(level_flags_t *flags)
 	flags->step         = false;
 	flags->step_fst     = false;
 	flags->non_stop     = false;
+	flags->validation   = STAGE_VALIDATION_INACTIVE;
 }
 
 /* Function: init_stage_assets
@@ -621,6 +639,69 @@ static int get_sector_id(int level_id)
 	return LV_SECTOR_4;
 }
 
+/* Function: begin_validation
+ * ----------------------------------------------------------------------------
+ * Starts background validation of the current program after a successful
+ * visible run. The visible run is frozen so no further instruction executes
+ * while validation is pending.
+ */
+static void begin_validation(int level_id, level_flags_t *flags, Uint64 ticks)
+{
+	vd_request_t request = {
+		.program = cw_get_code_program(),
+		.input = bf_get_input_properties(),
+		.code_limit = lv_get_level_instructions_limit(),
+		.case_count = VD_DEFAULT_CASE_COUNT,
+		.seed = (uint32_t)ticks ^ ((uint32_t)level_id + 1u) * 2654435761u
+	};
+	flags->play       = false;
+	flags->step       = false;
+	flags->validation = STAGE_VALIDATION_VALIDATING;
+	if (!wc_get_condition(&request.condition)) {
+		flags->validation_session.status = VD_UNAVAILABLE;
+		return;
+	}
+	(void)vd_begin(&flags->validation_session, &request);
+}
+
+/* Function: advance_validation
+ * ----------------------------------------------------------------------------
+ * Performs a bounded amount of validation work and applies its outcome.
+ * Completion and level unlocking happen only after every case passes.
+ */
+static void advance_validation(int level_id, level_flags_t *flags)
+{
+	vd_session_t *session = &flags->validation_session;
+	vd_status_t status = session->status;
+	if (status == VD_RUNNING) {
+		status = vd_advance(session, STAGE_VALIDATION_STEPS_PER_FRAME);
+	}
+	switch (status) {
+	case VD_RUNNING:
+		return;
+	case VD_PASSED:
+		flags->validation = STAGE_VALIDATION_PASSED;
+		mc_set_operation_flag(MC_WIN);
+		bf_set_win_condition();
+		if (level_id + 1 < LV_LEVEL_MAX) {
+			fl_enable_next_level(g_player, level_id + 1);
+		}
+		return;
+	case VD_COUNTEREXAMPLE:
+		/* An exhausted budget is inconclusive, not proof of a wrong result. */
+		if (session->counterexample.reason != HX_BUDGET_EXHAUSTED) {
+			flags->validation = STAGE_VALIDATION_FAILED;
+			mc_set_operation_flag(VALIDATION_FAILED);
+			return;
+		}
+		break;
+	case VD_UNAVAILABLE:
+		break;
+	}
+	flags->validation = STAGE_VALIDATION_UNAVAILABLE;
+	mc_set_operation_flag(VALIDATION_UNAVAILABLE);
+}
+
 static int get_post_level_destination(int level_id, bool continued_after_win)
 {
 	if (continued_after_win &&
@@ -716,7 +797,12 @@ int stage_level(int level_id)
 	if (!review_frame_owned && !feedback_frame_owned && !ifb_is_active() &&
 	    sb_chk_click_stage_btn() == true &&
 	    !ce_has_pending_operand(cw_get_code_program(), CE_PENDING_ANY)) {
-		flag_handler(&flags, identify_clicked_stage_button());
+		int clicked_button = identify_clicked_stage_button();
+		/* Only STOP may interrupt pending validation; it cancels it. */
+		if (flags.validation != STAGE_VALIDATION_VALIDATING ||
+		    clicked_button == STOP) {
+			flag_handler(&flags, clicked_button);
+		}
 	}
 
 	if (!review_frame_owned && !feedback_frame_owned && !ifb_is_active()) {
@@ -744,15 +830,15 @@ int stage_level(int level_id)
 		flags.play = false;
 		flags.step = false;
 	} else if (!review_frame_owned && op_flag == NO_OPERATION &&
+	           flags.validation == STAGE_VALIDATION_INACTIVE &&
 	           mc_get_run_ended() == true &&
 	           flags.step_fst == true &&
 	           wc_is_satisfied() == true) {
-		mc_set_operation_flag(MC_WIN);
-		bf_set_win_condition();
-		flags.play          = false;
-		if (level_id + 1 < LV_LEVEL_MAX) {
-			fl_enable_next_level(g_player, level_id + 1);
-		}
+		begin_validation(level_id, &flags, cur_time);
+	}
+	if (!review_frame_owned &&
+	    flags.validation == STAGE_VALIDATION_VALIDATING) {
+		advance_validation(level_id, &flags);
 	}
 
 	if (!review_frame_owned && back_to_level_selection == true) {

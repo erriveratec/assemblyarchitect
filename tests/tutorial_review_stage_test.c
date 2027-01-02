@@ -41,6 +41,7 @@
 #include "gameplay/win_condition_wc.h"
 #include "gameplay/operand_highlights_oh.h"
 #include "gameplay/highlight_animation_ha.h"
+#include "gameplay/validation_vd.h"
 #include "test_production_font.h"
 
 #define TEST_LEVEL LV_LEVEL_13
@@ -286,6 +287,11 @@ static void test_hold_line(code_line_t *line)
 #define ax_set_arrow_mdelta(fast) ((void)(fast))
 #define fl_enable_next_level test_unlock
 #define fl_save_level test_save_level
+/* Validation always passes here; it is exercised by tutorial_execution_test. */
+#define wc_get_condition(config) ((void)(config), true)
+#define vd_begin(session, request) \
+	((void)(request), (session)->status = VD_PASSED)
+#define vd_advance(session, quota) ((void)(quota), (session)->status)
 #include "../source/stages.c"
 
 static const char review_fixture[] =

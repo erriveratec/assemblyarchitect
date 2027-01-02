@@ -282,7 +282,8 @@ static void test_parity_and_unavailable(void)
 	assert(output != NULL);
 	assert(!l10n_validate_files(en.path, es.path, output));
 	rewind(output);
-	char buffer[4096] = {0};
+	/* Lists every real catalog key missing from the fixture. */
+	char buffer[16384] = {0};
 	assert(fread(buffer, 1, sizeof(buffer) - 1, output) > 0);
 	const char *missing = strstr(buffer, "es missing key 'b'");
 	const char *extra = strstr(buffer, "en missing key 'c'");
@@ -507,6 +508,7 @@ static void test_typed_lookup(void)
 		"tutorial_review.previous", "tutorial_review.next",
 		"tutorial_review.close", "common.no", "common.yes",
 		"result.heading.completed", "result.heading.failed",
+		"result.heading.inconclusive",
 		"result.message.success", "result.message.input_buffer_empty",
 		"result.message.register_uninitialized",
 		"result.message.flag_uninitialized",
@@ -514,6 +516,8 @@ static void test_typed_lookup(void)
 		"result.message.input_values_unprocessed",
 		"result.message.code_limit_exceeded",
 		"result.message.output_buffer_incomplete",
+		"result.message.validation_failed",
+		"result.message.validation_unavailable",
 		"panel.registers.heading", "panel.immediates.heading",
 		"panel.instructions.heading", "dialog.system_message.heading",
 		"dialog.system_notice.heading", "dialog.system_warning.heading",

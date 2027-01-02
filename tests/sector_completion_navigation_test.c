@@ -29,6 +29,7 @@
 #include "text_tx.h"
 #include "gameplay/win_condition_wc.h"
 #include "gameplay/operand_highlights_oh.h"
+#include "gameplay/validation_vd.h"
 #include "localization_l10n.h"
 #include "storage/preferences_pf.h"
 #include "storage/save_sv.h"
@@ -88,6 +89,7 @@ static int expected_output_reset_calls;
 static int win_condition_reset_calls;
 static int execution_reset_calls;
 static int reset_operation_calls;
+static vd_status_t validation_status;
 
 static void test_clear_code_list(void);
 static void test_init_stage_code(int level_id);
@@ -273,6 +275,11 @@ static void test_hold_line(code_line_t *line)
 #define lv_init_level_assets(level_id) test_init_level_assets(level_id)
 #define lv_upd_level_assets(level_id) test_update_level_assets(level_id)
 #define tr_load_level(level_id) test_load_tutorial(level_id)
+/* Validation is exercised by tutorial_execution_test. */
+#define wc_get_condition(config) ((void)(config), true)
+#define vd_begin(session, request) \
+	((void)(request), (session)->status = validation_status)
+#define vd_advance(session, quota) ((void)(quota), (session)->status)
 #include "../source/stages.c"
 #undef fl_save_level
 
@@ -350,6 +357,7 @@ static int expected_sector(int level_id)
 static void reset_fixture(void)
 {
 	operation = NO_OPERATION;
+	validation_status = VD_PASSED;
 	action = RUN_RESULT_ACTION_NONE;
 	return_released = false;
 	step_clicked = false;

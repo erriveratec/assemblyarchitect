@@ -415,6 +415,8 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		{L10N_KEY_RESULT_HEADING_COMPLETED,
 		 "EJECUCI\xC3\x93N COMPLETADA"},
 		{L10N_KEY_RESULT_HEADING_FAILED, "EJECUCI\xC3\x93N FALLIDA"},
+		{L10N_KEY_RESULT_HEADING_INCONCLUSIVE,
+		 "VALIDACI\xC3\x93N INCOMPLETA"},
 		{L10N_KEY_RESULT_MESSAGE_SUCCESS,
 		 "La ejecuci\xC3\xB3n produjo la salida esperada"},
 		{L10N_KEY_RESULT_MESSAGE_INPUT_BUFFER_EMPTY,
@@ -431,6 +433,10 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		 "La salida es correcta, pero se excedi\xC3\xB3 el l\xC3\xADmite de tama\xC3\xB1o del c\xC3\xB3" "digo"},
 		{L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE,
 		 "El Output Buffer [ob] contiene menos elementos de los esperados despu\xC3\xA9s de la ejecuci\xC3\xB3n"},
+		{L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED,
+		 "La ejecuci\xC3\xB3n fall\xC3\xB3 con una secuencia de entrada adicional"},
+		{L10N_KEY_RESULT_MESSAGE_VALIDATION_UNAVAILABLE,
+		 "Validaci\xC3\xB3n con entradas adicionales no disponible; nivel no completado"},
 		{L10N_KEY_SCREEN_TITLE_PROMPT, "PRESIONA ESPACIO"},
 		{L10N_KEY_SCREEN_PLAYER_HEADING, "ELIGE TU ARQUITECTO"},
 		{L10N_KEY_SCREEN_PLAYER_LORE_EXECUTOR, "Ejecutor entre ramas"},
@@ -492,7 +498,9 @@ static void test_catalog_utf8_bytes_reach_renderer(void)
 		L10N_KEY_RESULT_MESSAGE_OUTPUT_VALUE_INCORRECT,
 		L10N_KEY_RESULT_MESSAGE_INPUT_VALUES_UNPROCESSED,
 		L10N_KEY_RESULT_MESSAGE_CODE_LIMIT_EXCEEDED,
-		L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE
+		L10N_KEY_RESULT_MESSAGE_OUTPUT_BUFFER_INCOMPLETE,
+		L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED,
+		L10N_KEY_RESULT_MESSAGE_VALIDATION_UNAVAILABLE
 	};
 	const tx_styled_text_options_t styled_options = {
 		.highlight_arch_tokens = true,

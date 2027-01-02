@@ -17,12 +17,15 @@
 typedef struct rr_operation_mapping_t {
 	l10n_key_t message_key;
 	bool success;
+	/* Neither success nor a program fault: neutral heading, no status. */
+	bool inconclusive;
 } rr_operation_mapping_t;
 
 typedef struct rr_assets_t {
 	tx_styled_text_t *messages[OPERATION_MAX];
 	texture_t *completed_heading;
 	texture_t *failed_heading;
+	texture_t *inconclusive_heading;
 	iface_btn_t *back_button;
 	iface_btn_t *continue_button;
 } rr_assets_t;
@@ -53,6 +56,13 @@ static const rr_operation_mapping_t g_operation_mapping[OPERATION_MAX] = {
 	[MC_WIN] = {
 		.message_key = L10N_KEY_RESULT_MESSAGE_SUCCESS,
 		.success = true
+	},
+	[VALIDATION_FAILED] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_VALIDATION_FAILED
+	},
+	[VALIDATION_UNAVAILABLE] = {
+		.message_key = L10N_KEY_RESULT_MESSAGE_VALIDATION_UNAVAILABLE,
+		.inconclusive = true
 	}
 };
 
@@ -456,6 +466,13 @@ static bool rr_is_success(int operation_id)
 	return mapping != NULL && mapping->success;
 }
 
+static bool rr_is_inconclusive(int operation_id)
+{
+	const rr_operation_mapping_t *mapping =
+		rr_get_operation_mapping(operation_id);
+	return mapping != NULL && mapping->inconclusive;
+}
+
 static bool rr_is_failure(int operation_id)
 {
 	const rr_operation_mapping_t *mapping =
@@ -611,12 +628,15 @@ static bool rr_build_assets(l10n_language_t language,
 
 	const char *completed_text = NULL;
 	const char *failed_text = NULL;
+	const char *inconclusive_text = NULL;
 	const char *back_text = NULL;
 	const char *continue_text = NULL;
 	if (!rr_lookup_text(language, L10N_KEY_RESULT_HEADING_COMPLETED,
 	                    &completed_text) ||
 	    !rr_lookup_text(language, L10N_KEY_RESULT_HEADING_FAILED,
 	                    &failed_text) ||
+	    !rr_lookup_text(language, L10N_KEY_RESULT_HEADING_INCONCLUSIVE,
+	                    &inconclusive_text) ||
 	    !rr_lookup_text(language, L10N_KEY_NAVIGATION_BACK, &back_text) ||
 	    !rr_lookup_text(language, L10N_KEY_NAVIGATION_CONTINUE,
 	                    &continue_text)) {
@@ -632,6 +652,13 @@ static bool rr_build_assets(l10n_language_t language,
 	assets->failed_heading = dw_create_text_tex(failed_text, C_WHITE);
 	if (!rr_texture_fits_header(assets->failed_heading, g_failure_layout.box)) {
 		fprintf(stderr, "Run Result failed heading does not fit\n");
+		return false;
+	}
+	assets->inconclusive_heading =
+		dw_create_text_tex(inconclusive_text, C_WHITE);
+	if (!rr_texture_fits_header(assets->inconclusive_heading,
+	                            g_failure_layout.box)) {
+		fprintf(stderr, "Run Result inconclusive heading does not fit\n");
 		return false;
 	}
 
@@ -664,6 +691,7 @@ static void rr_destroy_assets(rr_assets_t *assets)
 	}
 	dw_free_texture(assets->completed_heading);
 	dw_free_texture(assets->failed_heading);
+	dw_free_texture(assets->inconclusive_heading);
 	for (int operation_id = INPUT_BUFFER_EMPTY;
 	     operation_id < OPERATION_MAX; operation_id++) {
 		tx_free_styled_text(assets->messages[operation_id]);
@@ -817,16 +845,24 @@ void rr_render(int operation_id)
 		return;
 	}
 	tx_styled_text_t *message = rr_get_message(operation_id);
-	texture_t *header = rr_is_success(operation_id) ?
-		g_result_assets.completed_heading : g_result_assets.failed_heading;
+	texture_t *header = g_result_assets.failed_heading;
+	if (rr_is_success(operation_id)) {
+		header = g_result_assets.completed_heading;
+	} else if (rr_is_inconclusive(operation_id)) {
+		header = g_result_assets.inconclusive_heading;
+	}
 	if (message == NULL || header == NULL) {
 		fprintf(stderr, "Run Result resources unavailable for operation ID: %d\n",
 		        operation_id);
 		return;
 	}
 
-	dw_draw_iface_box_with_status(layout.box, header,
-	                              rr_is_success(operation_id));
+	if (rr_is_inconclusive(operation_id)) {
+		dw_draw_iface_box(layout.box, header);
+	} else {
+		dw_draw_iface_box_with_status(layout.box, header,
+		                              rr_is_success(operation_id));
+	}
 	tx_draw_styled_text(layout.message, layout.text_height, message, 0);
 	bt_draw_iface_btn(g_result_assets.back_button, false, g_sfx_iface_hover);
 	if (rr_is_success(operation_id)) {
